@@ -124,6 +124,8 @@ data class SettingsSnapshot(
     /** Hide the clock, page and progress indicators a few seconds after they appear. */
     val readerAutoHideIndicators: Boolean = true,
     val todayCardEnabled: Boolean = true,
+    val todayCardShowWeek: Boolean = true,
+    val todayCardVerticalGapDp: Int = 4,
     val readerAutoMarkSelection: Boolean = false,
     val readerBionicReading: Boolean = false,
     val readerBolderText: Boolean = false,
@@ -1021,7 +1023,27 @@ object SettingsRegistry {
     val ReadNextCapacity = IntSetting("library.read_next_capacity", 10, R.string.queue_capacity, null, SettingsGroup.LIBRARY, 2..50, 1)
     val NotebookExportFolder = StringSetting("notes.auto_export_folder", "", R.string.notebook_auto_export, null, SettingsGroup.LIBRARY, maxLength = 4096, exportable = false)
 
+    val TodayCardShowWeek = BooleanSetting("library.today_card_show_week", true,
+        R.string.desk_hero_show_week, null, SettingsGroup.LIBRARY)
+    val TodayCardVerticalGap = IntSetting("library.today_card_vertical_gap", 4,
+        R.string.desk_hero_vertical_gap, null, SettingsGroup.LIBRARY, 0..24, 2)
+
+    val TodayCardMarginTop = IntSetting("library.today_card_margin_top", 8,
+        R.string.desk_hero_margin_top, null, SettingsGroup.LIBRARY, 0..32, 2)
+    val TodayCardMarginBottom = IntSetting("library.today_card_margin_bottom", 8,
+        R.string.desk_hero_margin_bottom, null, SettingsGroup.LIBRARY, 0..32, 2)
+    val TodayCardMarginLeft = IntSetting("library.today_card_margin_left", 16,
+        R.string.desk_hero_margin_left, null, SettingsGroup.LIBRARY, 0..32, 2)
+    val TodayCardMarginRight = IntSetting("library.today_card_margin_right", 16,
+        R.string.desk_hero_margin_right, null, SettingsGroup.LIBRARY, 0..32, 2)
+
     val internal: List<Setting<out Any>> = listOf(
+        TodayCardMarginTop,
+        TodayCardMarginBottom,
+        TodayCardMarginLeft,
+        TodayCardMarginRight,
+        TodayCardShowWeek,
+        TodayCardVerticalGap,
         ReadNextCapacity,
         NotebookExportFolder,
         SmartShelves,

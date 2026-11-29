@@ -70,3 +70,22 @@ The existing session subscription now covers seven local calendar days. Each day
 Validation: 26 targeted tests passed, including five new tests for empty days, year boundaries, midnight splitting, paused intervals, window clipping and DST. Debug build installed on the Pixel, and all three chart views were checked with identical seven-day totals. No reading records or goals were modified during verification.
 
 Line and bar views now use an edge-to-edge graph-paper grid inside one rounded border, with stronger day guides and thin subdivisions. The line uses straight segments. A dotted tertiary guide and legend show the average of all seven days, including zero-reading days; the vertical range leaves room above the maximum for labels. Numeric labels sit beside points/above bars, while heatmap numbers are unboxed and choose contrasting text colors. Heatmap keeps its filled, borderless surface. The goal label is plain tappable text.
+
+
+## Compact hero layout
+
+The minutes-read headline and plain goal label now share the left side of one header, with the matched Watch/options circles on the right. The full text block remains a goal-editing target of at least 48dp (56dp on E-Ink). The wavy daily-progress line stays directly below this header.
+
+The seven-day chart title, current view name and tertiary average legend share one wrapping row. The dedicated view button and bottom legend row are removed; tapping the chart still cycles all three saved views, with the same accessible state and tap hint. The chart is 96dp at normal text size and grows for large font scales. Vertical card padding is 8dp. Data, graph-paper styling and motion/E-Ink policies are unchanged. Debug build and installation passed.
+
+Pixel screenshot comparison at the same display settings measured the hero at 579px before and 391px after (about 32% shorter). The compact chart was verified cycling through Line, Bars and Heatmap.
+
+## Hero card editor
+
+The hero options menu includes Edit hero card. Its dialog offers Show Last 7 Days Graphic and a Material 3 spacing slider from 0 to 24dp in 2dp increments. Save applies both preferences in one settings transaction; Cancel leaves the saved layout unchanged. Failed saves retain the dialog draft for retry.
+
+The defaults retain the chart and the compact 4dp gap. Spacing applies to the reading-total/goal block, the main hero sections and the chart elements. Hiding the chart preserves its selected view, and keeps the reading total and daily-target line visible. Both preferences use the existing settings snapshot and backup/import registry. Layout changes continue to honor the shared motion and E-Ink policies.
+
+Heatmap now also uses a transparent chart surface with the same rounded outline as the line/bar views. Validation passed: 11 datastore tests and 26 targeted library tests, plus debug installation. On-device checks confirmed the editor menu/dialog, saved chart visibility, retained spacing, slider adjustment, and restoration of the selected heatmap view after showing the chart again.
+
+The editor also has four independent Material 3 content-margin sliders (top, bottom, left, right), each 0–32dp in 2dp steps. Defaults preserve the existing 8dp vertical and 16dp horizontal insets. These settings are persisted/backed up through the internal registry and saved in the same transaction as chart visibility and element spacing. The dialog scrolls when its controls exceed the available height.

@@ -5,10 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.CalendarViewWeek
-import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,6 +18,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -29,6 +26,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -36,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Constraints
 import com.vayana.core.designsystem.theme.isMonochromeEink
 import com.vayana.core.designsystem.theme.vayanaTween
@@ -44,13 +43,13 @@ import com.vayana.core.resources.R
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 
-/** One data set, three saved views. Both the chart and its named view button cycle modes. */
+/** One data set, three saved views. The full chart remains the accessible view-switching target. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int) {
+internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: Dp = Spacing.xs) {
     if (days.size != 7) return
     var mode by rememberSaveable { mutableIntStateOf(0) }
     val labels = listOf(R.string.statistics_chart_line, R.string.statistics_chart_bars, R.string.desk_chart_heatmap)
-    val icons = listOf(Icons.Outlined.ShowChart, Icons.Outlined.BarChart, Icons.Outlined.CalendarViewWeek)
     val locale = LocalConfiguration.current.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEE, d MMM", locale) }
     val descriptions = days.map { stringResource(R.string.desk_chart_day_summary, it.date.format(dateFormat), it.minutes) }
@@ -58,32 +57,37 @@ internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int) {
     val averageMinutes = (days.sumOf { it.seconds } / 7.0 / 60.0).roundToInt()
     val averageLabel = stringResource(R.string.desk_chart_average, averageMinutes)
     val view = stringResource(labels[mode])
+    val chartHeight = maxOf(96.dp, 64.dp * LocalDensity.current.fontScale)
     val next = { mode = (mode + 1) % labels.size }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.desk_last_seven_days), style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            TextButton(onClick = next, modifier = Modifier.semantics {
-                contentDescription = hint
-                stateDescription = view
-            }) {
-                Icon(icons[mode], null, Modifier.size(Sizes.iconSmall))
-                Spacer(Modifier.width(Spacing.xs))
-                Text(view, style = MaterialTheme.typography.labelMedium)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(verticalGap)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(verticalGap)) {
+            Text(stringResource(R.string.desk_chart_heading, stringResource(R.string.desk_last_seven_days), view),
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            if (mode != 2) Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                val tertiary = MaterialTheme.colorScheme.tertiary
+                Canvas(Modifier.width(16.dp).height(8.dp)) {
+                    drawLine(tertiary, Offset(0f, size.height / 2), Offset(size.width, size.height / 2),
+                        strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(.1f, 5.dp.toPx())))
+                }
+                Text(stringResource(R.string.desk_chart_average_compact, averageMinutes),
+                    style = MaterialTheme.typography.labelSmall, color = tertiary)
             }
         }
         Surface(onClick = next, shape = RoundedCornerShape(Radii.medium),
-            color = if (mode == 2) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent,
-            border = if (mode != 2) BorderStroke(
+            color = Color.Transparent,
+            border = BorderStroke(
                 if (isMonochromeEink()) Strokes.hairlineEink else Strokes.outline,
                 MaterialTheme.colorScheme.outline,
-            ) else null,
+            ),
             modifier = Modifier.fillMaxWidth().semantics {
                 contentDescription = descriptions.joinToString("; ") + ". " + averageLabel + ". " + hint
                 stateDescription = view
             }) {
             Crossfade(targetState = mode, animationSpec = vayanaTween(), label = "DeskWeekChart") { chartMode ->
-                DeskWeekPlot(days, goal, chartMode, Modifier.fillMaxWidth().height(104.dp)
+                DeskWeekPlot(days, goal, chartMode, Modifier.fillMaxWidth().height(chartHeight)
                     .then(if (chartMode == 2) Modifier.padding(Spacing.sm) else Modifier))
             }
         }
@@ -96,16 +100,6 @@ internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int) {
                 }
             }
         }
-        if (mode != 2) Row(verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            val tertiary = MaterialTheme.colorScheme.tertiary
-            Canvas(Modifier.width(20.dp).height(8.dp)) {
-                drawLine(tertiary, Offset(0f, size.height / 2), Offset(size.width, size.height / 2),
-                    strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(.1f, 5.dp.toPx())))
-            }
-            Text(averageLabel, style = MaterialTheme.typography.labelSmall, color = tertiary)
-        }
         if (days.all { it.seconds == 0L }) Text(stringResource(R.string.desk_chart_empty),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -117,12 +111,13 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
     val grid = MaterialTheme.colorScheme.outlineVariant
     val tertiary = MaterialTheme.colorScheme.tertiary
     val averageSeconds = days.sumOf { it.seconds } / 7.0
-    val paper = if (mode == 2) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+    val paper = MaterialTheme.colorScheme.surfaceContainerHigh
     val labels = days.map { stringResource(R.string.desk_chart_day_minutes, it.minutes) }
     val labelStyle = MaterialTheme.typography.labelSmall.copy(
         color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     val textMeasurer = rememberTextMeasurer(cacheSize = 16)
     val monochrome = isMonochromeEink()
+    val pointColor = if (monochrome) accent else lerp(accent, Color.Black, .18f)
     val majorGrid = MaterialTheme.colorScheme.outline
     val minorGrid = if (monochrome) grid else grid.copy(alpha = .5f)
     val maximum = maxOf(days.maxOf { it.seconds }, goal.coerceAtLeast(1) * 60L, 60L).toFloat()
@@ -181,7 +176,7 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
                 }
                 drawPath(path, accent, style = Stroke(width = 2.5.dp.toPx()))
                 points.forEachIndexed { index, point ->
-                    drawCircle(accent, if (index == days.lastIndex) 4.dp.toPx() else 3.dp.toPx(), point)
+                    drawCircle(pointColor, if (index == days.lastIndex) 4.dp.toPx() else 3.dp.toPx(), point)
                 }
                 averageGuide()
                 points.forEachIndexed { index, point -> dataLabel(index, point.x, point.y) }

@@ -224,6 +224,8 @@ internal fun Preferences.toSnapshot(): SettingsSnapshot {
         readerShowFooter = read(SettingsRegistry.ReaderShowFooter),
         readerAutoHideIndicators = read(SettingsRegistry.ReaderAutoHideIndicators),
         todayCardEnabled = read(SettingsRegistry.TodayCardEnabled),
+        todayCardShowWeek = read(SettingsRegistry.TodayCardShowWeek),
+        todayCardVerticalGapDp = read(SettingsRegistry.TodayCardVerticalGap),
         readerAutoMarkSelection = read(SettingsRegistry.ReaderAutoMarkSelection),
         readerBionicReading = read(SettingsRegistry.ReaderBionicReading),
         readerBolderText = read(SettingsRegistry.ReaderBolderText),

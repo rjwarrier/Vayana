@@ -63,4 +63,16 @@
     <string name="desk_chart_empty">No reading logged in the last 7 days.</string>
     <string name="desk_chart_day_minutes">%1$d</string>
     <string name="desk_chart_average">7-day avg: %1$d min</string>
+    <string name="desk_chart_heading">%1$s · %2$s</string>
+    <string name="desk_chart_average_compact">Avg: %1$d min</string>
+    <string name="desk_edit_hero">Edit hero card</string>
+    <string name="desk_hero_show_week">Show Last 7 Days Graphic</string>
+    <string name="desk_hero_vertical_gap">Vertical gap between elements</string>
+    <string name="desk_hero_gap_value">%1$d dp</string>
+    <string name="desk_hero_save_failed">Couldn’t save the hero card settings. Try again.</string>
+    <string name="desk_hero_margins">Content margins</string>
+    <string name="desk_hero_margin_top">Top margin</string>
+    <string name="desk_hero_margin_bottom">Bottom margin</string>
+    <string name="desk_hero_margin_left">Left margin</string>
+    <string name="desk_hero_margin_right">Right margin</string>
 </resources>

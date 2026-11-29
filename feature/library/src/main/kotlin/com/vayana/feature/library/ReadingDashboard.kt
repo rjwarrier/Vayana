@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import com.vayana.core.database.repository.*
 import com.vayana.core.datastore.settings.*
 import com.vayana.core.designsystem.tokens.*
 import androidx.compose.foundation.BorderStroke
+import com.vayana.core.designsystem.theme.VayanaLinearWavyProgressIndicator
 import com.vayana.core.designsystem.theme.isMonochromeEink
 import com.vayana.core.designsystem.theme.LocalDisplayProfile
 import com.vayana.core.designsystem.theme.DisplayProfile
@@ -73,6 +75,25 @@ class ReadingDashboardViewModel @Inject constructor(
 ) : ViewModel() {
     val enabled = settings.observe(SettingsRegistry.TodayCardEnabled)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    internal val heroPreferences = combine(
+        settings.snapshot.map { HeroCardPreferences(it.todayCardShowWeek, it.todayCardVerticalGapDp) }.distinctUntilChanged(),
+        settings.observe(SettingsRegistry.TodayCardMarginTop),
+        settings.observe(SettingsRegistry.TodayCardMarginBottom),
+        settings.observe(SettingsRegistry.TodayCardMarginLeft),
+        settings.observe(SettingsRegistry.TodayCardMarginRight),
+    ) { base, top, bottom, left, right ->
+        base.copy(topDp = top, bottomDp = bottom, leftDp = left, rightDp = right)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HeroCardPreferences())
+    internal suspend fun saveHeroPreferences(value: HeroCardPreferences) {
+        settings.importFromMap(mapOf(
+            SettingsRegistry.TodayCardShowWeek.key to value.showWeek.toString(),
+            SettingsRegistry.TodayCardMarginTop.key to value.topDp.coerceIn(0, 32).toString(),
+            SettingsRegistry.TodayCardMarginBottom.key to value.bottomDp.coerceIn(0, 32).toString(),
+            SettingsRegistry.TodayCardMarginLeft.key to value.leftDp.coerceIn(0, 32).toString(),
+            SettingsRegistry.TodayCardMarginRight.key to value.rightDp.coerceIn(0, 32).toString(),
+            SettingsRegistry.TodayCardVerticalGap.key to value.verticalGapDp.coerceIn(0, 24).toString(),
+        ))
+    }
     val capacity = settings.observe(SettingsRegistry.ReadNextCapacity)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 10)
     val queue = resolved.all.map { orderedReadNext(it) }
@@ -144,6 +165,9 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
     viewModel: ReadingDashboardViewModel = hiltViewModel()) {
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
     if (!enabled) return
+    val heroPreferences by viewModel.heroPreferences.collectAsStateWithLifecycle()
+    val chartStateHolder = rememberSaveableStateHolder()
+    var editingHero by rememberSaveable { mutableStateOf(false) }
     val loadedState by viewModel.today.collectAsStateWithLifecycle()
     val state = if (showContinue) loadedState else loadedState.copy(current = null)
     val context = LocalContext.current.applicationContext
@@ -164,19 +188,12 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
         modifier = Modifier.fillMaxWidth().deskContentSize(),
     ) {
         Column(
-            Modifier.padding(horizontal = Paddings.card, vertical = Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            Modifier.absolutePadding(left = heroPreferences.leftDp.dp, right = heroPreferences.rightDp.dp,
+                top = heroPreferences.topDp.dp, bottom = heroPreferences.bottomDp.dp),
+            verticalArrangement = Arrangement.spacedBy(heroPreferences.verticalGapDp.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    Box(modifier = Modifier.heightIn(min = controlSize).then(
-                        if (onGoal != null) Modifier.clickable(onClickLabel = stringResource(R.string.desk_goal), onClick = onGoal) else Modifier)
-                        .padding(end = Spacing.md, top = Spacing.sm, bottom = Spacing.sm),
-                        contentAlignment = Alignment.CenterStart) {
-                        Text(if (hasGoal) stringResource(R.string.desk_goal_minutes, state.goal) else stringResource(R.string.desk_goal),
-                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                DeskHeroSummary(state.minutes, state.goal, onGoal, Modifier.weight(1f), verticalGap = heroPreferences.verticalGapDp.dp)
                 if (watchConnected) {
                     Surface(shape = CircleShape, modifier = Modifier.size(controlSize),
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -199,6 +216,7 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
                     }
                     VayanaDropdownMenu(expanded = optionsExpanded, onDismissRequest = { optionsExpanded = false }, groups = listOf(
                         VayanaMenuGroup(buildList {
+                            add(VayanaMenuItem(stringResource(R.string.desk_edit_hero), { editingHero = true }, Icons.Outlined.Edit))
                             onGoal?.let { add(VayanaMenuItem(stringResource(R.string.desk_goal), it, Icons.Outlined.Flag)) }
                             onDetails?.let { add(VayanaMenuItem(stringResource(R.string.desk_details), it, Icons.Outlined.AutoStories)) }
                         }),
@@ -209,8 +227,11 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
                     ))
                 }
             }
-            DeskHeroSummary(state.minutes, state.goal)
-            DeskWeekChart(state.week, state.goal)
+            if (hasGoal) VayanaLinearWavyProgressIndicator(
+                progress = { (state.minutes.toFloat() / state.goal).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+            if (heroPreferences.showWeek) chartStateHolder.SaveableStateProvider("hero-week-chart") {
+                DeskWeekChart(state.week, state.goal, verticalGap = heroPreferences.verticalGapDp.dp)
+            }
             state.current?.let { book ->
                 Button(
                     onClick = { onContinue(book) },
@@ -259,6 +280,12 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
             }
         }
     }
+    if (editingHero) HeroCardEditorDialog(
+        initial = heroPreferences,
+        onDismiss = { editingHero = false },
+        onSave = viewModel::saveHeroPreferences,
+    )
+
 }
 
 @Composable
