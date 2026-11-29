@@ -59,3 +59,14 @@ The Desk now follows Statistics' extra-large surface shapes, stronger section/va
 Card placement/fades and cover press feedback use the shared motion helpers. Reduced motion removes placement travel, while Motion Off and E-Ink omit these animations. No decorative background loops or new polling were added.
 
 Validation: debug APK and 309 Library tests passed. Phone screenshots reviewed; the Physical filter showed one matching card, the grouped menu retained Not reading/Pause/Finish, and the All filter was restored without changing book records. The refined build was installed with adb install -r.
+
+
+## Hero card design update
+
+The hero now uses a tappable Goal text label, equally sized Watch/options circles, a large minutes-read headline and the M3 wavy daily-target line. The previous progress ring is removed. Last 7 days shows the same oldest-to-today reading totals as a line graph, bar graph or seven-circle heatmap; tapping the chart or its labeled view button cycles modes. The view choice uses saved UI state, and every day has a visible minutes label and an accessible full-date summary.
+
+The existing session subscription now covers seven local calendar days. Each day clips active intervals at its local midnight boundaries, including DST changes; Today uses the final day's total. No additional polling or session writes were added. Chart crossfades follow app motion settings, snapping on E-Ink and Motion Off. Monochrome E-Ink uses fill area rather than translucent color to distinguish heatmap levels.
+
+Validation: 26 targeted tests passed, including five new tests for empty days, year boundaries, midnight splitting, paused intervals, window clipping and DST. Debug build installed on the Pixel, and all three chart views were checked with identical seven-day totals. No reading records or goals were modified during verification.
+
+Line and bar views now use an edge-to-edge graph-paper grid inside one rounded border, with stronger day guides and thin subdivisions. The line uses straight segments. A dotted tertiary guide and legend show the average of all seven days, including zero-reading days; the vertical range leaves room above the maximum for labels. Numeric labels sit beside points/above bars, while heatmap numbers are unboxed and choose contrasting text colors. Heatmap keeps its filled, borderless surface. The goal label is plain tappable text.

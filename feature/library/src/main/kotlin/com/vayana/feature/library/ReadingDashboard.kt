@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.FormatQuote
@@ -45,8 +44,6 @@ import androidx.compose.foundation.BorderStroke
 import com.vayana.core.designsystem.theme.isMonochromeEink
 import com.vayana.core.designsystem.theme.LocalDisplayProfile
 import com.vayana.core.designsystem.theme.DisplayProfile
-import com.vayana.core.designsystem.theme.vayanaAnimateContentSize
-import com.vayana.core.designsystem.theme.vayanaTween
 import com.vayana.core.filesystem.ResolvedBooks
 import com.vayana.core.resources.R
 import com.vayana.core.wear.WearSyncRules
@@ -60,7 +57,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 internal data class TodayState(val minutes: Int = 0, val goal: Int = 0, val words: Int = 0,
-    val highlights: Int = 0, val current: Book? = null, val plans: List<Pair<Book, FinishByPlan>> = emptyList())
+    val highlights: Int = 0, val current: Book? = null, val week: List<DeskReadingDay> = emptyList(), val plans: List<Pair<Book, FinishByPlan>> = emptyList())
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -91,11 +88,11 @@ class ReadingDashboardViewModel @Inject constructor(
             settings.snapshot.map { it.dailyReadingGoalMinutes }.distinctUntilChanged()) { all, plans, goal ->
             todayLibraryState(all, plans, goal, day.date)
         }.flowOn(dispatchers.default)
-        combine(library, sessions.observeOverlappingSince(day.start).map { rows ->
-            val end = day.date.plusDays(1).atStartOfDay(day.zone).toInstant().toEpochMilli()
-            rows.sumOf { com.vayana.core.wear.WearDailyProgress.clippedSeconds(it.startedAt, it.endedAt, it.durationSeconds, it.activeIntervals, day.start, end) }
-        }, reviewCounts) { state, seconds, (h, w) ->
-            state.copy(minutes = (seconds / 60).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), words = w, highlights = h)
+        val weekStart = day.date.minusDays(6).atStartOfDay(day.zone).toInstant().toEpochMilli()
+        val readingWeek = sessions.observeOverlappingSince(weekStart)
+            .map { rows -> deskReadingWeek(rows, day.date, day.zone) }.flowOn(dispatchers.default)
+        combine(library, readingWeek, reviewCounts) { state, week, (h, w) ->
+            state.copy(minutes = week.last().minutes, week = week, words = w, highlights = h)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TodayState())
     private val _error = MutableStateFlow(false)
@@ -167,12 +164,19 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
         modifier = Modifier.fillMaxWidth().deskContentSize(),
     ) {
         Column(
-            Modifier.padding(Paddings.card),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            Modifier.padding(horizontal = Paddings.card, vertical = Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (hasGoal) stringResource(R.string.today_title_with_goal, state.goal) else stringResource(R.string.today_title),
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Box(Modifier.weight(1f)) {
+                    Box(modifier = Modifier.heightIn(min = controlSize).then(
+                        if (onGoal != null) Modifier.clickable(onClickLabel = stringResource(R.string.desk_goal), onClick = onGoal) else Modifier)
+                        .padding(end = Spacing.md, top = Spacing.sm, bottom = Spacing.sm),
+                        contentAlignment = Alignment.CenterStart) {
+                        Text(if (hasGoal) stringResource(R.string.desk_goal_minutes, state.goal) else stringResource(R.string.desk_goal),
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 if (watchConnected) {
                     Surface(shape = CircleShape, modifier = Modifier.size(controlSize),
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -205,7 +209,8 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
                     ))
                 }
             }
-            DeskHeroSummary(state.minutes, state.goal, onGoal)
+            DeskHeroSummary(state.minutes, state.goal)
+            DeskWeekChart(state.week, state.goal)
             state.current?.let { book ->
                 Button(
                     onClick = { onContinue(book) },

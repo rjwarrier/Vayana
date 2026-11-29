@@ -1,0 +1,223 @@
+package com.vayana.feature.library
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.CalendarViewWeek
+import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
+import com.vayana.core.designsystem.theme.isMonochromeEink
+import com.vayana.core.designsystem.theme.vayanaTween
+import com.vayana.core.designsystem.tokens.*
+import com.vayana.core.resources.R
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+
+/** One data set, three saved views. Both the chart and its named view button cycle modes. */
+@Composable
+internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int) {
+    if (days.size != 7) return
+    var mode by rememberSaveable { mutableIntStateOf(0) }
+    val labels = listOf(R.string.statistics_chart_line, R.string.statistics_chart_bars, R.string.desk_chart_heatmap)
+    val icons = listOf(Icons.Outlined.ShowChart, Icons.Outlined.BarChart, Icons.Outlined.CalendarViewWeek)
+    val locale = LocalConfiguration.current.locales[0]
+    val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEE, d MMM", locale) }
+    val descriptions = days.map { stringResource(R.string.desk_chart_day_summary, it.date.format(dateFormat), it.minutes) }
+    val hint = stringResource(R.string.desk_chart_hint)
+    val averageMinutes = (days.sumOf { it.seconds } / 7.0 / 60.0).roundToInt()
+    val averageLabel = stringResource(R.string.desk_chart_average, averageMinutes)
+    val view = stringResource(labels[mode])
+    val next = { mode = (mode + 1) % labels.size }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.desk_last_seven_days), style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = next, modifier = Modifier.semantics {
+                contentDescription = hint
+                stateDescription = view
+            }) {
+                Icon(icons[mode], null, Modifier.size(Sizes.iconSmall))
+                Spacer(Modifier.width(Spacing.xs))
+                Text(view, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        Surface(onClick = next, shape = RoundedCornerShape(Radii.medium),
+            color = if (mode == 2) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent,
+            border = if (mode != 2) BorderStroke(
+                if (isMonochromeEink()) Strokes.hairlineEink else Strokes.outline,
+                MaterialTheme.colorScheme.outline,
+            ) else null,
+            modifier = Modifier.fillMaxWidth().semantics {
+                contentDescription = descriptions.joinToString("; ") + ". " + averageLabel + ". " + hint
+                stateDescription = view
+            }) {
+            Crossfade(targetState = mode, animationSpec = vayanaTween(), label = "DeskWeekChart") { chartMode ->
+                DeskWeekPlot(days, goal, chartMode, Modifier.fillMaxWidth().height(104.dp)
+                    .then(if (chartMode == 2) Modifier.padding(Spacing.sm) else Modifier))
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            days.forEachIndexed { index, day ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (index == days.lastIndex) stringResource(R.string.desk_chart_today)
+                        else day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (mode != 2) Row(verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            val tertiary = MaterialTheme.colorScheme.tertiary
+            Canvas(Modifier.width(20.dp).height(8.dp)) {
+                drawLine(tertiary, Offset(0f, size.height / 2), Offset(size.width, size.height / 2),
+                    strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(.1f, 5.dp.toPx())))
+            }
+            Text(averageLabel, style = MaterialTheme.typography.labelSmall, color = tertiary)
+        }
+        if (days.all { it.seconds == 0L }) Text(stringResource(R.string.desk_chart_empty),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modifier: Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val averageSeconds = days.sumOf { it.seconds } / 7.0
+    val paper = if (mode == 2) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceContainerHigh
+    val labels = days.map { stringResource(R.string.desk_chart_day_minutes, it.minutes) }
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(
+        color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    val textMeasurer = rememberTextMeasurer(cacheSize = 16)
+    val monochrome = isMonochromeEink()
+    val majorGrid = MaterialTheme.colorScheme.outline
+    val minorGrid = if (monochrome) grid else grid.copy(alpha = .5f)
+    val maximum = maxOf(days.maxOf { it.seconds }, goal.coerceAtLeast(1) * 60L, 60L).toFloat()
+    Canvas(modifier) {
+        val leftEdge = if (mode == 2) 1.dp.toPx() else 0f
+        val rightEdge = size.width - leftEdge
+        val cell = (rightEdge - leftEdge) / 7
+        val layouts = labels.map { textMeasurer.measure(it, style = labelStyle,
+            constraints = Constraints(maxWidth = (cell - 4.dp.toPx()).toInt().coerceAtLeast(1)),
+            maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        val top = if (mode == 2) 2.dp.toPx() else 0f
+        val bottom = if (mode == 2) size.height - 6.dp.toPx() else size.height
+        val height = bottom - top
+        // Keep the highest mark and its label comfortably inside the top grid border.
+        val headroom = maxOf(height * .2f, layouts.maxOf { it.size.height } + 10.dp.toPx()).coerceAtMost(height * .6f)
+        val plotMaximum = maximum / (1f - headroom / height)
+        fun dataLabel(index: Int, x: Float, y: Float, centered: Boolean = false,
+            background: Boolean = true, ink: Color = labelStyle.color) {
+            val text = layouts[index]
+            val left = (x - text.size.width / 2f).coerceIn(0f, (size.width - text.size.width).coerceAtLeast(0f))
+            val labelTop = if (centered) y - text.size.height / 2f else y - text.size.height - 6.dp.toPx()
+            val pad = 2.dp.toPx()
+            if (background) drawRoundRect(paper, Offset(left - pad, labelTop - pad),
+                Size(text.size.width + pad * 2, text.size.height + pad * 2), CornerRadius(pad))
+            drawText(textLayoutResult = text, color = ink, topLeft = Offset(left, labelTop))
+        }
+        if (mode != 2) {
+            val minorWidth = if (monochrome) .75.dp.toPx() else .5.dp.toPx()
+            val majorWidth = 1.5.dp.toPx()
+            val step = cell / 4f
+            // Square graph-paper subdivisions; each day lies on a stronger vertical guide.
+            repeat(29) { column ->
+                val x = leftEdge + step * column
+                val major = column % 4 == 2
+                drawLine(if (major) majorGrid else minorGrid, Offset(x, top), Offset(x, bottom),
+                    if (major) majorWidth else minorWidth)
+            }
+            repeat((height / step).toInt() + 1) { row ->
+                val y = bottom - step * row
+                drawLine(minorGrid, Offset(leftEdge, y), Offset(rightEdge, y), minorWidth)
+            }
+            // The rounded surface border is the grid boundary; no second inset frame.
+        }
+        fun averageGuide() {
+            val y = bottom - (averageSeconds / plotMaximum * height).toFloat()
+            drawLine(tertiary, Offset(leftEdge, y), Offset(rightEdge, y),
+                strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(.1f, 5.dp.toPx())))
+        }
+        when (mode) {
+            0 -> {
+                val points = days.mapIndexed { index, day -> Offset(leftEdge + cell * (index + .5f), bottom - day.seconds / plotMaximum * height) }
+                val path = Path().apply {
+                    moveTo(points.first().x, points.first().y)
+                    points.drop(1).forEach { point -> lineTo(point.x, point.y) }
+                }
+                drawPath(path, accent, style = Stroke(width = 2.5.dp.toPx()))
+                points.forEachIndexed { index, point ->
+                    drawCircle(accent, if (index == days.lastIndex) 4.dp.toPx() else 3.dp.toPx(), point)
+                }
+                averageGuide()
+                points.forEachIndexed { index, point -> dataLabel(index, point.x, point.y) }
+            }
+            1 -> {
+                days.forEachIndexed { index, day ->
+                    val barHeight = if (day.seconds > 0) maxOf(3.dp.toPx(), day.seconds / plotMaximum * height) else 0f
+                    if (barHeight > 0) drawRoundRect(accent, Offset(leftEdge + cell * index + cell * .23f, bottom - barHeight),
+                        Size(cell * .54f, barHeight), CornerRadius(3.dp.toPx()))
+                    else drawLine(grid, Offset(leftEdge + cell * (index + .3f), bottom), Offset(leftEdge + cell * (index + .7f), bottom), 3.dp.toPx())
+                }
+                averageGuide()
+                days.forEachIndexed { index, day ->
+                    val barHeight = if (day.seconds > 0) maxOf(3.dp.toPx(), day.seconds / plotMaximum * height) else 0f
+                    dataLabel(index, leftEdge + cell * (index + .5f), bottom - barHeight)
+                }
+            }
+            else -> days.forEachIndexed { index, day ->
+                val center = Offset(leftEdge + cell * (index + .5f), size.height / 2)
+                val radius = minOf(cell * .33f, size.height * .34f)
+                val fraction = (day.seconds / maximum).coerceIn(0f, 1f)
+                drawCircle(grid, radius, center, style = Stroke(1.5.dp.toPx()))
+                if (day.seconds > 0) {
+                    if (monochrome) {
+                        drawCircle(accent, radius * (.25f + fraction * .75f), center)
+                    } else drawCircle(accent.copy(alpha = .2f + fraction * .8f), radius, center)
+                } else drawCircle(paper, radius - 1.5.dp.toPx(), center)
+                if (index == days.lastIndex) drawCircle(accent, radius + 3.dp.toPx(), center, style = Stroke(1.5.dp.toPx()))
+                val fill = when {
+                    day.seconds == 0L -> paper
+                    monochrome -> accent
+                    else -> accent.copy(alpha = .2f + fraction * .8f).compositeOver(paper)
+                }
+                val ink = if (fill.luminance() > .179f) Color.Black else Color.White
+                dataLabel(index, center.x, center.y, centered = true, background = false, ink = ink)
+            }
+        }
+    }
+}
