@@ -73,6 +73,7 @@ fun LibraryListDetailRoute(
     addBookAction: LibraryAddAction?,
     onAddBookActionHandled: () -> Unit,
 ) {
+    BackHandler { navController.navigateToTopLevel(TopLevelRoute.ReadingDesk) }
     val viewModel: LibraryViewModel = hiltViewModel()
     val landscapeTwoColumnLayout by viewModel.landscapeTwoColumnLayout.collectAsStateWithLifecycle()
     val libraryBooks by viewModel.libraryBooks.collectAsStateWithLifecycle()

@@ -12,6 +12,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
@@ -79,6 +80,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,6 +137,8 @@ fun VayanaFloatingBar(
     // Colour E-Ink keeps the tonal (wallpaper) roles; only monochrome draws the bar as ink on paper.
     val inkChrome = isMonochromeEink()
     val motionEnabled = !isEInk && motionSetting != MotionSetting.OFF
+    val fullMotion = motionEnabled && motionSetting == MotionSetting.FULL
+    val fadeOnly = motionEnabled && motionSetting == MotionSetting.REDUCED
     val isWallpaperColor = LocalDynamicColor.current && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val motionScheme = MaterialTheme.motionScheme
     val density = LocalDensity.current
@@ -144,8 +149,8 @@ fun VayanaFloatingBar(
     val selectedFlags = destinations.indices.map { index -> index == selectedIndex }
     val barScale = remember { Animatable(1f) }
 
-    LaunchedEffect(selectedIndex, motionEnabled) {
-        if (motionEnabled) {
+    LaunchedEffect(selectedIndex, fullMotion) {
+        if (fullMotion) {
             barScale.snapTo(0.975f)
             barScale.animateTo(
                 targetValue = 1f,
@@ -178,10 +183,12 @@ fun VayanaFloatingBar(
     val showSettingsBackAttachment = currentDestination?.hasRoute(SettingsRoute::class) == true
     val showBackAttachment = showBookDetailBackAttachment || showSettingsBackAttachment
     val showAddBookAttachment = currentDestination?.hasRoute(TopLevelRoute.Library::class) == true
+    val showDeskLibraryAttachment = currentDestination?.hasRoute<TopLevelRoute.ReadingDesk>() == true
+    val showLeftAttachment = showBackAttachment || showAddBookAttachment
     val bookDetailRoute = if (showBookDetailBackAttachment) currentBackStackEntry.toRoute<BookDetailRoute>() else null
     val showReadBookAttachment = bookDetailRoute != null && bookDetailReadable
     val showAddOfflineBookAttachment = currentDestination?.hasRoute(OfflineBooksRoute::class) == true
-    val showRightAttachment = showAddBookAttachment || showAddOfflineBookAttachment || showReadBookAttachment
+    val showRightAttachment = showDeskLibraryAttachment || showAddBookAttachment || showAddOfflineBookAttachment || showReadBookAttachment
     val attachmentShape = MaterialShapes.Ghostish.toShape()
     var addBookMenuExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(showAddBookAttachment) {
@@ -192,13 +199,20 @@ fun VayanaFloatingBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
+            .padding(horizontal = Spacing.sm, vertical = Spacing.lg),
         contentAlignment = Alignment.Center,
     ) {
-        val attachmentSize = Sizes.floatingNavItem
         val attachmentGap = 0.5.dp
-        val visibleAttachmentCount =
-            (if (showBackAttachment) 1 else 0) + (if (showRightAttachment) 1 else 0)
+        // Reserve both sides so the pill stays centered, including on Desk with one FAB.
+        val visibleAttachmentCount = if (showLeftAttachment || showRightAttachment) 2 else 0
+        val minimumTouchSize = if (isEInk) Sizes.touchTargetEink else Sizes.touchTarget
+        val compactItemWidth = minOf(Sizes.floatingNavUnselectedItem,
+            ((maxWidth - ((minimumTouchSize + attachmentGap) * visibleAttachmentCount) - Spacing.xs * 2) / destinations.size)
+                .coerceAtLeast(minimumTouchSize))
+        val compactBarWidth = compactItemWidth * destinations.size + Spacing.xs * 2
+        val attachmentSize = if (visibleAttachmentCount > 0) minOf(Sizes.floatingNavItem,
+            ((maxWidth - compactBarWidth) / visibleAttachmentCount - attachmentGap).coerceAtLeast(minimumTouchSize))
+            else Sizes.floatingNavItem
         val expandedContentWidth =
             Sizes.floatingNavSelectedItem + (Sizes.floatingNavUnselectedItem * (destinations.size - 1))
         val expandedBarWidth = expandedContentWidth + (Spacing.xs * 2)
@@ -208,9 +222,9 @@ fun VayanaFloatingBar(
         val selectedItemWidth = if (showLabels) {
             Sizes.floatingNavSelectedItem
         } else {
-            Sizes.floatingNavUnselectedItem
+            compactItemWidth
         }
-        val totalContentWidth = selectedItemWidth + (Sizes.floatingNavUnselectedItem * (destinations.size - 1))
+        val totalContentWidth = selectedItemWidth + (compactItemWidth * (destinations.size - 1))
         val totalBarWidth = totalContentWidth + (Spacing.xs * 2)
         val spatialProgress: List<State<Float>> = selectedFlags.map { selected ->
             animateFloatAsState(
@@ -220,7 +234,7 @@ fun VayanaFloatingBar(
             )
         }
         val unselectedPx = with(density) {
-            Sizes.floatingNavUnselectedItem.toPx()
+            compactItemWidth.toPx()
         }
         val selectedPx = with(density) {
             selectedItemWidth.toPx()
@@ -241,21 +255,29 @@ fun VayanaFloatingBar(
 
         // Match the navbar shell height while leaving a hairline separation so the
         // companion actions remain visually related without merging into the bar.
-        val attachmentOffset = totalBarWidth / 2 + attachmentSize / 2 + attachmentGap
+        val attachmentOffset by animateDpAsState(
+            targetValue = totalBarWidth / 2 + attachmentSize / 2 + attachmentGap,
+            animationSpec = if (fullMotion) motionScheme.defaultSpatialSpec() else snap(),
+            label = "FloatingCompanionOffset",
+        )
         val attachmentContentColor = if (isWallpaperColor) colors.primary else colors.onPrimaryContainer
         FloatingBarCompanionButton(
-            visible = showBackAttachment,
+            visible = showLeftAttachment,
             side = FloatingBarCompanionSide.Left,
             offset = -attachmentOffset,
             shape = attachmentShape,
             containerColor = companionColor,
             contentColor = if (inkChrome) colors.onPrimary else attachmentContentColor,
-            animateBlob = motionEnabled,
+            animateBlob = fullMotion,
+            fadeOnly = fadeOnly,
+            buttonSize = attachmentSize,
             useSlowReveal = motionEnabled && motionSetting == MotionSetting.FULL,
             shadowElevation = barElevation,
-            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+            icon = if (showBackAttachment) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.AutoStories,
             contentDescription = stringResource(
-                if (showSettingsBackAttachment) {
+                if (!showBackAttachment) {
+                    com.vayana.core.resources.R.string.desk_back_to_desk
+                } else if (showSettingsBackAttachment) {
                     com.vayana.core.resources.R.string.settings_back_content_description
                 } else {
                     com.vayana.core.resources.R.string.library_back_to_library_content_description
@@ -263,6 +285,10 @@ fun VayanaFloatingBar(
             ),
             pressedIconOffsetX = (-2).dp,
             onClick = {
+                if (showAddBookAttachment) {
+                    navController.navigateToTopLevel(TopLevelRoute.ReadingDesk)
+                    return@FloatingBarCompanionButton
+                }
                 val returnedToLibrary = if (showSettingsBackAttachment) {
                     navController.popBackStack()
                 } else {
@@ -281,21 +307,30 @@ fun VayanaFloatingBar(
             shape = attachmentShape,
             containerColor = companionColor,
             contentColor = if (inkChrome) colors.onPrimary else attachmentContentColor,
-            animateBlob = motionEnabled,
+            animateBlob = fullMotion,
+            fadeOnly = fadeOnly,
+            buttonSize = attachmentSize,
             useSlowReveal = motionEnabled && motionSetting == MotionSetting.FULL,
             shadowElevation = barElevation,
             icon = if (showReadBookAttachment) Icons.Outlined.AutoStories else Icons.Outlined.Add,
+            iconContent = if (showDeskLibraryAttachment || showAddBookAttachment) {
+                { BooksAddFabIcon(showAddBookAttachment, if (inkChrome) colors.onPrimary else attachmentContentColor) }
+            } else null,
             contentDescription = stringResource(
-                if (showReadBookAttachment) {
+                if (showDeskLibraryAttachment) {
+                    com.vayana.core.resources.R.string.desk_open_library
+                } else if (showReadBookAttachment) {
                     com.vayana.core.resources.R.string.library_continue_reading
                 } else {
                     com.vayana.core.resources.R.string.library_add_content_description
                 },
             ),
             iconRotationDegrees = if (showAddBookAttachment && addBookMenuExpanded) 45f else 0f,
-            pressedIconRotation = if (showReadBookAttachment) 0f else 45f,
+            pressedIconRotation = if (showReadBookAttachment || showDeskLibraryAttachment) 0f else 45f,
             onClick = {
-                if (showReadBookAttachment) {
+                if (showDeskLibraryAttachment) {
+                    navController.openLibraryFromDesk()
+                } else if (showReadBookAttachment) {
                     navController.navigate(ReaderRoute(bookId = requireNotNull(bookDetailRoute).bookId))
                 } else if (showAddOfflineBookAttachment) {
                     navController.currentBackStackEntry?.savedStateHandle?.set(OFFLINE_ADD_BOOK_KEY, true)
@@ -513,6 +548,8 @@ private fun FloatingBarCompanionButton(
     containerColor: Color,
     contentColor: Color,
     animateBlob: Boolean,
+    fadeOnly: Boolean = false,
+    buttonSize: Dp = Sizes.floatingNavItem,
     useSlowReveal: Boolean,
     shadowElevation: Dp,
     icon: ImageVector,
@@ -520,6 +557,7 @@ private fun FloatingBarCompanionButton(
     iconRotationDegrees: Float = 0f,
     pressedIconRotation: Float = 0f,
     pressedIconOffsetX: Dp = 0.dp,
+    iconContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
     menuContent: @Composable () -> Unit = {},
 ) {
@@ -577,6 +615,8 @@ private fun FloatingBarCompanionButton(
             },
             initialAlpha = 0.55f,
         )
+    } else if (fadeOnly) {
+        fadeIn(animationSpec = motionScheme.fastEffectsSpec())
     } else {
         EnterTransition.None
     }
@@ -595,6 +635,8 @@ private fun FloatingBarCompanionButton(
                 motionScheme.defaultEffectsSpec()
             },
         )
+    } else if (fadeOnly) {
+        fadeOut(animationSpec = motionScheme.fastEffectsSpec())
     } else {
         ExitTransition.None
     }
@@ -603,13 +645,13 @@ private fun FloatingBarCompanionButton(
         visible = visible,
         modifier = Modifier
             .offset(x = offset)
-            .size(Sizes.floatingNavItem),
+            .size(buttonSize),
         enter = enterTransition,
         exit = exitTransition,
     ) {
         val blobProgress = transition.animateFloat(
             transitionSpec = {
-                if (useSlowReveal) motionScheme.slowSpatialSpec() else motionScheme.defaultSpatialSpec()
+                if (!animateBlob) snap() else if (useSlowReveal) motionScheme.slowSpatialSpec() else motionScheme.defaultSpatialSpec()
             },
             label = "floatingNav${side.name}CompanionBlobProgress",
         ) { state ->
@@ -620,7 +662,7 @@ private fun FloatingBarCompanionButton(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val progress = blobProgress.value.coerceIn(0f, 1f)
+                    val progress = if (animateBlob) blobProgress.value.coerceIn(0f, 1f) else 1f
                     val bondProgress = (1f - abs((progress * 2f) - 1f)).coerceIn(0f, 1f)
                     if (animateBlob && bondProgress > 0f) {
                         val neckLength = 18.dp.toPx() * bondProgress
@@ -644,7 +686,7 @@ private fun FloatingBarCompanionButton(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val progress = blobProgress.value.coerceIn(0f, 1f)
+                        val progress = if (animateBlob) blobProgress.value.coerceIn(0f, 1f) else 1f
                         scaleX = scale.value * (0.18f + (0.82f * progress))
                         scaleY = scale.value * (0.46f + (0.54f * progress))
                         this.transformOrigin = transformOrigin
@@ -661,7 +703,8 @@ private fun FloatingBarCompanionButton(
                 ) {}
                 Box(
                     modifier = Modifier
-                        .size(Sizes.floatingNavUnselectedItem)
+                        .size(minOf(Sizes.floatingNavUnselectedItem, buttonSize))
+                        .semantics { this.contentDescription = contentDescription }
                         .clickable(
                             interactionSource = interactionSource,
                             indication = null,
@@ -670,17 +713,13 @@ private fun FloatingBarCompanionButton(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = contentDescription,
-                        tint = contentColor,
-                        modifier = Modifier
-                            .size(Sizes.icon)
-                            .graphicsLayer {
-                                rotationZ = iconRotation.value
-                                translationX = iconOffsetX.value
-                            },
-                    )
+                    Box(Modifier.size(Sizes.icon).graphicsLayer {
+                        rotationZ = iconRotation.value
+                        translationX = iconOffsetX.value
+                    }) {
+                        if (iconContent != null) iconContent()
+                        else Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.fillMaxSize())
+                    }
                 }
             }
             menuContent()

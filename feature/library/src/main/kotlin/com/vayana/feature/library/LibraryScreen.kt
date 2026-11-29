@@ -84,6 +84,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -301,6 +305,8 @@ private fun LibraryScreen(
     onDesk: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
     var recordedPhysicalSession by remember { mutableStateOf<PhysicalSessionRecorded?>(null) }
     val physicalShelf: (@Composable () -> Unit)? = null
     val searchFocusRequester = remember { FocusRequester() }
@@ -462,6 +468,7 @@ private fun LibraryScreen(
         } else {
             when (uiState.controls.viewMode) {
                 LibraryViewMode.THUMBNAILS -> LibraryGrid(
+                    state = gridState,
                     physicalShelf = physicalShelf,
                     todayCard = todayCard?.takeIf { uiState.controls.query.isBlank() && uiState.controls.filter == LibraryFilter.ALL },
                     books = uiState.books,
@@ -481,6 +488,7 @@ private fun LibraryScreen(
                     onViewAllReadNext = onShelvesClick,
                 )
                 LibraryViewMode.LIST -> LibraryList(
+                    state = listState,
                     physicalShelf = physicalShelf,
                     todayCard = todayCard?.takeIf { uiState.controls.query.isBlank() && uiState.controls.filter == LibraryFilter.ALL },
                     books = uiState.books,
@@ -884,6 +892,7 @@ private fun List<SeriesLibraryItem>.withoutLoneHero(hero: Book?): List<SeriesLib
 private data class LibraryGroupSection(val label: String, val books: List<Book>)
 @Composable
 private fun LibraryGrid(
+    state: LazyGridState,
     physicalShelf: (@Composable () -> Unit)?,
     todayCard: (@Composable () -> Unit)?,
     books: List<Book>,
@@ -911,6 +920,7 @@ private fun LibraryGrid(
     val placementSpec = rememberLazyItemPlacementSpec()
 
     PagedLazyVerticalGrid(
+        state = state,
         showPageButtons = false,
         columns = GridCells.Adaptive(minSize = Sizes.libraryGridCoverWidthMin),
         modifier = Modifier.fillMaxSize(),
@@ -1015,6 +1025,7 @@ private fun LibraryGrid(
 
 @Composable
 private fun LibraryList(
+    state: LazyListState,
     physicalShelf: (@Composable () -> Unit)?,
     todayCard: (@Composable () -> Unit)?,
     books: List<Book>,
@@ -1042,6 +1053,7 @@ private fun LibraryList(
     val placementSpec = rememberLazyItemPlacementSpec()
 
     PagedLazyColumn(
+        state = state,
         showPageButtons = false,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(

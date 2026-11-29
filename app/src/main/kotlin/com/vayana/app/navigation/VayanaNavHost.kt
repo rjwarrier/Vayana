@@ -1,5 +1,6 @@
 package com.vayana.app.navigation
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -8,9 +9,13 @@ import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavDestination
@@ -19,6 +24,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.toRoute
 import com.vayana.core.designsystem.theme.LocalDisplayProfile
 import com.vayana.core.designsystem.theme.LocalMotionSetting
@@ -67,6 +73,19 @@ fun VayanaNavHost(
     val displayProfile = LocalDisplayProfile.current
     val motionSetting = LocalMotionSetting.current
     val motionScheme = MaterialTheme.motionScheme
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val view = LocalView.current
+    var previousDestination by remember(navController) { mutableStateOf<NavDestination?>(null) }
+    LaunchedEffect(currentEntry?.id) {
+        val destination = currentEntry?.destination
+        if (destination != null) {
+            if (previousDestination?.isDeskLibraryTransitionTo(destination) == true) {
+                // Default platform flags honor system and view haptic preferences.
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            previousDestination = destination
+        }
+    }
 
     SharedTransitionLayout(modifier = modifier) {
         NavHost(
@@ -151,7 +170,7 @@ fun VayanaNavHost(
         composable<TopLevelRoute.ReadingDesk> {
             ProvideBookSharedTransitionScopes(this@SharedTransitionLayout, this@composable) {
             com.vayana.feature.library.ReadingDeskRoute(
-                onLibrary = { navController.navigate(TopLevelRoute.Library) { launchSingleTop = true } },
+                onLibrary = { navController.openLibraryFromDesk() },
                 onBook = { navController.navigate(BookDetailRoute(it, BookOpenTransitionSource.DESK_COVER.name)) },
                 onRead = { navController.navigate(ReaderRoute(bookId = it)) },
                 onSettings = { navController.navigate(SettingsRoute) },

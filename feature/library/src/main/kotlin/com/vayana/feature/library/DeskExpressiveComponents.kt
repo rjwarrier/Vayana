@@ -26,10 +26,9 @@ import com.vayana.core.designsystem.theme.*
 import com.vayana.core.designsystem.tokens.*
 import com.vayana.core.resources.R
 
-/** A single toolbar row: title, Sync, Library, and a shared utility capsule. */
+/** A single toolbar row: title, Sync, and a shared utility capsule. */
 @Composable
 internal fun ReadingDeskTopBar(
-    onLibrary: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
     syncAction: @Composable (Modifier) -> Unit,
@@ -46,12 +45,6 @@ internal fun ReadingDeskTopBar(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(end = Spacing.xs))
                 syncAction(Modifier.heightIn(min = touchSize))
-                OutlinedButton(onClick = onLibrary, shape = CircleShape, border = outline,
-                    modifier = Modifier.heightIn(min = touchSize),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-                    contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.xs)) {
-                    Text(stringResource(R.string.desk_library), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                }
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow, border = outline) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onSearch, modifier = Modifier.size(touchSize)) {

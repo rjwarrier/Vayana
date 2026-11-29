@@ -117,7 +117,7 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
         color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     val textMeasurer = rememberTextMeasurer(cacheSize = 16)
     val monochrome = isMonochromeEink()
-    val pointColor = if (monochrome) accent else lerp(accent, Color.Black, .18f)
+    val pointColor = if (monochrome) accent else lerp(accent, Color.Black, .30f)
     val majorGrid = MaterialTheme.colorScheme.outline
     val minorGrid = if (monochrome) grid else grid.copy(alpha = .5f)
     val maximum = maxOf(days.maxOf { it.seconds }, goal.coerceAtLeast(1) * 60L, 60L).toFloat()
@@ -176,7 +176,7 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
                 }
                 drawPath(path, accent, style = Stroke(width = 2.5.dp.toPx()))
                 points.forEachIndexed { index, point ->
-                    drawCircle(pointColor, if (index == days.lastIndex) 4.dp.toPx() else 3.dp.toPx(), point)
+                    drawCircle(pointColor, if (index == days.lastIndex) 5.dp.toPx() else 4.dp.toPx(), point)
                 }
                 averageGuide()
                 points.forEachIndexed { index, point -> dataLabel(index, point.x, point.y) }

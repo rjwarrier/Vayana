@@ -75,4 +75,6 @@
     <string name="desk_hero_margin_bottom">Bottom margin</string>
     <string name="desk_hero_margin_left">Left margin</string>
     <string name="desk_hero_margin_right">Right margin</string>
+    <string name="desk_open_library">Open library</string>
+    <string name="desk_back_to_desk">Back to reading desk</string>
 </resources>

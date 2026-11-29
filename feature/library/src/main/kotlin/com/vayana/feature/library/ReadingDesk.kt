@@ -150,7 +150,7 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
     val readNext = orderedReadNext(state.all).filter { b -> current.none { it.id == b.id } }
     Scaffold(
         topBar = {
-            ReadingDeskTopBar(onLibrary = onLibrary, onSearch = onSearch, onSettings = onSettings) { modifier ->
+            ReadingDeskTopBar(onSearch = onSearch, onSettings = onSettings) { modifier ->
                 LibrarySyncAction(
                     fullSyncRecommended = libraryState.fullSyncRecommended,
                     syncProgress = syncProgress,
@@ -206,7 +206,6 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
                         book.format.isOffline -> R.string.desk_log
                         else -> R.string.desk_details
                     }),
-                    timerAction = physical && (timer == null || ownsTimer),
                     onPrimary = {
                         when {
                             physical && ownsTimer -> scope.launch { if (deskMotion == DeskMotion.FULL) gridState.animateScrollToItem(0) else gridState.scrollToItem(0) }

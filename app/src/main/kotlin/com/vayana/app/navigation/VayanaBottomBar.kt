@@ -53,12 +53,20 @@ fun VayanaBottomBar(
 
 internal fun NavHostController.navigateToTopLevel(route: TopLevelRoute) {
     if (route == TopLevelRoute.ReadingDesk && currentDestination?.isSelectedFor(TopLevelDestination.LIBRARY) == true) {
-        if (popBackStack(TopLevelRoute.ReadingDesk, inclusive = false)) return
+        if (popBackStack(TopLevelRoute.ReadingDesk, inclusive = false, saveState = true)) return
     }
     navigate(route) {
         popUpTo(graph.findStartDestination().id) {
             saveState = true
         }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+/** Restore Library's saved entry, including its ViewModel controls and lazy scroll state. */
+internal fun NavHostController.openLibraryFromDesk() {
+    navigate(TopLevelRoute.Library) {
         launchSingleTop = true
         restoreState = true
     }

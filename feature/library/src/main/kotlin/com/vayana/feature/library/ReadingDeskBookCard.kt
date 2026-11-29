@@ -14,6 +14,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,9 +30,10 @@ import com.vayana.core.resources.R
 @Composable
 internal fun ReadingDeskBookCard(book: Book, primaryLabel: String, busy: Boolean,
     onPrimary: () -> Unit, onDetails: () -> Unit, onPause: () -> Unit, onFinish: () -> Unit, onNotReading: () -> Unit,
-    onHistory: (() -> Unit)?, onLog: (() -> Unit)?, timerAction: Boolean, modifier: Modifier = Modifier) {
+    onHistory: (() -> Unit)?, onLog: (() -> Unit)?, modifier: Modifier = Modifier) {
     val touchSize = if (LocalDisplayProfile.current == DisplayProfile.E_INK) 56.dp else 48.dp
-    val coverInteraction = remember(book.id) { MutableInteractionSource() }
+    val cardInteraction = remember(book.id) { MutableInteractionSource() }
+    val cardShape = RoundedCornerShape(Radii.extraLargeIncreased)
     val (formatContainer, formatInk, accent) = when (book.format) {
         BookFormat.AUDIOBOOK -> Triple(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, MaterialTheme.colorScheme.tertiary)
         BookFormat.PHYSICAL -> Triple(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, MaterialTheme.colorScheme.secondary)
@@ -41,21 +44,26 @@ internal fun ReadingDeskBookCard(book: Book, primaryLabel: String, busy: Boolean
     val hasProgress = book.readingPercent > 0f || book.lastLocator != null ||
         (book.format.tracksPages && book.pageCount != null)
     val progress = book.shownReadingPercent
-    Surface(shape = RoundedCornerShape(Radii.extraLargeIncreased), color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Surface(shape = cardShape, color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = if (isMonochromeEink()) BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline) else null,
-        modifier = modifier.fillMaxWidth().deskContentSize()) {
-        Column(Modifier.padding(Paddings.card), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        modifier = modifier.fillMaxWidth().deskContentSize()
+            .clip(cardShape)
+            .clickable(
+                enabled = !busy, role = Role.Button,
+                interactionSource = cardInteraction, indication = LocalIndication.current,
+                onClickLabel = primaryLabel, onClick = onPrimary,
+            )) {
+        Column(Modifier.padding(Paddings.card)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.Top) {
                 BookCover(book, Modifier.width(Sizes.coverWidthMin)
-                    .clickable(interactionSource = coverInteraction, indication = LocalIndication.current,
-                        onClickLabel = stringResource(R.string.desk_details), onClick = onDetails)
-                    .then(if (currentDeskMotion() == DeskMotion.FULL) Modifier.vayanaPressScale(coverInteraction) else Modifier)
                     .bookSharedElement(book.id, BookOpenTransitionSource.DESK_COVER), shape = RoundedCornerShape(Radii.medium))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Column(
+                    Modifier.weight(1f).heightIn(min = Sizes.coverWidthMin / Sizes.coverAspectRatio),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                            Text(book.title, modifier = Modifier.clickable(
-                                onClickLabel = stringResource(R.string.desk_details), onClick = onDetails),
+                            Text(book.title,
                                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                                 maxLines = 3, overflow = TextOverflow.Ellipsis)
                             book.author?.takeIf { it.isNotBlank() }?.let {
@@ -107,24 +115,10 @@ internal fun ReadingDeskBookCard(book: Book, primaryLabel: String, busy: Boolean
                             modifier = Modifier.align(Alignment.CenterVertically))
                     }
                     if (hasProgress) VayanaLinearProgressIndicator(
-                        progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs),
-                        color = accent, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
-                }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                Text(book.lastReadAt?.let { stringResource(R.string.library_last_read_on, it.formatDate()) }.orEmpty(),
-                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                FilledTonalButton(onClick = onPrimary, enabled = !busy, shape = Radii.buttonShape,
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = formatContainer, contentColor = formatInk),
-                    contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm),
-                    modifier = Modifier.heightIn(min = touchSize).widthIn(max = Sizes.contentMaxWidth / 2)) {
-                    Icon(if (timerAction) Icons.Outlined.Timer else if (book.format == BookFormat.AUDIOBOOK) Icons.Outlined.Headphones
-                        else if (book.hasLocalReadableSource()) Icons.Outlined.AutoStories else Icons.Outlined.Edit,
-                        contentDescription = null, modifier = Modifier.size(Sizes.iconSmall))
-                    Spacer(Modifier.width(Spacing.sm))
-                    Text(primaryLabel, style = MaterialTheme.typography.labelLarge)
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs),
+                        color = accent, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    )
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.vayana.feature.statistics
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -11,7 +12,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.contentDescription
 import com.vayana.core.designsystem.tokens.Strokes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
@@ -58,6 +62,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import com.vayana.core.designsystem.theme.DisplayProfile
+import com.vayana.core.designsystem.theme.LocalDisplayProfile
+import com.vayana.core.designsystem.theme.isMonochromeEink
 import com.vayana.core.designsystem.theme.VayanaLinearProgressIndicator
 import com.vayana.core.designsystem.theme.asAppDate
 import com.vayana.core.designsystem.tokens.Paddings
@@ -98,26 +105,33 @@ internal fun PeriodHeroCard(stats: PeriodStats, lineChart: Boolean, onLineChartC
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = StatsCardShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(
+            if (isMonochromeEink()) Strokes.hairlineEink else Strokes.outline,
+            MaterialTheme.colorScheme.outlineVariant,
+        ),
     ) {
-        Column(modifier = Modifier.padding(StatsCardPadding)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = selected?.let { bucket -> bucketLabel(bucket, stats.bucketsAreMonths) } ?: stringResource(stats.period.titleRes()),
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                ChartStyleChip(lineChart, onLineChartChange)
+        Column(modifier = Modifier.padding(Paddings.card)) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(
+                        text = selected?.let { bucket -> bucketLabel(bucket, stats.bucketsAreMonths) }
+                            ?: stringResource(stats.period.titleRes()),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = formatDuration(selected?.seconds ?: stats.totalSeconds),
+                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                ChartStyleButton(lineChart, onLineChartChange)
             }
-            Text(
-                text = formatDuration(selected?.seconds ?: stats.totalSeconds),
-                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.padding(top = Spacing.xs),
-            )
             // Nothing read in the previous period is no baseline: "30h more than nothing" says nothing.
             stats.previousSeconds?.takeIf { selected == null && it > 0L }?.let { previous ->
-                ComparisonChip(stats.totalSeconds - previous, stats.period, Modifier.padding(top = Spacing.sm))
+                PeriodComparison(stats.totalSeconds - previous, stats.period, Modifier.padding(top = Spacing.sm))
             }
             Text(
                 text = listOf(
@@ -126,73 +140,66 @@ internal fun PeriodHeroCard(stats: PeriodStats, lineChart: Boolean, onLineChartC
                     pluralStringResource(R.plurals.statistics_period_finished, stats.booksFinished, stats.booksFinished),
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = Spacing.md),
+                modifier = Modifier.padding(top = Spacing.sm),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             PeriodChart(stats, lineChart, selected, onSelect = { bucket -> selected = bucket.takeUnless { it == selected } },
-                modifier = Modifier.padding(top = Spacing.lg))
+                modifier = Modifier.padding(top = Spacing.md))
         }
     }
 }
 
 /** Offers the other chart: a line icon while bars show, a bar icon while the line shows. */
 @Composable
-private fun ChartStyleChip(lineChart: Boolean, onLineChartChange: (Boolean) -> Unit) {
+private fun ChartStyleButton(lineChart: Boolean, onLineChartChange: (Boolean) -> Unit) {
     val switchLabel = stringResource(if (lineChart) R.string.statistics_chart_show_bars else R.string.statistics_chart_show_line)
-    Surface(
+    FilledTonalIconButton(
         onClick = { onLineChartChange(!lineChart) },
-        shape = RoundedCornerShape(Radii.full),
-        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = ChipBackgroundAlpha),
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier.semantics { contentDescription = switchLabel },
+        shape = CircleShape,
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.primary,
+        ),
+        modifier = Modifier.size(
+            if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget,
+        ),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-        ) {
-            Icon(
-                imageVector = if (lineChart) Icons.Outlined.BarChart else Icons.AutoMirrored.Outlined.ShowChart,
-                contentDescription = null,
-                modifier = Modifier.size(Sizes.iconSmall),
-            )
-            Text(
-                text = stringResource(if (lineChart) R.string.statistics_chart_bars else R.string.statistics_chart_line),
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
+        Icon(
+            imageVector = if (lineChart) Icons.Outlined.BarChart else Icons.AutoMirrored.Outlined.ShowChart,
+            contentDescription = switchLabel,
+            modifier = Modifier.size(Sizes.icon),
+        )
     }
 }
 
 @Composable
-private fun ComparisonChip(differenceSeconds: Long, period: StatsPeriod, modifier: Modifier = Modifier) {
+private fun PeriodComparison(differenceSeconds: Long, period: StatsPeriod, modifier: Modifier = Modifier) {
     val up = differenceSeconds >= 0
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Surface(
-            shape = RoundedCornerShape(Radii.full),
-            // Inverted against the hero's container so it reads on any palette.
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (up) 1f else ChipDownAlpha),
-            contentColor = MaterialTheme.colorScheme.primaryContainer,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                Icon(
-                    imageVector = if (up) Icons.AutoMirrored.Outlined.TrendingUp else Icons.AutoMirrored.Outlined.TrendingDown,
-                    contentDescription = null,
-                    modifier = Modifier.size(Sizes.iconSmall),
-                )
-                Text(
-                    text = stringResource(
-                        if (up) R.string.statistics_period_more else R.string.statistics_period_less,
-                        formatDuration(abs(differenceSeconds)),
-                    ),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        }
-        Text(text = stringResource(period.compareRes()), style = MaterialTheme.typography.labelMedium)
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Icon(
+            imageVector = if (up) Icons.AutoMirrored.Outlined.TrendingUp else Icons.AutoMirrored.Outlined.TrendingDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.size(Sizes.iconSmall),
+        )
+        Text(
+            text = stringResource(
+                if (up) R.string.statistics_period_more else R.string.statistics_period_less,
+                formatDuration(abs(differenceSeconds)),
+            ),
+            color = MaterialTheme.colorScheme.tertiary,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Text(
+            text = stringResource(period.compareRes()),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -208,37 +215,48 @@ private fun PeriodChart(
     val max = buckets.maxOfOrNull { it.seconds }?.coerceAtLeast(1L) ?: 1L
     val locale = LocalLocale.current.platformLocale
     val today = remember { java.time.LocalDate.now() }
+    val gridInk = MaterialTheme.colorScheme.outlineVariant
+    val gridStroke = if (isMonochromeEink()) Strokes.hairlineEink else Strokes.hairline
     Column(modifier = modifier.fillMaxWidth()) {
-        if (lineChart) PeriodLine(stats, selected, onSelect, today) else Row(
-            modifier = Modifier.fillMaxWidth().height(Sizes.chartBarMaxHeight),
-            horizontalArrangement = Arrangement.spacedBy(if (buckets.size > 12) Paddings.heatmapCellGap else Spacing.xs),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            buckets.forEach { bucket ->
-                val current = if (stats.bucketsAreMonths) bucket.start.year == today.year && bucket.start.month == today.month
-                    else bucket.start == today
-                val ink = MaterialTheme.colorScheme.onPrimaryContainer
-                val color = when {
-                    bucket.isFuture -> ink.copy(alpha = FutureBarAlpha)
-                    bucket == selected || (selected == null && current) -> ink
-                    bucket.seconds > 0L -> ink.copy(alpha = InactiveBarAlpha)
-                    else -> ink.copy(alpha = EmptyBarAlpha)
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(enabled = !bucket.isFuture) { onSelect(bucket) },
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
+        Box(Modifier.fillMaxWidth().drawBehind {
+            val baseline = size.height - Strokes.emphasis.toPx() * 2
+            for (fraction in listOf(0f, .5f, 1f)) {
+                val y = baseline * fraction
+                drawLine(gridInk, Offset(0f, y), Offset(size.width, y), strokeWidth = gridStroke.toPx())
+            }
+        }) {
+            if (lineChart) PeriodLine(stats, selected, onSelect, today) else Row(
+                modifier = Modifier.fillMaxWidth().height(Sizes.chartBarMaxHeight)
+                        .padding(bottom = Strokes.emphasis * 2),
+                horizontalArrangement = Arrangement.spacedBy(if (buckets.size > 12) Paddings.heatmapCellGap else Spacing.xs),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                buckets.forEach { bucket ->
+                    val current = if (stats.bucketsAreMonths) bucket.start.year == today.year && bucket.start.month == today.month
+                        else bucket.start == today
+                    val ink = MaterialTheme.colorScheme.primary
+                    val color = when {
+                        bucket.isFuture -> ink.copy(alpha = FutureBarAlpha)
+                        bucket == selected || (selected == null && current) -> ink
+                        bucket.seconds > 0L -> ink.copy(alpha = InactiveBarAlpha)
+                        else -> ink.copy(alpha = EmptyBarAlpha)
+                    }
                     Box(
                         modifier = Modifier
-                            .widthIn(max = Sizes.chartBarMaxWidth)
-                            .fillMaxWidth()
-                            .fillMaxHeight((bucket.seconds.toFloat() / max).coerceIn(MinBarFraction, 1f))
-                            .clip(RoundedCornerShape(Radii.extraSmall))
-                            .background(color),
-                    )
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(enabled = !bucket.isFuture) { onSelect(bucket) },
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = Sizes.chartBarMaxWidth)
+                                .fillMaxWidth()
+                                .fillMaxHeight((bucket.seconds.toFloat() / max).coerceIn(MinBarFraction, 1f) * .85f)
+                                .clip(RoundedCornerShape(Radii.extraSmall))
+                                .background(color),
+                        )
+                    }
                 }
             }
         }
@@ -257,6 +275,7 @@ private fun PeriodChart(
                 Text(
                     text = label.orEmpty(),
                     style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false,
                     // Day and month letters sit under their bar; sparse labels (month days, years) start at theirs.
@@ -277,7 +296,7 @@ private fun PeriodChart(
 private fun PeriodLine(stats: PeriodStats, selected: PeriodBucket?, onSelect: (PeriodBucket) -> Unit, today: java.time.LocalDate) {
     val buckets = stats.buckets
     val max = buckets.maxOfOrNull { it.seconds }?.coerceAtLeast(1L) ?: 1L
-    val ink = MaterialTheme.colorScheme.onPrimaryContainer
+    val ink = MaterialTheme.colorScheme.primary
     val shown = buckets.indexOfLast { !it.isFuture } + 1
     val highlighted = selected?.let(buckets::indexOf)?.takeIf { it >= 0 } ?: buckets.indexOfFirst { bucket ->
         if (stats.bucketsAreMonths) bucket.start.year == today.year && bucket.start.month == today.month else bucket.start == today
@@ -288,6 +307,7 @@ private fun PeriodLine(stats: PeriodStats, selected: PeriodBucket?, onSelect: (P
             .height(Sizes.chartBarMaxHeight)
             .pointerInput(buckets) {
                 detectTapGestures { offset ->
+                    if (buckets.isEmpty()) return@detectTapGestures
                     val index = (offset.x / size.width * buckets.size).toInt().coerceIn(0, buckets.lastIndex)
                     if (index < shown) onSelect(buckets[index])
                 }
@@ -295,7 +315,7 @@ private fun PeriodLine(stats: PeriodStats, selected: PeriodBucket?, onSelect: (P
     ) {
         if (shown == 0) return@Canvas
         val dot = Strokes.emphasis.toPx() * 2
-        val top = dot * 2
+        val top = size.height * .15f
         val bottom = size.height - dot
         val step = size.width / buckets.size
         val points = (0 until shown).map { index ->
@@ -567,6 +587,4 @@ private fun TimeOfDay.icon(): ImageVector = when (this) {
 private const val InactiveBarAlpha = 0.45f
 private const val EmptyBarAlpha = 0.12f
 private const val FutureBarAlpha = 0.06f
-private const val ChipBackgroundAlpha = 0.12f
-private const val ChipDownAlpha = 0.7f
 private const val MinBarFraction = 0.04f
