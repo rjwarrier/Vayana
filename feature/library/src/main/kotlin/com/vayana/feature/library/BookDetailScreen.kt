@@ -804,7 +804,7 @@ private fun BookDetailScreen(
                                         .bookSharedElement(
                                             bookId = book.id,
                                             source = transitionSource ?: BookOpenTransitionSource.COVER,
-                                            enabled = transitionSource == BookOpenTransitionSource.COVER ||
+                                            enabled = transitionSource == BookOpenTransitionSource.DESK_COVER || transitionSource == BookOpenTransitionSource.COVER ||
                                                 transitionSource == BookOpenTransitionSource.READ_NEXT_COVER,
                                         )
                                         .size(width = Sizes.coverWidthDetail, height = Sizes.coverWidthDetail / Sizes.coverAspectRatio)

@@ -85,6 +85,7 @@ fun LibraryListDetailRoute(
     if (!useListDetailPane) {
         ProvideBookSharedTransitionScopes(sharedTransitionScope, animatedVisibilityScope) {
             LibraryRoute(
+                onDesk = { navController.navigateToTopLevel(TopLevelRoute.ReadingDesk) },
                 onBookClick = { bookId, source ->
                     navController.navigate(BookDetailRoute(bookId, source.name))
                 },
@@ -131,6 +132,7 @@ fun LibraryListDetailRoute(
             // The default 360dp list pane crowds the toolbar and leaves a 3-column grid on a large tablet.
             AnimatedPane(modifier = Modifier.preferredWidth(LibraryListPaneWidth)) {
                 LibraryRoute(
+                onDesk = { navController.navigateToTopLevel(TopLevelRoute.ReadingDesk) },
                     onBookClick = { bookId, _ ->
                         scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, bookId) }
                     },

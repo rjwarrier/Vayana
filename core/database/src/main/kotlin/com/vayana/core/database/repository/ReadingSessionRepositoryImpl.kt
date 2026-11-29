@@ -114,7 +114,7 @@ class ReadingSessionRepositoryImpl @Inject constructor(
         val session = readingSessionDao.findBySyncId(syncId) ?: return@withTransaction false
         require(session.bookId == bookId) { "Session belongs to another book" }
         val book = bookDao.getById(bookId) ?: return@withTransaction false
-        require(book.format == "PHYSICAL") { "Book is no longer physical" }
+        require(BookFormat.valueOf(book.format).isOffline) { "Book is no longer read externally" }
         val now = System.currentTimeMillis()
         tombstoneDao.upsert(com.vayana.core.database.entity.TombstoneEntity(
             syncId = syncId, entityType = TombstoneEntityType.READING_SESSION.value, deletedAt = now))

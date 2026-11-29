@@ -52,6 +52,9 @@ fun VayanaBottomBar(
 }
 
 internal fun NavHostController.navigateToTopLevel(route: TopLevelRoute) {
+    if (route == TopLevelRoute.ReadingDesk && currentDestination?.isSelectedFor(TopLevelDestination.LIBRARY) == true) {
+        if (popBackStack(TopLevelRoute.ReadingDesk, inclusive = false)) return
+    }
     navigate(route) {
         popUpTo(graph.findStartDestination().id) {
             saveState = true

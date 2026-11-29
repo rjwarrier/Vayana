@@ -17,6 +17,7 @@ import com.vayana.core.designsystem.theme.vayanaTween
 /** The Books-screen element that opens Book Details. */
 enum class BookOpenTransitionSource {
     HERO_CARD,
+    DESK_COVER,
     COVER,
     READ_NEXT_COVER,
 }
@@ -57,7 +58,7 @@ internal fun Modifier.bookSharedElement(
     val animatedVisibilityScope = LocalBookAnimatedVisibilityScope.current ?: return this
     val key = remember(bookId, source) { BookSharedTransitionKey(bookId, source) }
     val boundsAnimation = when (source) {
-        BookOpenTransitionSource.COVER -> vayanaSpring<Rect>(
+        BookOpenTransitionSource.COVER, BookOpenTransitionSource.DESK_COVER -> vayanaSpring<Rect>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = BookCoverBoundsStiffness,
         )

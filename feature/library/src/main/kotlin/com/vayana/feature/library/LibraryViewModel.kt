@@ -1,5 +1,7 @@
 package com.vayana.feature.library
 
+import com.vayana.core.database.model.isCurrentlyReading
+import com.vayana.core.database.model.usesAutomaticCompletionThreshold
 import com.vayana.core.database.model.isActiveForReading
 import com.vayana.core.database.model.isFinished
 import com.vayana.core.database.model.hasStartedReading
@@ -3446,8 +3448,8 @@ private fun List<ImportProgressRow>.summarize(): ImportSummary = ImportSummary(
 
 private fun List<Book>.filterBy(filter: LibraryFilter, finishedThreshold: Float): List<Book> = when (filter) {
     LibraryFilter.ALL -> this
-    LibraryFilter.READING -> filter { it.isActiveForReading() && it.hasStartedReading() && !it.isFinished() && (it.readingDisposition == "READING" || it.readingPercent < finishedThreshold) }
-    LibraryFilter.FINISHED -> filter { it.isFinished() || (it.readingDisposition != "READING" && it.shownReadingPercent >= finishedThreshold) }
+    LibraryFilter.READING -> filter { it.isCurrentlyReading(finishedThreshold) }
+    LibraryFilter.FINISHED -> filter { it.isFinished() || (it.usesAutomaticCompletionThreshold() && it.shownReadingPercent >= finishedThreshold) }
     LibraryFilter.PAUSED -> filter { it.readingDisposition == "PAUSED" }
     LibraryFilter.DNF -> filter { it.readingDisposition == "DNF" }
     LibraryFilter.NOT_STARTED -> filter { it.isActiveForReading() && !it.hasStartedReading() }

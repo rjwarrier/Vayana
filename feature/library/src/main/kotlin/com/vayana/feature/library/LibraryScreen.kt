@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.ArrowDownward
@@ -64,13 +65,11 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,15 +95,12 @@ import androidx.compose.runtime.setValue
 import com.vayana.core.designsystem.theme.PagedLazyColumn
 import com.vayana.core.designsystem.theme.PagedLazyVerticalGrid
 import com.vayana.core.designsystem.dialog.ConfirmActionDialog
-import com.vayana.core.designsystem.dialog.ExpressiveDialogHeader
-import com.vayana.core.designsystem.dialog.ExpressiveDialogSurface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -179,11 +175,11 @@ fun LibraryRoute(
     addBookAction: LibraryAddAction? = null,
     onAddBookActionHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onDesk: (() -> Unit)? = null,
 ) {
     val viewModel: LibraryViewModel = hiltViewModel()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val physicalTimer by viewModel.physicalReadingTimer.session.collectAsStateWithLifecycle()
-    val todayCardEnabled by hiltViewModel<ReadingDashboardViewModel>().enabled.collectAsStateWithLifecycle()
     val importSummary by viewModel.importSummary.collectAsStateWithLifecycle()
     val importProgress by viewModel.importProgress.collectAsStateWithLifecycle()
     val syncProgress by viewModel.syncProgress.collectAsStateWithLifecycle()
@@ -236,9 +232,8 @@ fun LibraryRoute(
         onGroupByChange = viewModel::updateGroupBy,
         onViewModeChange = viewModel::updateViewMode,
         // Decided here, not inside TodayCard: an empty list item would still take the list's item spacing.
-        todayCard = if (todayCardEnabled) {
-            { TodayCard(onContinue = { onContinueReading(it.id, null) }, onWords = onReviewWords, onHighlights = onReviewHighlights) }
-        } else null,
+        todayCard = null,
+        onDesk = onDesk,
         tools = { tool, dismiss, open ->
             when (tool) {
                 LibraryTool.SMART_SHELVES -> {
@@ -303,26 +298,11 @@ private fun LibraryScreen(
     onFilterChange: (LibraryFilter) -> Unit,
     onGroupByChange: (LibraryGroupBy) -> Unit,
     onViewModeChange: (LibraryViewMode) -> Unit,
+    onDesk: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var recordedPhysicalSession by remember { mutableStateOf<PhysicalSessionRecorded?>(null) }
-    val physicalBooks = remember(allBooks, physicalTimer?.bookId, uiState.controls.query, uiState.controls.filter) {
-        if (uiState.controls.query.isBlank() && uiState.controls.filter in listOf(LibraryFilter.ALL, LibraryFilter.READING))
-            physicalReadingHomeBooks(allBooks, physicalTimer?.bookId) else emptyList()
-    }
-    val physicalShelf: (@Composable () -> Unit)? = if (physicalBooks.isEmpty()) null else {
-        {
-            PhysicalReadingHomeShelf(
-                books = physicalBooks,
-                timer = physicalTimer,
-                controller = physicalTimerController,
-                onSessionRecorded = { recordedPhysicalSession = it },
-                onBookClick = { onBookClick(it.id, BookOpenTransitionSource.COVER) },
-                onViewAll = onOfflineBooksClick,
-            )
-        }
-    }
-    val rootView = LocalView.current
+    val physicalShelf: (@Composable () -> Unit)? = null
     val searchFocusRequester = remember { FocusRequester() }
     val snackbarHostState = remember { SnackbarHostState() }
     PermanentDeletionNoticeEffect(deletionNotice, snackbarHostState, onDeletionNoticeShown)
@@ -368,9 +348,6 @@ private fun LibraryScreen(
     var showStatsShareDialog by remember { mutableStateOf(false) }
     var selectedTool by remember { mutableStateOf<LibraryTool?>(null) }
     val markedFinishedMessage = stringResource(R.string.library_marked_finished)
-    var syncRunning by remember { mutableStateOf(false) }
-    var syncBadge by remember { mutableStateOf<LibrarySyncBadge?>(null) }
-    var initialSyncConfirmationMessage by remember { mutableStateOf<String?>(null) }
     val cloudDownloadStartedMessage = stringResource(R.string.library_book_cloud_download_started)
     val cloudDownloadCompleteMessage = stringResource(R.string.library_book_cloud_download_complete)
     val cloudSyncDisabledMessage = stringResource(R.string.library_book_cloud_sync_disabled)
@@ -379,36 +356,11 @@ private fun LibraryScreen(
     val cloudDownloadFailedMessage = stringResource(R.string.library_book_cloud_download_failed)
     val missingFileMessage = stringResource(R.string.library_book_file_missing)
     val uploadPendingMessage = stringResource(R.string.library_book_upload_pending)
-    val syncStartedMessage = stringResource(R.string.library_sync_started)
-    val syncProgressOnlyCompleteMessage = stringResource(R.string.library_sync_progress_only_complete)
-    val syncProgressOnlyConflictsMessage = stringResource(R.string.library_sync_progress_only_conflicts)
-    val syncProgressOnlyFailedMessage = stringResource(R.string.library_sync_progress_only_failed)
-    val syncDisabledMessage = stringResource(R.string.library_sync_disabled)
-    val syncConfigMissingMessage = stringResource(R.string.library_sync_config_missing)
-    val syncCompleteMessage = stringResource(R.string.library_sync_complete)
-    val syncNewerBuildMessage = stringResource(R.string.library_sync_newer_build)
-    val unknownSyncDevice = stringResource(R.string.sync_status_unknown_device)
-    val syncCompleteWithCloudMessage = stringResource(R.string.library_sync_complete_with_cloud)
-    val syncPartialMessage = stringResource(R.string.library_sync_partial)
-    val syncConflictMessage = stringResource(R.string.library_sync_conflicts)
-    val syncPullFailedMessage = stringResource(R.string.library_sync_pull_failed)
-    val syncMetadataFailedMessage = stringResource(R.string.library_sync_metadata_failed)
-    val initialSyncConfirmationTitle = stringResource(R.string.library_sync_initial_confirm_title)
-    val initialSyncConfirmationBody = stringResource(R.string.library_sync_initial_confirm_body)
-    val initialSyncConfirmationDetail = stringResource(R.string.library_sync_initial_confirm_detail)
-    val initialSyncConfirm = stringResource(R.string.library_sync_initial_confirm_yes)
-    val initialSyncCancel = stringResource(R.string.library_sync_initial_confirm_no)
     val activeDownloadBookId = cloudBookDownloadProgress?.takeIf { it.isRunning }?.bookId
     // Read Next only shows on the unfiltered library.
-    val readNextShelfShown = uiState.controls.query.isBlank() && uiState.controls.filter == LibraryFilter.ALL
+    val readNextShelfShown = false
     val activeReadNextQueue = readNextQueue.takeIf { readNextShelfShown }.orEmpty()
     val showReadNextSuggestions = readNextShelfShown && readNextQueue.isEmpty()
-    val displayedSyncBadge = when {
-        syncBadge == LibrarySyncBadge.FAILED -> LibrarySyncBadge.FAILED
-        uiState.fullSyncRecommended -> LibrarySyncBadge.RECOMMENDED
-        else -> syncBadge
-    }
-
     fun handleBookClick(book: Book, transitionSource: BookOpenTransitionSource) {
         if (activeDownloadBookId != null) return
         when (book.fileAvailability) {
@@ -428,97 +380,6 @@ private fun LibraryScreen(
             }
             BookFileAvailability.MISSING -> coroutineScope.launch { snackbarHostState.showSnackbar(missingFileMessage) }
             BookFileAvailability.UPLOAD_PENDING -> coroutineScope.launch { snackbarHostState.showSnackbar(uploadPendingMessage) }
-        }
-    }
-
-    suspend fun runSyncNow(allowInitialSync: Boolean, mode: GitHubSyncMode) {
-        snackbarHostState.currentSnackbarData?.dismiss()
-        syncBadge = null
-        val startedSnackbar = coroutineScope.launch {
-            snackbarHostState.showSnackbar(syncStartedMessage)
-        }
-        val keepScreenOnBeforeSync = rootView.keepScreenOn
-        if (mode == GitHubSyncMode.FULL) rootView.keepScreenOn = true
-        val result = try {
-            onSyncNow(allowInitialSync, mode)
-        } finally {
-            if (mode == GitHubSyncMode.FULL) rootView.keepScreenOn = keepScreenOnBeforeSync
-        }
-        when (result) {
-            is GitHubSyncNowResult.Complete -> {
-                syncBadge = if (result.pullFailed || !result.metadataSynced || result.failed > 0) {
-                    LibrarySyncBadge.FAILED
-                } else {
-                    LibrarySyncBadge.SUCCESS
-                }
-                startedSnackbar.cancel()
-                snackbarHostState.currentSnackbarData?.dismiss()
-                val message = if (mode == GitHubSyncMode.READING_PROGRESS_ONLY) {
-                    when {
-                        result.pullFailed || !result.metadataSynced -> syncProgressOnlyFailedMessage.format(result.failureMessage?.resolve(context.resources).orEmpty())
-                        result.conflicts > 0 -> syncProgressOnlyConflictsMessage.format(
-                            result.progressUpdated,
-                            result.progressUploaded,
-                            result.conflicts,
-                        )
-                        else -> syncProgressOnlyCompleteMessage.format(result.progressUpdated, result.progressUploaded)
-                    }
-                } else {
-                    when {
-                        result.pullFailed -> syncPullFailedMessage.format(result.failureMessage?.resolve(context.resources).orEmpty())
-                        !result.metadataSynced -> syncMetadataFailedMessage.format(
-                            result.uploaded,
-                            result.failed,
-                            result.failureMessage?.resolve(context.resources).orEmpty(),
-                        )
-                        result.conflicts > 0 -> syncConflictMessage.format(result.uploaded, result.progressUpdated, result.conflicts)
-                        result.failed == 0 && (result.cloudBooksCreated > 0 || result.cloudBooksUpdated > 0) -> syncCompleteWithCloudMessage.format(
-                            result.cloudBooksCreated,
-                            result.cloudBooksUpdated,
-                            result.uploaded,
-                            result.progressUpdated,
-                        )
-                        result.failed == 0 -> syncCompleteMessage.format(result.uploaded, result.progressUpdated)
-                        else -> syncPartialMessage.format(result.uploaded, result.failed, result.progressUpdated)
-                    }
-                }
-                snackbarHostState.showSnackbar(message)
-                result.newerRemoteBuild?.let { newer ->
-                    snackbarHostState.showSnackbar(
-                        syncNewerBuildMessage.format(newer.deviceLabel ?: unknownSyncDevice, newer.versionName, newer.buildNumber),
-                    )
-                }
-            }
-            is GitHubSyncNowResult.InitialSyncConfirmationRequired -> {
-                syncBadge = LibrarySyncBadge.FAILED
-                startedSnackbar.cancel()
-                snackbarHostState.currentSnackbarData?.dismiss()
-                initialSyncConfirmationMessage = result.message?.resolve(context.resources)
-            }
-            GitHubSyncNowResult.SyncDisabled -> {
-                syncBadge = LibrarySyncBadge.FAILED
-                startedSnackbar.cancel()
-                snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(syncDisabledMessage)
-            }
-            GitHubSyncNowResult.ConfigIncomplete -> {
-                syncBadge = LibrarySyncBadge.FAILED
-                startedSnackbar.cancel()
-                snackbarHostState.currentSnackbarData?.dismiss()
-                snackbarHostState.showSnackbar(syncConfigMissingMessage)
-            }
-        }
-    }
-
-    fun handleSyncNow(mode: GitHubSyncMode = GitHubSyncMode.FULL, allowInitialSync: Boolean = false) {
-        if (syncRunning) return
-        coroutineScope.launch {
-            syncRunning = true
-            try {
-                runSyncNow(allowInitialSync, mode)
-            } finally {
-                syncRunning = false
-            }
         }
     }
 
@@ -554,13 +415,19 @@ private fun LibraryScreen(
                 tonalElevation = Elevations.none,
             ) {
                 LibraryTopBar(
+                    onDesk = onDesk,
                     controls = uiState.controls,
                     searchText = searchText,
                     searchFocusRequester = searchFocusRequester,
-                    showSyncNow = true,
-                    syncRunning = syncRunning,
-                    syncBadge = displayedSyncBadge,
-                    onSyncNow = { mode -> handleSyncNow(mode = mode) },
+                    syncAction = {
+                        LibrarySyncAction(
+                            fullSyncRecommended = uiState.fullSyncRecommended,
+                            syncProgress = syncProgress,
+                            onSyncProgressDismissed = onSyncProgressDismissed,
+                            onSyncNow = onSyncNow,
+                            snackbarHostState = snackbarHostState,
+                        )
+                    },
                     showAddAction = LocalFloatingNavigationInset.current == 0.dp,
                     onImportFiles = { filesPicker.launch(arrayOf("*/*")) },
                     onImportFolder = { folderPicker.launch(null) },
@@ -659,13 +526,6 @@ private fun LibraryScreen(
         )
     }
 
-    if (syncProgress != null) {
-        GitHubSyncProgressSheet(
-            progress = syncProgress,
-            onDismissRequest = onSyncProgressDismissed,
-        )
-    }
-
     if (cloudBookDownloadProgress != null) {
         CloudBookDownloadProgressSheet(
             progress = cloudBookDownloadProgress,
@@ -673,53 +533,6 @@ private fun LibraryScreen(
         )
     }
 
-    initialSyncConfirmationMessage?.let { message ->
-        ExpressiveDialogSurface(onDismissRequest = { initialSyncConfirmationMessage = null }) {
-            ExpressiveDialogHeader(
-                icon = Icons.Outlined.Sync,
-                title = initialSyncConfirmationTitle,
-                supportingText = initialSyncConfirmationBody,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-            if (message.isNotBlank()) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(Radii.medium),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(Strokes.outline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-                ) {
-                    Text(
-                        text = initialSyncConfirmationDetail.format(message),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(Spacing.md),
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilledTonalButton(
-                    onClick = { initialSyncConfirmationMessage = null },
-                    shape = Radii.buttonShape,
-                ) {
-                    Text(initialSyncCancel)
-                }
-                Button(
-                    onClick = {
-                        initialSyncConfirmationMessage = null
-                        handleSyncNow(allowInitialSync = true)
-                    },
-                    shape = Radii.buttonShape,
-                ) {
-                    Text(initialSyncConfirm)
-                }
-            }
-        }
-    }
     if (showStatsShareDialog) {
         LibraryStatsShareDialog(books = allBooks, onDismiss = { showStatsShareDialog = false })
     }
@@ -740,12 +553,6 @@ internal fun expressiveTextFieldColors(): androidx.compose.material3.TextFieldCo
         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
     )
 
-private enum class LibrarySyncBadge {
-    SUCCESS,
-    FAILED,
-    RECOMMENDED,
-}
-
 @Composable
 private fun LibraryTopBar(
     onSmartShelvesClick: () -> Unit,
@@ -754,11 +561,8 @@ private fun LibraryTopBar(
     /** What the search box shows; held apart from [controls], which lag a frame behind typing. */
     searchText: String,
     searchFocusRequester: FocusRequester,
-    showSyncNow: Boolean,
+    syncAction: @Composable () -> Unit,
     showAddAction: Boolean,
-    syncRunning: Boolean,
-    syncBadge: LibrarySyncBadge?,
-    onSyncNow: (GitHubSyncMode) -> Unit,
     onImportFiles: () -> Unit,
     onImportFolder: () -> Unit,
     onFreeBooksClick: () -> Unit,
@@ -774,11 +578,11 @@ private fun LibraryTopBar(
     onFilterChange: (LibraryFilter) -> Unit,
     onGroupByChange: (LibraryGroupBy) -> Unit,
     onViewModeChange: (LibraryViewMode) -> Unit,
+    onDesk: (() -> Unit)? = null,
 ) {
     var addExpanded by remember { mutableStateOf(false) }
     var filterExpanded by remember { mutableStateOf(false) }
     var moreExpanded by remember { mutableStateOf(false) }
-    var syncExpanded by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val useCompactActions = maxWidth < Sizes.libraryToolbarExpandedActionsBreakpoint
@@ -794,8 +598,15 @@ private fun LibraryTopBar(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                onDesk?.let { back ->
+                    IconButton(onClick = back) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = stringResource(R.string.search_back_content_description),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 Text(
-                    text = stringResource(R.string.library_title),
+                    text = stringResource(R.string.desk_library),
                     style = MaterialTheme.typography.headlineMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -807,74 +618,7 @@ private fun LibraryTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                 ) {
-                    if (showSyncNow && syncBadge == LibrarySyncBadge.RECOMMENDED && !syncRunning) {
-                        Surface(
-                            modifier = Modifier
-                                .heightIn(min = 32.dp)
-                                .clip(CircleShape)
-                                .clickable { onSyncNow(GitHubSyncMode.FULL) },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            tonalElevation = Elevations.level1,
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.library_sync_now_content_description),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                    if (showSyncNow) {
-                        Box {
-                            LibrarySyncTopBarIconButton(
-                                onClick = { syncExpanded = true },
-                                enabled = !syncRunning,
-                                badge = syncBadge.takeUnless { syncRunning },
-                            ) {
-                                if (syncRunning) {
-                                    VayanaCircularProgressIndicator(modifier = Modifier.size(Sizes.icon))
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Sync,
-                                        contentDescription = stringResource(
-                                            if (syncBadge == LibrarySyncBadge.RECOMMENDED) {
-                                                R.string.library_full_sync_recommended_content_description
-                                            } else {
-                                                R.string.library_sync_now_content_description
-                                            },
-                                        ),
-                                        modifier = Modifier.size(Sizes.icon),
-                                    )
-                                }
-                            }
-                            VayanaDropdownMenu(
-                                expanded = syncExpanded,
-                                onDismissRequest = { syncExpanded = false },
-                                groups = listOf(
-                                    VayanaMenuGroup(
-                                        listOf(
-                                            VayanaMenuItem(
-                                                label = stringResource(R.string.library_sync_all),
-                                                icon = Icons.Outlined.Sync,
-                                                onClick = { onSyncNow(GitHubSyncMode.FULL) },
-                                            ),
-                                            VayanaMenuItem(
-                                                label = stringResource(R.string.library_sync_reading_progress_only),
-                                                icon = Icons.Outlined.AutoStories,
-                                                onClick = { onSyncNow(GitHubSyncMode.READING_PROGRESS_ONLY) },
-                                            ),
-                                        ),
-                                    ),
-                                ),
-                            )
-                        }
-                    }
+                    syncAction()
                     if (showAddAction) {
                         Box {
                             LibraryTopBarIconButton(onClick = { addExpanded = true }) {
@@ -1131,84 +875,6 @@ private fun LibraryTopBarIconButton(
         }
     }
 }
-
-@Composable
-private fun LibrarySyncTopBarIconButton(
-    onClick: () -> Unit,
-    enabled: Boolean,
-    badge: LibrarySyncBadge?,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    Box(modifier = modifier.size(Sizes.touchTarget)) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (enabled) 0.72f else 0.42f),
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (enabled) 1f else 0.42f),
-            tonalElevation = Elevations.level1,
-        ) {
-            IconButton(
-                onClick = onClick,
-                enabled = enabled,
-            ) {
-                content()
-            }
-        }
-        if (badge != null) {
-            LibrarySyncStatusBadge(
-                badge = badge,
-                modifier = Modifier.align(Alignment.TopEnd),
-            )
-        }
-    }
-}
-
-@Composable
-private fun LibrarySyncStatusBadge(
-    badge: LibrarySyncBadge,
-    modifier: Modifier = Modifier,
-) {
-    val containerColor = when (badge) {
-        LibrarySyncBadge.SUCCESS -> MaterialTheme.colorScheme.primary
-        LibrarySyncBadge.FAILED -> MaterialTheme.colorScheme.error
-        LibrarySyncBadge.RECOMMENDED -> MaterialTheme.colorScheme.tertiary
-    }
-    val contentColor = when (badge) {
-        LibrarySyncBadge.SUCCESS -> MaterialTheme.colorScheme.onPrimary
-        LibrarySyncBadge.FAILED -> MaterialTheme.colorScheme.onError
-        LibrarySyncBadge.RECOMMENDED -> MaterialTheme.colorScheme.onTertiary
-    }
-    val icon = when (badge) {
-        LibrarySyncBadge.SUCCESS -> Icons.Outlined.Check
-        LibrarySyncBadge.FAILED -> Icons.Outlined.Close
-        LibrarySyncBadge.RECOMMENDED -> null
-    }
-    Surface(
-        modifier = modifier.size(Sizes.iconSmall),
-        shape = CircleShape,
-        color = containerColor,
-        contentColor = contentColor,
-        tonalElevation = Elevations.level1,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(Sizes.swatchSmall),
-                )
-            } else {
-                Text(
-                    text = "!",
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-        }
-    }
-}
-
-
 
 private data class LibraryDisplayBooks(val hero: Book?, val rows: List<Book>)
 
@@ -1483,8 +1149,7 @@ private fun LibraryList(
  */
 private fun rememberLibraryDisplayBooks(books: List<Book>, keepHeroInRows: Boolean): LibraryDisplayBooks =
     remember(books, keepHeroInRows) {
-        val hero = books.filter { it.isActiveForReading() }.maxByOrNull { it.lastReadAt ?: 0L }
-            ?.takeIf { (it.lastReadAt ?: 0L) > 0L }
+        val hero: Book? = null
         LibraryDisplayBooks(
             hero = hero,
             rows = if (hero == null || keepHeroInRows) books else books.filter { it.id != hero.id },
@@ -1567,7 +1232,7 @@ private fun LibraryListRow(
                 }
                 book.series?.takeIf { it.isNotBlank() }?.let { series ->
                     Text(
-                        text = book.seriesNumber?.takeIf { it.isNotBlank() }?.let { "$series · #$it" } ?: series,
+                        text = book.seriesNumber?.takeIf { it.isNotBlank() }?.let { "$series Â· #$it" } ?: series,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline,
                         maxLines = 1,
@@ -1792,7 +1457,7 @@ private fun LibraryHeroCard(
     }
 }
 
-/** Null when [mode] is [LibraryGroupBy.NONE] — callers fall back to the flat, ungrouped grid. */
+/** Null when [mode] is [LibraryGroupBy.NONE] â€” callers fall back to the flat, ungrouped grid. */
 @Composable
 private fun List<Book>.toGroupSections(mode: LibraryGroupBy): List<LibraryGroupSection>? {
     if (mode == LibraryGroupBy.NONE || mode == LibraryGroupBy.SERIES_FOLDERS) return null
@@ -2187,7 +1852,7 @@ internal fun String.metadataKey(): String = trim().lowercase()
 internal fun Book.seriesDisplay(): String = listOfNotNull(
     series?.takeIf { it.isNotBlank() },
     seriesNumber?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.library_series_number_value, it) },
-).joinToString(" · ")
+).joinToString(" Â· ")
 
 @Composable
 @androidx.compose.runtime.ReadOnlyComposable

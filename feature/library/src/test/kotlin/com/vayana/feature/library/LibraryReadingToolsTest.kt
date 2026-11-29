@@ -111,6 +111,13 @@ class LibraryReadingToolsTest {
         assertFalse(rule.matches(book().copy(tagsCsv = "NotFavorite"), setOf(1), .95f, 8 * day))
     }
 
+    @Test fun notReadingRemainsOutsideReadingAndFinishedShelvesWithoutResettingProgress() {
+        val saved = book().copy(readingDisposition = "NOT_READING", readingPercent = .96f)
+        assertFalse(SmartShelf(name = "Reading", status = SmartShelfStatus.READING).matches(saved, emptySet(), .95f, day))
+        assertFalse(SmartShelf(name = "Finished", status = SmartShelfStatus.FINISHED).matches(saved, emptySet(), .95f, day))
+        assertTrue(SmartShelf(name = "All").matches(saved, emptySet(), .95f, day))
+    }
+
     @Test fun explicitReadingOverridesCompletionThresholdUntilActuallyFinished() {
         val reading = book().copy(readingDisposition = "READING", readingPercent = .96f,
             finishedReadingAt = null, totalReadingSeconds = 0)

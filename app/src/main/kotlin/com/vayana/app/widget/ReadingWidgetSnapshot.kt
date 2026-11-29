@@ -3,6 +3,7 @@ package com.vayana.app.widget
 import com.vayana.core.database.model.Book
 import com.vayana.core.database.model.ReadingSession
 import com.vayana.core.database.model.hasStartedReading
+import com.vayana.core.database.model.usesAutomaticCompletionThreshold
 import com.vayana.core.database.model.isActiveForReading
 import com.vayana.core.database.model.isFinished
 import com.vayana.core.database.model.shownReadingPercent
@@ -94,7 +95,7 @@ internal fun readingWidgetJson(
                 (it.readingDisposition == "READING" || it.readingPercent < finishedThreshold)
         })
         .put("finished", books.count {
-            it.isFinished() || (it.readingDisposition != "READING" && it.shownReadingPercent >= finishedThreshold)
+            it.isFinished() || (it.usesAutomaticCompletionThreshold() && it.shownReadingPercent >= finishedThreshold)
         })
         .put("unread", books.count { it.isActiveForReading() && !it.hasStartedReading() })
         .put("offline", books.count { it.format.isOffline })

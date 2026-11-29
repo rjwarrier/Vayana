@@ -62,7 +62,7 @@ import com.vayana.feature.statistics.VocabularyReviewRoute as VocabularyReviewSc
 fun VayanaNavHost(
     navController: NavHostController,
     modifier: Modifier = Modifier,
-    startDestination: TopLevelRoute = TopLevelRoute.Library,
+    startDestination: TopLevelRoute = TopLevelRoute.ReadingDesk,
 ) {
     val displayProfile = LocalDisplayProfile.current
     val motionSetting = LocalMotionSetting.current
@@ -75,7 +75,9 @@ fun VayanaNavHost(
         modifier = Modifier.fillMaxSize(),
         enterTransition = {
             when {
-                targetState.bookOpenTransitionSource() == BookOpenTransitionSource.COVER ->
+                initialState.destination.isDeskLibraryTransitionTo(targetState.destination) ->
+                    deskLibraryEnter(displayProfile, motionSetting, targetState.destination.hasRoute<TopLevelRoute.Library>())
+                targetState.bookOpenTransitionSource() in listOf(BookOpenTransitionSource.COVER, BookOpenTransitionSource.DESK_COVER) ->
                     vayanaSharedElementCrossfadeEnter(displayProfile, motionSetting)
                 targetState.destination.hasRoute<BookDetailRoute>() ->
                     vayanaSharedElementEnter(displayProfile, motionSetting)
@@ -86,7 +88,9 @@ fun VayanaNavHost(
         },
         exitTransition = {
             when {
-                targetState.bookOpenTransitionSource() == BookOpenTransitionSource.COVER ->
+                initialState.destination.isDeskLibraryTransitionTo(targetState.destination) ->
+                    deskLibraryExit(displayProfile, motionSetting, targetState.destination.hasRoute<TopLevelRoute.Library>())
+                targetState.bookOpenTransitionSource() in listOf(BookOpenTransitionSource.COVER, BookOpenTransitionSource.DESK_COVER) ->
                     vayanaSharedElementCrossfadeExit(displayProfile, motionSetting)
                 targetState.destination.hasRoute<BookDetailRoute>() ->
                     vayanaSharedElementExit(displayProfile, motionSetting)
@@ -97,7 +101,9 @@ fun VayanaNavHost(
         },
         popEnterTransition = {
             when {
-                initialState.bookOpenTransitionSource() == BookOpenTransitionSource.COVER ->
+                initialState.destination.isDeskLibraryTransitionTo(targetState.destination) ->
+                    deskLibraryEnter(displayProfile, motionSetting, targetState.destination.hasRoute<TopLevelRoute.Library>())
+                initialState.bookOpenTransitionSource() in listOf(BookOpenTransitionSource.COVER, BookOpenTransitionSource.DESK_COVER) ->
                     vayanaSharedElementCrossfadeEnter(displayProfile, motionSetting)
                 initialState.destination.hasRoute<BookDetailRoute>() ->
                     vayanaSharedElementEnter(displayProfile, motionSetting)
@@ -108,7 +114,9 @@ fun VayanaNavHost(
         },
         popExitTransition = {
             when {
-                initialState.bookOpenTransitionSource() == BookOpenTransitionSource.COVER ->
+                initialState.destination.isDeskLibraryTransitionTo(targetState.destination) ->
+                    deskLibraryExit(displayProfile, motionSetting, targetState.destination.hasRoute<TopLevelRoute.Library>())
+                initialState.bookOpenTransitionSource() in listOf(BookOpenTransitionSource.COVER, BookOpenTransitionSource.DESK_COVER) ->
                     vayanaSharedElementCrossfadeExit(displayProfile, motionSetting)
                 initialState.destination.hasRoute<BookDetailRoute>() ->
                     vayanaSharedElementExit(displayProfile, motionSetting)
@@ -119,7 +127,9 @@ fun VayanaNavHost(
         },
         predictivePopEnterTransition = { _ ->
             when {
-                initialState.bookOpenTransitionSource() == BookOpenTransitionSource.COVER ->
+                initialState.destination.isDeskLibraryTransitionTo(targetState.destination) ->
+                    deskLibraryEnter(displayProfile, motionSetting, targetState.destination.hasRoute<TopLevelRoute.Library>())
+                initialState.bookOpenTransitionSource() in listOf(BookOpenTransitionSource.COVER, BookOpenTransitionSource.DESK_COVER) ->
                     vayanaSharedElementCrossfadeEnter(displayProfile, motionSetting)
                 initialState.destination.hasRoute<BookDetailRoute>() ->
                     vayanaSharedElementEnter(displayProfile, motionSetting)
@@ -128,7 +138,9 @@ fun VayanaNavHost(
         },
         predictivePopExitTransition = { _ ->
             when {
-                initialState.bookOpenTransitionSource() == BookOpenTransitionSource.COVER ->
+                initialState.destination.isDeskLibraryTransitionTo(targetState.destination) ->
+                    deskLibraryExit(displayProfile, motionSetting, targetState.destination.hasRoute<TopLevelRoute.Library>())
+                initialState.bookOpenTransitionSource() in listOf(BookOpenTransitionSource.COVER, BookOpenTransitionSource.DESK_COVER) ->
                     vayanaSharedElementCrossfadeExit(displayProfile, motionSetting)
                 initialState.destination.hasRoute<BookDetailRoute>() ->
                     vayanaSharedElementExit(displayProfile, motionSetting)
@@ -136,6 +148,20 @@ fun VayanaNavHost(
             }
         },
     ) {
+        composable<TopLevelRoute.ReadingDesk> {
+            ProvideBookSharedTransitionScopes(this@SharedTransitionLayout, this@composable) {
+            com.vayana.feature.library.ReadingDeskRoute(
+                onLibrary = { navController.navigate(TopLevelRoute.Library) { launchSingleTop = true } },
+                onBook = { navController.navigate(BookDetailRoute(it, BookOpenTransitionSource.DESK_COVER.name)) },
+                onRead = { navController.navigate(ReaderRoute(bookId = it)) },
+                onSettings = { navController.navigate(SettingsRoute) },
+                onSearch = { navController.navigate(SearchRoute) },
+                onStatistics = { navController.navigate(TopLevelRoute.Statistics) },
+                onWords = { navController.navigate(VocabularyReviewRoute) },
+                onHighlights = { navController.navigate(HighlightReviewRoute) },
+            )
+            }
+        }
         composable<TopLevelRoute.Library> { backStackEntry ->
             val addBookActionName by backStackEntry.savedStateHandle
                 .getStateFlow<String?>(LIBRARY_ADD_ACTION_KEY, null)
@@ -329,6 +355,10 @@ fun VayanaNavHost(
     }
 }
 
+private fun NavDestination.isDeskLibraryTransitionTo(target: NavDestination): Boolean =
+    (hasRoute<TopLevelRoute.ReadingDesk>() && target.hasRoute<TopLevelRoute.Library>()) ||
+        (hasRoute<TopLevelRoute.Library>() && target.hasRoute<TopLevelRoute.ReadingDesk>())
+
 private fun NavDestination.isTopLevelTab(): Boolean =
     TopLevelDestination.entries.any { destination -> hasRoute(destination.routeClass) }
 
@@ -346,7 +376,7 @@ private fun NavDestination.tabDirectionTo(target: NavDestination): Int {
 
 /** The Books tab's entry, which owns the shared [LibraryViewModel]; [fallback] when it isn't on the back stack. */
 private fun NavHostController.libraryEntryOr(fallback: NavBackStackEntry): NavBackStackEntry =
-    runCatching { getBackStackEntry<TopLevelRoute.Library>() }.getOrDefault(fallback)
+    runCatching { getBackStackEntry<TopLevelRoute.Library>() }.getOrElse { runCatching { getBackStackEntry<TopLevelRoute.ReadingDesk>() }.getOrDefault(fallback) }
 
 /**
  * The Books tab's [LibraryViewModel] for screens reached from it (details, shelves, folders, offline books), instead

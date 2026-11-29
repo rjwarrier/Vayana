@@ -74,7 +74,15 @@ fun VayanaAppRoot() {
         val startDestination = when (startScreen) {
             StartScreen.NOTES -> TopLevelRoute.Notes
             StartScreen.STATISTICS -> TopLevelRoute.Statistics
-            StartScreen.LIBRARY, StartScreen.LAST_BOOK -> TopLevelRoute.Library
+            StartScreen.LIBRARY -> TopLevelRoute.ReadingDesk
+            StartScreen.READING_DESK, StartScreen.LAST_BOOK -> TopLevelRoute.ReadingDesk
+        }
+        var initialCatalogOpened by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(startScreen) {
+            if (startScreen == StartScreen.LIBRARY && !initialCatalogOpened) {
+                navController.navigate(TopLevelRoute.Library) { launchSingleTop = true }
+                initialCatalogOpened = true
+            }
         }
         var lastBookOpened by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(startScreen) {

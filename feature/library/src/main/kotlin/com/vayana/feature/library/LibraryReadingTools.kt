@@ -1,5 +1,6 @@
 package com.vayana.feature.library
 
+import com.vayana.core.database.model.usesAutomaticCompletionThreshold
 import com.vayana.core.database.model.isActiveForReading
 import com.vayana.core.database.model.hasStartedReading
 import com.vayana.core.database.model.Book
@@ -44,7 +45,7 @@ internal fun observeSmartShelfItems(
 
 internal fun SmartShelf.matches(book: Book, booksWithNotes: Set<Long>, finishedThreshold: Float, now: Long): Boolean {
     val progress = book.readingPercent.coerceIn(0f, 1f)
-    val finished = book.finishedReadingAt != null || progress >= 1f || (book.readingDisposition != "READING" && progress >= finishedThreshold)
+    val finished = book.finishedReadingAt != null || progress >= 1f || (book.usesAutomaticCompletionThreshold() && progress >= finishedThreshold)
     val started = book.hasStartedReading()
     val statusMatches = when (status) {
         SmartShelfStatus.ALL -> true

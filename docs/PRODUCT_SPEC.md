@@ -273,3 +273,8 @@ At every milestone: `./gradlew build test lint` green, and a one-paragraph note 
 ## 9. Explicitly out of scope
 
 WebDAV/cloud sync, accounts, AI chat/summaries, online translation, in-app purchases, analytics SDKs, ads, crash reporters, any runtime network call. The app must build and function with **zero `<uses-permission>` for INTERNET**.
+
+
+## Reading desk and Library
+
+The first navigation destination is Desk. Reading desk contains all currently reading books across formats, the existing daily goal and Read Next, physical timer recovery, and manual external-reading logs. Library remains the complete searchable catalog, reached from a labeled Library button. An existing explicitly saved Library launch preference still opens the catalog. Reading activity, queue state and progress remain attached to the existing books and session ledger. Audiobooks are tracked external books, without an implied in-app player.

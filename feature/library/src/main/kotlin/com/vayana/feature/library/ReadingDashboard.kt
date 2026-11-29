@@ -4,8 +4,9 @@ import com.vayana.core.database.model.isActiveForReading
 import com.vayana.core.database.model.hasStartedReading
 import com.vayana.core.database.model.orderedReadNext
 import com.vayana.core.database.model.isFinished
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import com.vayana.core.designsystem.component.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material.icons.outlined.Watch
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,7 +41,10 @@ import com.vayana.core.database.model.Book
 import com.vayana.core.database.repository.*
 import com.vayana.core.datastore.settings.*
 import com.vayana.core.designsystem.tokens.*
-import com.vayana.core.designsystem.theme.VayanaLinearWavyProgressIndicator
+import androidx.compose.foundation.BorderStroke
+import com.vayana.core.designsystem.theme.isMonochromeEink
+import com.vayana.core.designsystem.theme.LocalDisplayProfile
+import com.vayana.core.designsystem.theme.DisplayProfile
 import com.vayana.core.designsystem.theme.vayanaAnimateContentSize
 import com.vayana.core.designsystem.theme.vayanaTween
 import com.vayana.core.filesystem.ResolvedBooks
@@ -86,7 +91,10 @@ class ReadingDashboardViewModel @Inject constructor(
             settings.snapshot.map { it.dailyReadingGoalMinutes }.distinctUntilChanged()) { all, plans, goal ->
             todayLibraryState(all, plans, goal, day.date)
         }.flowOn(dispatchers.default)
-        combine(library, sessions.observeSecondsSince(day.start), reviewCounts) { state, seconds, (h, w) ->
+        combine(library, sessions.observeOverlappingSince(day.start).map { rows ->
+            val end = day.date.plusDays(1).atStartOfDay(day.zone).toInstant().toEpochMilli()
+            rows.sumOf { com.vayana.core.wear.WearDailyProgress.clippedSeconds(it.startedAt, it.endedAt, it.durationSeconds, it.activeIntervals, day.start, end) }
+        }, reviewCounts) { state, seconds, (h, w) ->
             state.copy(minutes = (seconds / 60).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), words = w, highlights = h)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TodayState())
@@ -110,13 +118,13 @@ class ReadingDashboardViewModel @Inject constructor(
     suspend fun disposition(id: Long, status: String, reason: String?) { books.updateDisposition(id, status, reason) }
 }
 
-internal data class ReadingDay(val date: LocalDate, val start: Long)
+internal data class ReadingDay(val date: LocalDate, val start: Long, val zone: ZoneId = ZoneId.systemDefault())
 
 /** Minute ticks refresh due reviews; session/library subscriptions only change at local midnight or a zone change. */
 internal fun Flow<Long>.readingDays(zone: () -> ZoneId = { ZoneId.systemDefault() }): Flow<ReadingDay> = map { now ->
     val currentZone = zone()
     val date = Instant.ofEpochMilli(now).atZone(currentZone).toLocalDate()
-    ReadingDay(date, date.atStartOfDay(currentZone).toInstant().toEpochMilli())
+    ReadingDay(date, date.atStartOfDay(currentZone).toInstant().toEpochMilli(), currentZone)
 }.distinctUntilChanged()
 
 internal fun todayLibraryState(all: List<Book>, plans: Map<String, LocalDate>, goal: Int, date: LocalDate): TodayState {
@@ -133,133 +141,71 @@ internal fun todayLibraryState(all: List<Book>, plans: Map<String, LocalDate>, g
     return TodayState(goal = goal, current = current, plans = dailyPlans)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TodayCard(onContinue: (Book) -> Unit, onWords: () -> Unit, onHighlights: () -> Unit,
+internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = null, onDetails: (() -> Unit)? = null, onContinue: (Book) -> Unit, onWords: () -> Unit, onHighlights: () -> Unit,
     viewModel: ReadingDashboardViewModel = hiltViewModel()) {
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
     if (!enabled) return
-    val state by viewModel.today.collectAsStateWithLifecycle()
+    val loadedState by viewModel.today.collectAsStateWithLifecycle()
+    val state = if (showContinue) loadedState else loadedState.copy(current = null)
     val context = LocalContext.current.applicationContext
     val watchConnection = remember(context) { companionConnection(context, WearSyncRules.WATCH) }
     val watchConnected by watchConnection.collectAsStateWithLifecycle(initialValue = false)
     var optionsExpanded by remember { mutableStateOf(false) }
+    val controlSize = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget
     val hasGoal = state.goal > 0
-    val goalReached = hasGoal && state.minutes >= state.goal
-    val goalProgress = if (hasGoal) {
-        (state.minutes.toFloat() / state.goal).coerceIn(0f, 1f)
-    } else 0f
-    val goalBadgeColor by animateColorAsState(
-        targetValue = if (goalReached) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.secondaryContainer,
-        animationSpec = vayanaTween(), label = "TodayGoalBadge",
-    )
-    val goalBadgeContentColor by animateColorAsState(
-        targetValue = if (goalReached) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSecondaryContainer,
-        animationSpec = vayanaTween(), label = "TodayGoalBadgeContent",
-    )
     // Keep the large dashboard surface calm even after the goal is reached. Achievement
     // color belongs on the status and progress accents rather than flooding the whole card.
     val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val contentColor = MaterialTheme.colorScheme.onSurface
     Surface(
-        shape = RoundedCornerShape(Radii.extraLarge),
+        shape = RoundedCornerShape(Radii.extraLargeIncreased),
         color = containerColor,
         contentColor = contentColor,
-        modifier = Modifier.fillMaxWidth().vayanaAnimateContentSize(),
+        border = if (isMonochromeEink()) BorderStroke(Strokes.hairlineEink, MaterialTheme.colorScheme.outline) else null,
+        modifier = Modifier.fillMaxWidth().deskContentSize(),
     ) {
         Column(
-            Modifier.padding(horizontal = Paddings.card, vertical = Spacing.sm),
+            Modifier.padding(Paddings.card),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (hasGoal) stringResource(R.string.today_title_with_goal, state.goal)
-                        else stringResource(R.string.today_title),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Text(
-                        stringResource(R.string.today_minutes_read, state.minutes),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (goalReached) MaterialTheme.colorScheme.primary else contentColor,
-                    )
-                }
-                Row(
-                    modifier = Modifier.height(IntrinsicSize.Min).heightIn(min = 32.dp),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (watchConnected) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Outlined.Watch,
-                                    contentDescription = stringResource(R.string.today_watch_connected),
-                                    modifier = Modifier.size(Sizes.iconSmall),
-                                )
-                            }
-                        }
-                    }
-                    if (hasGoal) {
-                        Surface(
-                            shape = RoundedCornerShape(Radii.full),
-                            modifier = Modifier.vayanaAnimateContentSize(),
-                            color = goalBadgeColor,
-                            contentColor = goalBadgeContentColor,
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (goalReached) Icon(Icons.Outlined.CheckCircle, contentDescription = null)
-                                Text(
-                                    if (goalReached) stringResource(R.string.today_goal_reached)
-                                    else stringResource(R.string.today_goal_remaining, (state.goal - state.minutes).coerceAtLeast(0)),
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
+                Text(if (hasGoal) stringResource(R.string.today_title_with_goal, state.goal) else stringResource(R.string.today_title),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                if (watchConnected) {
+                    Surface(shape = CircleShape, modifier = Modifier.size(controlSize),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        border = if (isMonochromeEink()) BorderStroke(Strokes.hairlineEink, MaterialTheme.colorScheme.outline) else null) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Watch, stringResource(R.string.today_watch_connected), Modifier.size(Sizes.icon))
                         }
                     }
                 }
+                Spacer(Modifier.width(Spacing.sm))
                 Box {
-                    IconButton(onClick = { optionsExpanded = true }) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.today_options))
-                    }
-                    DropdownMenu(expanded = optionsExpanded, onDismissRequest = { optionsExpanded = false }) {
-                        if (state.highlights > 0) {
-                            DropdownMenuItem(
-                                text = { Text(pluralStringResource(R.plurals.today_highlights_due, state.highlights, state.highlights)) },
-                                leadingIcon = { Icon(Icons.Outlined.FormatQuote, contentDescription = null) },
-                                onClick = {
-                                    optionsExpanded = false
-                                    onHighlights()
-                                },
-                            )
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        border = if (isMonochromeEink()) BorderStroke(Strokes.hairlineEink, MaterialTheme.colorScheme.outline) else null) {
+                        IconButton(onClick = { optionsExpanded = true },
+                            modifier = Modifier.size(controlSize)) {
+                            Icon(Icons.Outlined.MoreVert, stringResource(R.string.today_options))
                         }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.today_hide)) },
-                            onClick = {
-                                optionsExpanded = false
-                                viewModel.showToday(false)
-                            },
-                        )
                     }
+                    VayanaDropdownMenu(expanded = optionsExpanded, onDismissRequest = { optionsExpanded = false }, groups = listOf(
+                        VayanaMenuGroup(buildList {
+                            onGoal?.let { add(VayanaMenuItem(stringResource(R.string.desk_goal), it, Icons.Outlined.Flag)) }
+                            onDetails?.let { add(VayanaMenuItem(stringResource(R.string.desk_details), it, Icons.Outlined.AutoStories)) }
+                        }),
+                        VayanaMenuGroup(buildList {
+                            if (state.highlights > 0) add(VayanaMenuItem(pluralStringResource(R.plurals.today_highlights_due, state.highlights, state.highlights), onHighlights, Icons.Outlined.FormatQuote))
+                        }),
+                        VayanaMenuGroup(listOf(VayanaMenuItem(stringResource(R.string.today_hide), { viewModel.showToday(false) }, Icons.Outlined.VisibilityOff))),
+                    ))
                 }
             }
-            if (hasGoal) {
-                VayanaLinearWavyProgressIndicator(
-                    progress = { goalProgress },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            DeskHeroSummary(state.minutes, state.goal, onGoal)
             state.current?.let { book ->
                 Button(
                     onClick = { onContinue(book) },
@@ -381,7 +327,7 @@ internal fun BookDispositionControl(
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Text(stringResource(if (status == "READING" && book.readingPercent >= 1f)
                 R.string.disposition_reading_restart_hint else R.string.disposition_hint))
-            listOf("ACTIVE", "READING", "PAUSED", "DNF").forEach { value -> FilterChip(selected = value == status,
+            listOf("ACTIVE", "READING", "NOT_READING", "PAUSED", "DNF").forEach { value -> FilterChip(selected = value == status,
                 onClick = { status = value }, label = { Text(stringResource(dispositionLabel(value))) }, enabled = !busy) }
             OutlinedTextField(value = reason, onValueChange = { reason = it.take(2000) }, label = { Text(stringResource(R.string.disposition_reason)) }, enabled = !busy)
             if (failed) Text(stringResource(R.string.feature_action_failed), color = MaterialTheme.colorScheme.error)
@@ -397,6 +343,7 @@ internal fun BookDispositionControl(
 
 private fun dispositionLabel(value: String): Int = when (value) {
     "READING" -> R.string.offline_book_status_reading
+    "NOT_READING" -> R.string.desk_not_reading
     "PAUSED" -> R.string.disposition_paused
     "DNF" -> R.string.disposition_dnf
     else -> R.string.disposition_active

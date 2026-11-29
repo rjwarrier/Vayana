@@ -31,6 +31,56 @@ class OfflineBookRepositoryTest {
     private lateinit var database: VayanaDatabase
     private lateinit var repository: BookRepositoryImpl
 
+    @Test
+    fun externalListeningLogIsAtomicIdempotentAndDoesNotRewindNewerProgress() = runBlocking {
+        val book = repository.insertOfflineBook("Listening", null, BookFormat.AUDIOBOOK, null, null)
+        val now = System.currentTimeMillis() - 1000
+        repository.recordExternalReadingSession(book.id, "audio-1", now - 600000, now, 600, .6f)
+        repository.recordExternalReadingSession(book.id, "audio-1", now - 600000, now, 600, .6f)
+        var saved = repository.getById(book.id)!!
+        assertEquals(600L, saved.totalReadingSeconds)
+        assertEquals(.6f, saved.readingPercent)
+        val row = database.readingSessionDao().findBySyncId("audio-1")!!
+        assertEquals(600L, row.listenedSeconds)
+        repository.recordExternalReadingSession(book.id, "audio-older", now - 1200000, now - 600000, 600, .2f)
+        saved = repository.getById(book.id)!!
+        assertEquals(1200L, saved.totalReadingSeconds)
+        assertEquals(.6f, saved.readingPercent)
+    }
+
+    @Test
+    fun externalLogsRejectFutureAndInvalidProgressWithoutChangingTheBook() = runBlocking {
+        val book = repository.insertOfflineBook("Other ebook", null, BookFormat.OTHER_EBOOK, null, null)
+        val now = System.currentTimeMillis() - 1000
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            repository.recordExternalReadingSession(book.id, "bad", now - 60000, now, 60, Float.NaN)
+        }
+        assertEquals(0L, repository.getById(book.id)!!.totalReadingSeconds)
+        assertNull(database.readingSessionDao().findBySyncId("bad"))
+    }
+
+    @Test
+    fun notReadingRetainsLibraryBookAndAllProgressAndSessions() = runBlocking {
+        for (format in listOf(BookFormat.PHYSICAL, BookFormat.AUDIOBOOK, BookFormat.OTHER_EBOOK)) {
+            val added = repository.insertOfflineBook("Keep $format", null, format, null, null)
+            val now = System.currentTimeMillis() - 1000
+            repository.recordExternalReadingSession(added.id, "keep-$format", now - 600000, now, 600, .4f)
+            val before = repository.getById(added.id)!!
+            repository.updateDisposition(added.id, "NOT_READING", null)
+            val after = repository.getById(added.id)!!
+            assertEquals("NOT_READING", after.readingDisposition)
+            assertEquals(before.readingPercent, after.readingPercent)
+            assertEquals(before.lastLocator, after.lastLocator)
+            assertEquals(before.totalReadingSeconds, after.totalReadingSeconds)
+            assertEquals(before.startedReadingAt, after.startedReadingAt)
+            assertEquals(before.lastReadAt, after.lastReadAt)
+            assertEquals(before.finishedReadingAt, after.finishedReadingAt)
+            assertTrue(repository.observeAll().first().any { it.id == after.id })
+            assertTrue(database.readingSessionDao().findBySyncId("keep-$format") != null)
+            assertTrue(deskBooks(listOf(after), .95f).isEmpty())
+        }
+    }
+
     @BeforeTest
     fun setUp() {
         database = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), VayanaDatabase::class.java)

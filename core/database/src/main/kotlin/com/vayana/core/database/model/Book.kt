@@ -171,3 +171,11 @@ object BookSource {
     /** A mirrored book's sync id: derived from Home Library's uuid, so every device mirrors the same book as one. */
     fun homeLibrarySyncId(syncUuid: String): String = "homelibrary-$syncUuid"
 }
+
+/** Shared desk/catalog membership. File availability does not change reading status. */
+fun Book.isCurrentlyReading(finishedThreshold: Float): Boolean =
+    isActiveForReading() && hasStartedReading() && !isFinished() &&
+        (readingDisposition == "READING" || readingPercent < finishedThreshold)
+
+/** Explicit reading choices must not be relabeled by an automatic percentage threshold. */
+fun Book.usesAutomaticCompletionThreshold(): Boolean = readingDisposition !in setOf("READING", "NOT_READING")

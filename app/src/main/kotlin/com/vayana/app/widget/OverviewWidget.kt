@@ -311,7 +311,7 @@ class OverviewWidgetUpdater @Inject constructor(
                 applyBookRow(state, layout, density, graphicsColors)
                 applyRing(R.id.overview_ring_image, R.id.overview_ring_value, R.id.overview_ring_of, RingSizeDp, state, graphicsColors, palette, density)
                 applyLibrary(state)
-                if (dashboardChartHeightDp != null) {
+                if (dashboardChartHeightDp != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     setViewLayoutHeight(R.id.overview_ring_row, OverviewLayout.RingRowFixedDp.toFloat(), TypedValue.COMPLEX_UNIT_DIP)
                 }
             }

@@ -177,7 +177,7 @@ data class SettingsSnapshot(
     val readingAutoSyncEveryPages: Int = 3,
     val dynamicColor: Boolean = false,
     val dateFormatStyle: DateFormatStyle = DateFormatStyle.SYSTEM,
-    val startScreen: StartScreen = StartScreen.LIBRARY,
+    val startScreen: StartScreen = StartScreen.READING_DESK,
     val recentlyDeletedRetention: RecentlyDeletedRetention = RecentlyDeletedRetention.FOREVER,
     val weekStart: WeekStart = WeekStart.SUNDAY,
     val readAloudRate: Float = 1f,
@@ -219,7 +219,7 @@ enum class DefaultCoverSource { YOURS, GOODREADS }
 enum class NavigationMode { BOTTOM_BAR, FLOATING_BAR }
 
 /** Where the app opens. [LAST_BOOK] opens the library with the most recently read book on top of it. */
-enum class StartScreen { LIBRARY, NOTES, STATISTICS, LAST_BOOK }
+enum class StartScreen { LIBRARY, NOTES, STATISTICS, LAST_BOOK, READING_DESK }
 
 /** How long books stay in Recently deleted before they're deleted permanently; [FOREVER] is 0 days. */
 enum class RecentlyDeletedRetention(val days: Int) { FOREVER(0), DAYS_7(7), DAYS_30(30), DAYS_90(90) }
@@ -672,11 +672,12 @@ object SettingsRegistry {
     val StartScreen: ChoiceSetting<com.vayana.core.datastore.settings.StartScreen> =
         ChoiceSetting<com.vayana.core.datastore.settings.StartScreen>(
         key = "app.start_screen",
-        defaultValue = com.vayana.core.datastore.settings.StartScreen.LIBRARY,
+        defaultValue = com.vayana.core.datastore.settings.StartScreen.READING_DESK,
         titleRes = R.string.settings_start_screen_title,
         subtitleRes = R.string.settings_start_screen_subtitle,
         group = SettingsGroup.LIBRARY,
         options = listOf<ChoiceOption<com.vayana.core.datastore.settings.StartScreen>>(
+            ChoiceOption(com.vayana.core.datastore.settings.StartScreen.READING_DESK, R.string.reading_desk_title),
             ChoiceOption(com.vayana.core.datastore.settings.StartScreen.LIBRARY, R.string.settings_start_screen_library),
             ChoiceOption(com.vayana.core.datastore.settings.StartScreen.LAST_BOOK, R.string.settings_start_screen_last_book),
             ChoiceOption(com.vayana.core.datastore.settings.StartScreen.NOTES, R.string.settings_start_screen_notes),

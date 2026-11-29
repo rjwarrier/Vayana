@@ -230,6 +230,10 @@ interface BookRepository {
     suspend fun recordPhysicalReadingSession(id: Long, syncId: String, startedAt: Long, endedAt: Long,
         durationSeconds: Long, startPage: Int, endPage: Int, pageCount: Int?, updateProgress: Boolean = true, activeIntervals: String? = null)
 
+    /** An external session and optional 0..1 progress, committed together; retries are idempotent. */
+    suspend fun recordExternalReadingSession(id: Long, syncId: String, startedAt: Long, endedAt: Long,
+        durationSeconds: Long, percent: Float? = null) { throw UnsupportedOperationException() }
+
     suspend fun updateCover(id: Long, coverPath: String?)
 
     /** Goodreads import extras. Saving them does not disturb reading-position conflict detection. */

@@ -183,3 +183,7 @@ GitHub store's own path check still refused zipped slice files, so that build al
 second step fixes the store check, slice-file pruning and progress labels, and switches writing on
 (`PortableSnapshotFormat.compact`, core/backup `PortableSnapshotJson.kt`). Every syncing device needs that build.
 Store tests of the plain format pin it off, since snapshots written before it stay in the plain format until republished.
+
+## Reading desk and Library split
+
+Reading desk replaces Library as the first primary navigation destination. Library remains the catalog and its serialized route and shortcuts keep their meaning. Current reading is derived from existing book state across every format, without an active-book limit. The physical timer remains one durable phone/watch session; manual external logs reuse the session ledger and audiobook listening is a subset of duration. Existing explicit Library start preferences are retained. See VAYANA_READING_DESK_IMPLEMENTATION_PLAN.md.

@@ -16,12 +16,13 @@ import kotlin.reflect.KClass
 import kotlinx.serialization.Serializable
 
 /**
- * Bottom nav is 3 tabs (Library / Notes / Statistics), matching every bottom-nav mock in
+ * Bottom nav is 3 tabs (Desk / Notes / Statistics), matching every bottom-nav mock in
  * `Design/ui_reference/` — see docs/DECISIONS.md ("Bottom nav is 3 tabs, not 4").
  * Search and Settings are reached from within a screen, not from the bar.
  */
 @Serializable
 sealed interface TopLevelRoute {
+    @Serializable data object ReadingDesk : TopLevelRoute
     @Serializable data object Library : TopLevelRoute
     @Serializable data object Notes : TopLevelRoute
     @Serializable data object Statistics : TopLevelRoute
@@ -98,11 +99,11 @@ enum class TopLevelDestination(
     @param:StringRes val labelRes: Int,
 ) {
     LIBRARY(
-        route = TopLevelRoute.Library,
-        routeClass = TopLevelRoute.Library::class,
+        route = TopLevelRoute.ReadingDesk,
+        routeClass = TopLevelRoute.ReadingDesk::class,
         selectedIcon = Icons.Filled.AutoStories,
         unselectedIcon = Icons.Outlined.AutoStories,
-        labelRes = R.string.nav_library,
+        labelRes = R.string.nav_reading_desk,
     ),
     NOTES(
         route = TopLevelRoute.Notes,
@@ -123,7 +124,8 @@ enum class TopLevelDestination(
 /** Keeps the owning tab selected while the user is within one of its secondary screens. */
 internal fun NavDestination.isSelectedFor(destination: TopLevelDestination): Boolean = when (destination) {
     TopLevelDestination.LIBRARY ->
-        hasRoute(TopLevelRoute.Library::class) ||
+        hasRoute(TopLevelRoute.ReadingDesk::class) ||
+            hasRoute(TopLevelRoute.Library::class) ||
             hasRoute(SettingsRoute::class) ||
             hasRoute(HelpRoute::class) ||
             hasRoute(DiagnosticsRoute::class) ||

@@ -319,6 +319,32 @@ class BookRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun recordExternalReadingSession(id: Long, syncId: String, startedAt: Long,
+        endedAt: Long, durationSeconds: Long, percent: Float?) {
+        require(syncId.isNotBlank() && startedAt > 0 && endedAt > startedAt && endedAt <= System.currentTimeMillis())
+        require(durationSeconds > 0 && durationSeconds <= (endedAt - startedAt) / 1000)
+        require(percent == null || (percent.isFinite() && percent in 0f..1f))
+        database.withTransaction {
+            val book = requireNotNull(bookDao.getById(id))
+            val format = BookFormat.valueOf(book.format)
+            require(!book.isDeleted && format.isOffline)
+            if (tombstoneDao.findBySyncId(syncId) != null) return@withTransaction
+            val reset = tombstoneDao.findBySyncId(readingProgressResetTombstoneId(book.syncId))
+            require(reset == null || startedAt > reset.deletedAt) { "Session predates the reading reset" }
+            val inserted = readingSessionDao.insertIgnore(com.vayana.core.database.entity.ReadingSessionEntity(
+                syncId = syncId, bookId = id, startedAt = startedAt, endedAt = endedAt,
+                durationSeconds = durationSeconds, deviceName = localDeviceName.value,
+                listenedSeconds = if (format == BookFormat.AUDIOBOOK) durationSeconds else 0L))
+            if (inserted == -1L) return@withTransaction
+            val progress = percent?.takeIf { endedAt >= (book.lastReadAt ?: 0L) } ?: book.readingPercent
+            bookDao.update(book.copy(totalReadingSeconds = book.totalReadingSeconds + durationSeconds,
+                startedReadingAt = book.startedReadingAt?.coerceAtMost(startedAt) ?: startedAt,
+                lastReadAt = maxOf(book.lastReadAt ?: 0L, endedAt), readingPercent = progress,
+                finishedReadingAt = if (progress >= 1f) book.finishedReadingAt ?: endedAt else book.finishedReadingAt,
+                updatedAt = maxOf(book.updatedAt, System.currentTimeMillis())))
+        }
+    }
+
     override suspend fun updateOfflineFormat(id: Long, format: BookFormat) {
         require(format.isOffline) { "Only books read outside the app can switch format" }
         database.withTransaction {
@@ -646,7 +672,7 @@ class BookRepositoryImpl @Inject constructor(
     }
 
     override suspend fun updateDisposition(id: Long, disposition: String, reason: String?) {
-        require(disposition in setOf("ACTIVE", "READING", "PAUSED", "DNF"))
+        require(disposition in setOf("ACTIVE", "READING", "PAUSED", "DNF", "NOT_READING"))
         database.withTransaction {
             val book = bookDao.getById(id) ?: return@withTransaction
             if (book.isDeleted) return@withTransaction
@@ -658,6 +684,9 @@ class BookRepositoryImpl @Inject constructor(
             if (disposition == "READING") {
                 val completed = book.readingPercent >= 1f
                 bookDao.update(book.copy(
+                    readNextAddedAt = null,
+                    readNextPinned = false,
+                    readNextUpdatedAt = maxOf(now, (book.readNextUpdatedAt ?: 0L) + 1),
                     readingDisposition = "READING",
                     dispositionReason = normalizedReason,
                     dispositionUpdatedAt = now,
@@ -665,7 +694,7 @@ class BookRepositoryImpl @Inject constructor(
                     startedReadingAt = book.startedReadingAt ?: now,
                     readingPercent = if (completed) 0f else book.readingPercent,
                     lastLocator = if (completed) null else book.lastLocator,
-                    lastReadAt = now,
+                    lastReadAt = book.lastReadAt,
                     updatedAt = maxOf(book.updatedAt, now),
                 ))
             } else {
