@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -41,6 +42,7 @@ internal fun LibrarySyncAction(
     onSyncNow: suspend (Boolean, GitHubSyncMode) -> GitHubSyncNowResult,
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
+    embedded: Boolean = false,
 ) {
     val context = LocalContext.current
     val rootView = LocalView.current
@@ -170,6 +172,9 @@ internal fun LibrarySyncAction(
             onClick = { syncExpanded = true },
             enabled = !syncRunning,
             badge = displayedSyncBadge.takeUnless { syncRunning },
+            embedded = embedded,
+            hint = stringResource(if (displayedSyncBadge == LibrarySyncBadge.RECOMMENDED)
+                R.string.library_full_sync_recommended_content_description else R.string.library_sync_now_content_description),
         ) {
             if (syncRunning) {
                 VayanaCircularProgressIndicator(modifier = Modifier.size(Sizes.icon))
@@ -264,39 +269,48 @@ internal fun LibrarySyncAction(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibrarySyncTopBarIconButton(
     onClick: () -> Unit,
     enabled: Boolean,
     badge: LibrarySyncBadge?,
+    embedded: Boolean,
+    hint: String,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val touchSize = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget
-    Box(modifier = modifier.size(touchSize)) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.42f),
-            border = BorderStroke(
-                if (isMonochromeEink()) Strokes.hairlineEink else Strokes.outline,
-                MaterialTheme.colorScheme.outlineVariant,
-            ),
-        ) {
-            IconButton(
-                onClick = onClick,
-                enabled = enabled,
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(hint) } },
+        state = rememberTooltipState(),
+    ) {
+        Box(modifier = modifier.size(touchSize)) {
+            Surface(
                 modifier = Modifier.fillMaxSize(),
+                shape = CircleShape,
+                color = if (embedded) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.42f),
+                border = if (embedded) null else BorderStroke(
+                    if (isMonochromeEink()) Strokes.hairlineEink else Strokes.outline,
+                    MaterialTheme.colorScheme.outlineVariant,
+                ),
             ) {
-                content()
+                IconButton(
+                    onClick = onClick,
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    content()
+                }
             }
-        }
-        if (badge != null) {
-            LibrarySyncStatusBadge(
-                badge = badge,
-                modifier = Modifier.align(Alignment.TopEnd),
-            )
+            if (badge != null) {
+                LibrarySyncStatusBadge(
+                    badge = badge,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                )
+            }
         }
     }
 }
@@ -322,7 +336,7 @@ private fun LibrarySyncStatusBadge(
         LibrarySyncBadge.RECOMMENDED -> null
     }
     Surface(
-        modifier = modifier.size(Sizes.iconSmall),
+        modifier = modifier.size(if (badge == LibrarySyncBadge.RECOMMENDED) Sizes.iconSmall / 2 else Sizes.iconSmall),
         shape = CircleShape,
         color = containerColor,
         contentColor = contentColor,
@@ -334,11 +348,6 @@ private fun LibrarySyncStatusBadge(
                     imageVector = icon,
                     contentDescription = null,
                     modifier = Modifier.size(Sizes.swatchSmall),
-                )
-            } else {
-                Text(
-                    text = "!",
-                    style = MaterialTheme.typography.labelSmall,
                 )
             }
         }

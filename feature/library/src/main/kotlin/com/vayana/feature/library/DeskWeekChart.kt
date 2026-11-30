@@ -56,6 +56,7 @@ internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: D
     val hint = stringResource(R.string.desk_chart_hint)
     val averageMinutes = (days.sumOf { it.seconds } / 7.0 / 60.0).roundToInt()
     val averageLabel = stringResource(R.string.desk_chart_average, averageMinutes)
+    val goalLabel = if (goal > 0) stringResource(R.string.desk_chart_goal, goal) else ""
     val view = stringResource(labels[mode])
     val chartHeight = maxOf(96.dp, 64.dp * LocalDensity.current.fontScale)
     val next = { mode = (mode + 1) % labels.size }
@@ -64,16 +65,11 @@ internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: D
             verticalArrangement = Arrangement.spacedBy(verticalGap)) {
             Text(stringResource(R.string.desk_chart_heading, stringResource(R.string.desk_last_seven_days), view),
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            if (mode != 2) Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                val tertiary = MaterialTheme.colorScheme.tertiary
-                Canvas(Modifier.width(16.dp).height(8.dp)) {
-                    drawLine(tertiary, Offset(0f, size.height / 2), Offset(size.width, size.height / 2),
-                        strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(.1f, 5.dp.toPx())))
-                }
-                Text(stringResource(R.string.desk_chart_average_compact, averageMinutes),
-                    style = MaterialTheme.typography.labelSmall, color = tertiary)
+            if (mode != 2) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                DeskChartGuideLabel(stringResource(R.string.desk_chart_average_compact, averageMinutes),
+                    MaterialTheme.colorScheme.tertiary, dotted = true)
+                if (goal > 0) DeskChartGuideLabel(goalLabel, MaterialTheme.colorScheme.onSurfaceVariant, dotted = false)
             }
         }
         Surface(onClick = next, shape = RoundedCornerShape(Radii.medium),
@@ -83,7 +79,7 @@ internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: D
                 MaterialTheme.colorScheme.outline,
             ),
             modifier = Modifier.fillMaxWidth().semantics {
-                contentDescription = descriptions.joinToString("; ") + ". " + averageLabel + ". " + hint
+                contentDescription = descriptions.joinToString("; ") + ". " + averageLabel + ". " + goalLabel + ". " + hint
                 stateDescription = view
             }) {
             Crossfade(targetState = mode, animationSpec = vayanaTween(), label = "DeskWeekChart") { chartMode ->
@@ -106,6 +102,19 @@ internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: D
 }
 
 @Composable
+private fun DeskChartGuideLabel(label: String, color: Color, dotted: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Canvas(Modifier.width(16.dp).height(8.dp)) {
+            drawLine(color, Offset(0f, size.height / 2), Offset(size.width, size.height / 2),
+                strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(if (dotted) floatArrayOf(.1f, 5.dp.toPx())
+                    else floatArrayOf(5.dp.toPx(), 3.dp.toPx())))
+        }
+        Text(label, style = MaterialTheme.typography.labelSmall, color = color)
+    }
+}
+
+@Composable
 private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modifier: Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
@@ -118,7 +127,6 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
     val textMeasurer = rememberTextMeasurer(cacheSize = 16)
     val monochrome = isMonochromeEink()
     val pointColor = if (monochrome) accent else lerp(accent, Color.Black, .30f)
-    val majorGrid = MaterialTheme.colorScheme.outline
     val minorGrid = if (monochrome) grid else grid.copy(alpha = .5f)
     val maximum = maxOf(days.maxOf { it.seconds }, goal.coerceAtLeast(1) * 60L, 60L).toFloat()
     Canvas(modifier) {
@@ -129,7 +137,9 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
             constraints = Constraints(maxWidth = (cell - 4.dp.toPx()).toInt().coerceAtLeast(1)),
             maxLines = 2, overflow = TextOverflow.Ellipsis) }
         val top = if (mode == 2) 2.dp.toPx() else 0f
-        val bottom = if (mode == 2) size.height - 6.dp.toPx() else size.height
+        val gridBottom = size.height
+        // Zero values need room for the full point above the border, just like positive values.
+        val bottom = size.height - (if (mode == 2) 6.dp else 8.dp).toPx()
         val height = bottom - top
         // Keep the highest mark and its label comfortably inside the top grid border.
         val headroom = maxOf(height * .2f, layouts.maxOf { it.size.height } + 10.dp.toPx()).coerceAtMost(height * .6f)
@@ -146,20 +156,24 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
         }
         if (mode != 2) {
             val minorWidth = if (monochrome) .75.dp.toPx() else .5.dp.toPx()
-            val majorWidth = 1.5.dp.toPx()
             val step = cell / 4f
-            // Square graph-paper subdivisions; each day lies on a stronger vertical guide.
+            // Uniform graph-paper guides stay behind the data instead of competing with it.
             repeat(29) { column ->
                 val x = leftEdge + step * column
-                val major = column % 4 == 2
-                drawLine(if (major) majorGrid else minorGrid, Offset(x, top), Offset(x, bottom),
-                    if (major) majorWidth else minorWidth)
+                drawLine(minorGrid, Offset(x, top), Offset(x, gridBottom), minorWidth)
             }
-            repeat((height / step).toInt() + 1) { row ->
-                val y = bottom - step * row
+            repeat((gridBottom / step).toInt() + 1) { row ->
+                val y = gridBottom - step * row
                 drawLine(minorGrid, Offset(leftEdge, y), Offset(rightEdge, y), minorWidth)
             }
             // The rounded surface border is the grid boundary; no second inset frame.
+        }
+        fun goalGuide() {
+            if (goal <= 0) return
+            val y = bottom - goal * 60f / plotMaximum * height
+            drawLine(labelStyle.color.copy(alpha = if (monochrome) 1f else .5f),
+                Offset(leftEdge, y), Offset(rightEdge, y), strokeWidth = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())))
         }
         fun averageGuide() {
             val y = bottom - (averageSeconds / plotMaximum * height).toFloat()
@@ -178,6 +192,7 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
                 points.forEachIndexed { index, point ->
                     drawCircle(pointColor, if (index == days.lastIndex) 5.dp.toPx() else 4.dp.toPx(), point)
                 }
+                goalGuide()
                 averageGuide()
                 points.forEachIndexed { index, point -> dataLabel(index, point.x, point.y) }
             }
@@ -188,6 +203,7 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
                         Size(cell * .54f, barHeight), CornerRadius(3.dp.toPx()))
                     else drawLine(grid, Offset(leftEdge + cell * (index + .3f), bottom), Offset(leftEdge + cell * (index + .7f), bottom), 3.dp.toPx())
                 }
+                goalGuide()
                 averageGuide()
                 days.forEachIndexed { index, day ->
                     val barHeight = if (day.seconds > 0) maxOf(3.dp.toPx(), day.seconds / plotMaximum * height) else 0f

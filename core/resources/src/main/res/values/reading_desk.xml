@@ -77,4 +77,8 @@
     <string name="desk_hero_margin_right">Right margin</string>
     <string name="desk_open_library">Open library</string>
     <string name="desk_back_to_desk">Back to reading desk</string>
+    <string name="desk_goal_progress">Goal: %1$d / %2$d min</string>
+    <string name="desk_chart_goal">Goal: %1$d min</string>
+    <string name="desk_from_library">Suggestions from your library</string>
+    <string name="desk_add_from_library">Add from Library</string>
 </resources>

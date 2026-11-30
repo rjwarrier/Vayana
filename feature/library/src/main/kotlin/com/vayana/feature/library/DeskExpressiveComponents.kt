@@ -44,10 +44,10 @@ internal fun ReadingDeskTopBar(
                     style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(end = Spacing.xs))
-                syncAction(Modifier.heightIn(min = touchSize))
                 Surface(modifier = Modifier.height(touchSize), shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow, border = outline) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        syncAction(Modifier.size(touchSize))
                         IconButton(onClick = onSearch, modifier = Modifier.size(touchSize)) {
                             Icon(Icons.Outlined.Search, stringResource(R.string.desk_search_books), Modifier.size(Sizes.icon))
                         }
@@ -64,21 +64,22 @@ internal fun ReadingDeskTopBar(
 /** The same connected, shape-morphing selection treatment used by Statistics. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun DeskFormatSelector(selected: Int, counts: List<Int>, onSelect: (Int) -> Unit) {
+internal fun DeskFormatSelector(selected: Int, counts: List<Int>, formats: List<Int>, onSelect: (Int) -> Unit) {
     val labels = listOf(R.string.desk_all, R.string.desk_ebooks, R.string.desk_audio, R.string.desk_physical)
     val eink = LocalDisplayProfile.current == DisplayProfile.E_INK
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(if (eink) Spacing.xs else ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        labels.forEachIndexed { index, label ->
+        formats.forEachIndexed { position, index ->
+            val label = labels[index]
             if (currentDeskMotion() != DeskMotion.FULL) {
                 FilterChip(selected = selected == index, onClick = { onSelect(index) },
                     modifier = Modifier.heightIn(min = if (eink) Sizes.touchTargetEink else Sizes.touchTarget), shape = Radii.chipShape,
                     label = { Text(stringResource(label) + " " + counts[index]) })
             } else {
                 ToggleButton(checked = selected == index, onCheckedChange = { onSelect(index) },
-                    shapes = when (index) {
+                    shapes = when (position) {
                         0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        formats.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     }, modifier = Modifier.heightIn(min = 48.dp).semantics { role = Role.RadioButton }) {
                     Text(stringResource(label), style = MaterialTheme.typography.labelLarge)

@@ -21,14 +21,14 @@ import kotlin.math.sin
 
 /** Unequal book spines become equal strokes of a plus without swapping the FAB itself. */
 @Composable
-internal fun BooksAddFabIcon(showAdd: Boolean, color: Color) {
+internal fun BooksAddFabIcon(showAdd: Boolean, color: Color, detailColor: Color) {
     val motion = LocalMotionSetting.current
     when {
         LocalDisplayProfile.current == DisplayProfile.E_INK || motion == MotionSetting.OFF ->
-            BookSpines({ if (showAdd) 1f else 0f }, color)
+            BookSpines({ if (showAdd) 1f else 0f }, color, detailColor)
         motion == MotionSetting.REDUCED -> Crossfade(showAdd,
             animationSpec = vayanaTween(Durations.short), label = "LibraryAddIconFade") { add ->
-            BookSpines({ if (add) 1f else 0f }, color)
+            BookSpines({ if (add) 1f else 0f }, color, detailColor)
         }
         else -> {
             val progress = animateFloatAsState(
@@ -37,29 +37,44 @@ internal fun BooksAddFabIcon(showAdd: Boolean, color: Color) {
                 animationSpec = spring(dampingRatio = 1f, stiffness = 180f),
                 label = "LibraryAddIconMorph",
             )
-            BookSpines({ progress.value }, color)
+            BookSpines({ progress.value }, color, detailColor)
         }
     }
 }
 
 @Composable
-private fun BookSpines(progress: () -> Float, color: Color) {
+private fun BookSpines(progress: () -> Float, color: Color, detailColor: Color) {
     Canvas(Modifier.fillMaxSize()) {
         val t = progress().coerceIn(0f, 1f)
         val uprightX = (.26f + .24f * t) * size.width
+        val halfHeight = .38f - .04f * t
+        val uprightWidth = size.width * (.18f - .06f * t)
         drawLine(
-            color, Offset(uprightX, .16f * size.height), Offset(uprightX, .84f * size.height),
-            strokeWidth = size.width * (.16f - .04f * t), cap = StrokeCap.Round,
+            color, Offset(uprightX, (.5f - halfHeight) * size.height), Offset(uprightX, (.5f + halfHeight) * size.height),
+            strokeWidth = uprightWidth, cap = StrokeCap.Round,
         )
         // Rotate around the moving spine's center instead of interpolating its ends.
         // This keeps the stroke full length throughout the turn in either direction.
         val center = Offset((.78f - .28f * t) * size.width, (.51f - .01f * t) * size.height)
         val angle = 1.2015f * (1f - t)
-        val halfLength = (.3324f + .0076f * t) * size.minDimension
+        val halfLength = (.36f - .02f * t) * size.minDimension
         val radius = Offset(cos(angle) * halfLength, sin(angle) * halfLength)
         drawLine(
             color, center - radius, center + radius,
-            strokeWidth = size.width * (.10f + .02f * t), cap = StrokeCap.Round,
+            strokeWidth = size.width * .12f, cap = StrokeCap.Round,
         )
+        // Small spine bands make the two books recognizable; they fade away into the plus.
+        if (t < 1f) {
+            val ink = detailColor.copy(alpha = detailColor.alpha * (1f - t))
+            val bandWidth = size.minDimension * .035f
+            for (position in listOf(-.6f, .6f)) {
+                val y = (.5f + halfHeight * position) * size.height
+                drawLine(ink, Offset(uprightX - uprightWidth * .3f, y),
+                    Offset(uprightX + uprightWidth * .3f, y), bandWidth)
+                val bandCenter = center + radius * position
+                val normal = Offset(-sin(angle), cos(angle)) * (size.width * .12f * .3f)
+                drawLine(ink, bandCenter - normal, bandCenter + normal, bandWidth)
+            }
+        }
     }
 }

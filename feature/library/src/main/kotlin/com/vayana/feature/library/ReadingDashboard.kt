@@ -193,17 +193,8 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
             verticalArrangement = Arrangement.spacedBy(heroPreferences.verticalGapDp.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                DeskHeroSummary(state.minutes, state.goal, onGoal, Modifier.weight(1f), verticalGap = heroPreferences.verticalGapDp.dp)
-                if (watchConnected) {
-                    Surface(shape = CircleShape, modifier = Modifier.size(controlSize),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        border = if (isMonochromeEink()) BorderStroke(Strokes.hairlineEink, MaterialTheme.colorScheme.outline) else null) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Watch, stringResource(R.string.today_watch_connected), Modifier.size(Sizes.icon))
-                        }
-                    }
-                }
+                DeskHeroSummary(state.minutes, state.goal, onGoal, Modifier.weight(1f),
+                    verticalGap = heroPreferences.verticalGapDp.dp, watchConnected = watchConnected)
                 Spacer(Modifier.width(Spacing.sm))
                 Box {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest,

@@ -44,6 +44,12 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -110,7 +116,7 @@ internal const val LIBRARY_ADD_ACTION_KEY = "libraryAddAction"
 internal const val OFFLINE_ADD_BOOK_KEY = "offlineAddBook"
 internal const val BOOK_DETAIL_READABLE_KEY = "bookDetailReadable"
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun VayanaFloatingBar(
     navController: NavHostController,
@@ -338,7 +344,7 @@ fun VayanaFloatingBar(
             shadowElevation = barElevation,
             icon = if (showReadBookAttachment) Icons.Outlined.AutoStories else Icons.Outlined.Add,
             iconContent = if (showDeskLibraryAttachment || showAddBookAttachment) {
-                { BooksAddFabIcon(showAddBookAttachment, if (inkChrome) colors.onPrimary else attachmentContentColor) }
+                { BooksAddFabIcon(showAddBookAttachment, if (inkChrome) colors.onPrimary else attachmentContentColor, companionColor) }
             } else null,
             contentDescription = stringResource(
                 if (showDeskLibraryAttachment) {
@@ -562,7 +568,7 @@ private enum class FloatingBarCompanionSide {
     Right,
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun FloatingBarCompanionButton(
     visible: Boolean,
@@ -686,25 +692,31 @@ private fun FloatingBarCompanionButton(
                         color = containerColor,
                         shadowElevation = shadowElevation,
                     ) {}
-                    Box(
-                        modifier = Modifier
-                            .size(minOf(Sizes.floatingNavUnselectedItem, buttonSize))
-                            .semantics { this.contentDescription = contentDescription }
-                            .clickable(
-                                enabled = visible,
-                                interactionSource = interactionSource,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = onClick,
-                            ),
-                        contentAlignment = Alignment.Center,
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                        tooltip = { PlainTooltip { Text(contentDescription) } },
+                        state = rememberTooltipState(),
                     ) {
-                        Box(Modifier.size(Sizes.icon).graphicsLayer {
-                            rotationZ = iconRotation.value
-                            translationX = iconOffsetX.value
-                        }) {
-                            if (displayedIconContent != null) displayedIconContent()
-                            else Icon(displayedIcon, contentDescription = null, tint = contentColor, modifier = Modifier.fillMaxSize())
+                        Box(
+                            modifier = Modifier
+                                .size(minOf(Sizes.floatingNavUnselectedItem, buttonSize))
+                                .semantics { this.contentDescription = contentDescription }
+                                .clickable(
+                                    enabled = visible,
+                                    interactionSource = interactionSource,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = onClick,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.size(Sizes.icon).graphicsLayer {
+                                rotationZ = iconRotation.value
+                                translationX = iconOffsetX.value
+                            }) {
+                                if (displayedIconContent != null) displayedIconContent()
+                                else Icon(displayedIcon, contentDescription = null, tint = contentColor, modifier = Modifier.fillMaxSize())
+                            }
                         }
                     }
                 }

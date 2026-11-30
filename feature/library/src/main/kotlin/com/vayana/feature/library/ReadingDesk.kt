@@ -62,6 +62,22 @@ internal fun stableDeskBooks(books: List<Book>, order: List<Long>): List<Book> {
     return books.sortedBy { positions[it.id] ?: Int.MAX_VALUE }
 }
 
+/** A single format needs no filter row; absent formats never get an empty tab. */
+internal fun deskVisibleFormats(counts: List<Int>): List<Int> {
+    val formats = (1..3).filter { counts.getOrElse(it) { 0 } > 0 }
+    return if (formats.size > 1) listOf(0) + formats else emptyList()
+}
+
+/** Local unread choices, led by the next book in a current series, without changing the queue. */
+internal fun deskSuggestedBooks(all: List<Book>, current: List<Book>, limit: Int = 3): List<Book> {
+    val currentIds = current.mapTo(hashSetOf()) { it.id }
+    val unread = all.filter { it.id !in currentIds && it.isActiveForReading() && !it.hasStartedReading() && !it.isFinished() }
+    val eligibleIds = unread.mapTo(hashSetOf()) { it.id }
+    val related = current.flatMap { suggestedReadNext(all, it) }.filter { it.id in eligibleIds }
+    val remaining = unread.sortedWith(compareByDescending<Book> { it.rating }.thenByDescending { it.createdAt }.thenBy { it.id })
+    return (related + remaining).distinctBy { it.id }.take(limit.coerceAtLeast(0))
+}
+
 @HiltViewModel
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ReadingDeskViewModel @Inject constructor(resolved: ResolvedBooks,
@@ -152,14 +168,6 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
         order.addAll(currentIds.filter { retained.add(it) })
     }
     val current = remember(state.current, order.toList()) { stableDeskBooks(state.current, order) }
-    val filtered = remember(current, filter) {
-        current.filter { when (filter) {
-            1 -> it.format != BookFormat.PHYSICAL && it.format != BookFormat.AUDIOBOOK
-            2 -> it.format == BookFormat.AUDIOBOOK
-            3 -> it.format == BookFormat.PHYSICAL
-            else -> true
-        } }
-    }
     val formatCounts = remember(current) {
         val counts = MutableList(4) { 0 }
         counts[0] = current.size
@@ -172,10 +180,25 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
         }
         counts
     }
+    val visibleFormats = remember(formatCounts) { deskVisibleFormats(formatCounts) }
+    val activeFilter = if (state.loading) filter else filter.takeIf { it in visibleFormats } ?: 0
+    LaunchedEffect(activeFilter, state.loading) { if (!state.loading && filter != activeFilter) filter = activeFilter }
+    val filtered = remember(current, activeFilter) {
+        current.filter { when (activeFilter) {
+            1 -> it.format != BookFormat.PHYSICAL && it.format != BookFormat.AUDIOBOOK
+            2 -> it.format == BookFormat.AUDIOBOOK
+            3 -> it.format == BookFormat.PHYSICAL
+            else -> true
+        } }
+    }
     val readNext = remember(state.all, currentIds) {
         val ids = currentIds.toHashSet()
         orderedReadNext(state.all).filterNot { it.id in ids }
     }
+    val suggestions = remember(state.all, current, readNext) {
+        if (readNext.isEmpty()) deskSuggestedBooks(state.all, current) else emptyList()
+    }
+    val nextBooks = readNext.ifEmpty { suggestions }
     Scaffold(
         topBar = {
             ReadingDeskTopBar(onSearch = onSearch, onSettings = onSettings) { modifier ->
@@ -186,6 +209,7 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
                     onSyncNow = libraryViewModel::syncNow,
                     snackbarHostState = snackbarHostState,
                     modifier = modifier,
+                    embedded = true,
                 )
             }
         },
@@ -207,10 +231,16 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
             }
             deskSection("current-heading", revealedItems, 3) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.desk_current, current.size), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { adding = true }) { Icon(Icons.Outlined.Add, null, Modifier.size(Sizes.iconSmall)); Spacer(Modifier.width(Spacing.xs)); Text(stringResource(R.string.desk_add)) }
+                OutlinedButton(onClick = { adding = true }, shape = Radii.buttonShape,
+                    contentPadding = PaddingValues(horizontal = Spacing.sm),
+                    modifier = Modifier.heightIn(min = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget)) {
+                    Icon(Icons.Outlined.Add, null, Modifier.size(Sizes.iconSmall))
+                    Spacer(Modifier.width(Spacing.xs))
+                    Text(stringResource(R.string.desk_add))
+                }
             } }
-            deskSection("formats", revealedItems, 4) {
-                DeskFormatSelector(filter, formatCounts) { filter = it }
+            if (visibleFormats.isNotEmpty()) deskSection("formats", revealedItems, 4) {
+                DeskFormatSelector(activeFilter, formatCounts, visibleFormats) { filter = it }
             }
             if (state.loading) deskSection("loading", revealedItems, 4) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) { VayanaLoadingIndicator(Modifier.size(28.dp)); Text(stringResource(R.string.desk_loading)) } }
             else if (state.failed) deskSection("load-error", revealedItems, 4) { Text(stringResource(R.string.desk_load_failed)); TextButton(onClick = vm::retry) { Text(stringResource(R.string.desk_retry)) } }
@@ -249,12 +279,15 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
                     onLog = if (physical && timer == null) ({ logId = book.id; vm.clearError() }) else null)
             }
             deskSection("queue-heading", revealedItems, 4) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.desk_read_next), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(stringResource(R.string.desk_read_next), style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterVertically))
                     if (readNext.isNotEmpty()) TextButton(onClick = { queueDialog = true }) { Text(stringResource(R.string.desk_view_all)) }
+                    else TextButton(onClick = onLibrary) { Text(stringResource(R.string.desk_add_from_library)) }
                 }
             }
-            if (!state.loading && !state.failed && readNext.isEmpty()) deskSection("queue-empty", revealedItems, 4) {
+            if (!state.loading && !state.failed && nextBooks.isEmpty()) deskSection("queue-empty", revealedItems, 4) {
                 Surface(onClick = onLibrary, shape = Radii.cardShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Row(Modifier.fillMaxWidth().padding(Paddings.card), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
@@ -265,7 +298,11 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
                     }
                 }
             }
-            items(readNext.take(3), key = { "queue-${it.syncId}" }) { b ->
+            if (suggestions.isNotEmpty()) deskSection("queue-suggestions", revealedItems, 4) {
+                Text(stringResource(R.string.desk_from_library), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(nextBooks.take(3), key = { "queue-${it.syncId}" }) { b ->
                 Surface(modifier = deskItemMotion().deskReveal("queue-${b.syncId}", revealedItems, 4),
                     shape = RoundedCornerShape(Radii.largeIncreased), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.clickable { onBook(b.id) },
