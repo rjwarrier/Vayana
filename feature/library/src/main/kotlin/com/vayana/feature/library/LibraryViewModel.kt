@@ -587,8 +587,10 @@ class LibraryViewModel @Inject constructor(
         .map { it.finishedFraction }
         .distinctUntilChanged()
 
-    private val fullSyncRecommended: Flow<Boolean> = fullSyncStateDao.observeRequired()
+    /** Desk needs only this badge, without subscribing to Library's list selection pipeline. */
+    val fullSyncRecommended: StateFlow<Boolean> = fullSyncStateDao.observeRequired()
         .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val yearlyBooksGoal: StateFlow<Int> = settingsRepository.snapshot
         .map { it.yearlyBooksGoal }

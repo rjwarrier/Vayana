@@ -1,7 +1,6 @@
 package com.vayana.feature.library
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,18 +10,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.vayana.core.designsystem.component.VayanaDropdownMenu
 import com.vayana.core.designsystem.component.VayanaMenuGroup
 import com.vayana.core.designsystem.component.VayanaMenuItem
 import com.vayana.core.designsystem.dialog.ExpressiveDialogHeader
 import com.vayana.core.designsystem.dialog.ExpressiveDialogSurface
+import com.vayana.core.designsystem.theme.DisplayProfile
+import com.vayana.core.designsystem.theme.isMonochromeEink
+import com.vayana.core.designsystem.theme.LocalDisplayProfile
 import com.vayana.core.designsystem.theme.VayanaCircularProgressIndicator
 import com.vayana.core.designsystem.tokens.*
 import com.vayana.core.resources.R
@@ -43,7 +41,6 @@ internal fun LibrarySyncAction(
     onSyncNow: suspend (Boolean, GitHubSyncMode) -> GitHubSyncNowResult,
     snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
-    expanded: Boolean = false,
 ) {
     val context = LocalContext.current
     val rootView = LocalView.current
@@ -168,35 +165,11 @@ internal fun LibrarySyncAction(
         }
     }
 
-    if (!expanded && displayedSyncBadge == LibrarySyncBadge.RECOMMENDED && !syncRunning) {
-        Surface(
-            modifier = Modifier
-                .heightIn(min = 32.dp)
-                .clip(CircleShape)
-                .clickable { handleSyncNow(GitHubSyncMode.FULL) },
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            tonalElevation = Elevations.level1,
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
-            ) {
-                Text(
-                    text = stringResource(R.string.library_sync_now_content_description),
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
     Box(modifier = modifier, propagateMinConstraints = true) {
         LibrarySyncTopBarIconButton(
             onClick = { syncExpanded = true },
             enabled = !syncRunning,
             badge = displayedSyncBadge.takeUnless { syncRunning },
-            expanded = expanded,
         ) {
             if (syncRunning) {
                 VayanaCircularProgressIndicator(modifier = Modifier.size(Sizes.icon))
@@ -296,51 +269,25 @@ private fun LibrarySyncTopBarIconButton(
     onClick: () -> Unit,
     enabled: Boolean,
     badge: LibrarySyncBadge?,
-    expanded: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    if (expanded) {
-        val description = stringResource(
-            when {
-                !enabled -> R.string.library_sync_started
-                badge == LibrarySyncBadge.RECOMMENDED -> R.string.library_full_sync_recommended_content_description
-                else -> R.string.library_sync_now_content_description
-            },
-        )
-        Box(modifier = modifier, propagateMinConstraints = true) {
-            OutlinedButton(
-                onClick = onClick,
-                enabled = enabled,
-                modifier = Modifier.heightIn(min = Sizes.touchTarget).semantics { contentDescription = description },
-                shape = CircleShape,
-                border = BorderStroke(Strokes.outline, MaterialTheme.colorScheme.outlineVariant),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-                contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.xs),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.library_sync_progress_button), style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1, color = if (enabled) LocalContentColor.current else androidx.compose.ui.graphics.Color.Transparent)
-                    if (!enabled) VayanaCircularProgressIndicator(Modifier.size(Sizes.iconSmall))
-                }
-            }
-            if (badge != null) {
-                Box(Modifier.align(Alignment.TopEnd)) { LibrarySyncStatusBadge(badge) }
-            }
-        }
-        return
-    }
-    Box(modifier = modifier.size(Sizes.touchTarget)) {
+    val touchSize = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget
+    Box(modifier = modifier.size(touchSize)) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (enabled) 0.72f else 0.42f),
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = if (enabled) 1f else 0.42f),
-            tonalElevation = Elevations.level1,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.42f),
+            border = BorderStroke(
+                if (isMonochromeEink()) Strokes.hairlineEink else Strokes.outline,
+                MaterialTheme.colorScheme.outlineVariant,
+            ),
         ) {
             IconButton(
                 onClick = onClick,
                 enabled = enabled,
+                modifier = Modifier.fillMaxSize(),
             ) {
                 content()
             }

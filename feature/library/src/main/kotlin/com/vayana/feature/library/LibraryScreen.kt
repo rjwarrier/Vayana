@@ -126,6 +126,8 @@ import com.vayana.core.designsystem.theme.rememberCoverColorFilter
 import com.vayana.core.database.model.Book
 import com.vayana.core.database.model.BookFileAvailability
 import com.vayana.core.designsystem.theme.VayanaCircularProgressIndicator
+import com.vayana.core.designsystem.theme.DisplayProfile
+import com.vayana.core.designsystem.theme.LocalDisplayProfile
 import com.vayana.core.designsystem.theme.LocalFloatingNavigationInset
 import com.vayana.core.designsystem.theme.VayanaSnackbarHost
 import com.vayana.core.designsystem.theme.VayanaLinearProgressIndicator
@@ -607,7 +609,9 @@ private fun LibraryTopBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 onDesk?.let { back ->
-                    IconButton(onClick = back) {
+                    IconButton(onClick = back, modifier = Modifier.size(
+                        if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget,
+                    )) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = stringResource(R.string.search_back_content_description),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -868,8 +872,9 @@ private fun LibraryTopBarIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val touchSize = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget
     Surface(
-        modifier = modifier.size(Sizes.touchTarget),
+        modifier = modifier.size(touchSize),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (enabled) 0.68f else 0.34f),
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.42f),
@@ -878,6 +883,7 @@ private fun LibraryTopBarIconButton(
         IconButton(
             onClick = onClick,
             enabled = enabled,
+            modifier = Modifier.fillMaxSize(),
         ) {
             content()
         }

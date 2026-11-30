@@ -45,7 +45,8 @@ internal fun ReadingDeskTopBar(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(end = Spacing.xs))
                 syncAction(Modifier.heightIn(min = touchSize))
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow, border = outline) {
+                Surface(modifier = Modifier.height(touchSize), shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow, border = outline) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = onSearch, modifier = Modifier.size(touchSize)) {
                             Icon(Icons.Outlined.Search, stringResource(R.string.desk_search_books), Modifier.size(Sizes.icon))

@@ -36,4 +36,10 @@ class ReadingDeskTest {
         val books = listOf(book().copy(readingPercent = .2f), book(2, BookFormat.AUDIOBOOK).copy(readingPercent = .7f))
         assertEquals(listOf(.2f, .7f), deskBooks(books, .95f).map { it.readingPercent })
     }
+    @Test fun visitOrderSurvivesReadingCheckpointsAndAppendsNewBooks() {
+        val visitOrder = listOf(2L, 1L)
+        val checkpoint = listOf(book(1).copy(lastReadAt = 9_000), book(2), book(3))
+        assertEquals(listOf(2L, 1L, 3L), stableDeskBooks(checkpoint, visitOrder).map { it.id })
+        assertEquals(listOf(1L, 3L), stableDeskBooks(checkpoint.filterNot { it.id == 2L }, visitOrder).map { it.id })
+    }
 }

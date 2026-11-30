@@ -2,16 +2,10 @@ package com.vayana.app.navigation
 
 import com.vayana.core.designsystem.theme.isMonochromeEink
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -56,6 +50,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.State
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -93,6 +90,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.toRoute
+import com.vayana.core.designsystem.tokens.Durations
 import com.vayana.core.designsystem.tokens.Elevations
 import com.vayana.core.designsystem.tokens.Radii
 import com.vayana.core.designsystem.tokens.Sizes
@@ -202,9 +200,35 @@ fun VayanaFloatingBar(
             .padding(horizontal = Spacing.sm, vertical = Spacing.lg),
         contentAlignment = Alignment.Center,
     ) {
+        val leftReveal = remember { Animatable(if (showLeftAttachment) 1f else 0f) }
+        val rightReveal = remember { Animatable(if (showRightAttachment) 1f else 0f) }
+        val revealSpec = when {
+            fullMotion -> tween<Float>(Durations.long, easing = FastOutSlowInEasing)
+            fadeOnly -> tween<Float>(Durations.short)
+            else -> snap<Float>()
+        }
+        // Retraction needs more visible travel before the pill occludes the FAB.
+        val retractSpec = if (fullMotion) {
+            tween<Float>(((Durations.long + Durations.medium) * .392f).roundToInt(), easing = LinearEasing)
+        } else revealSpec
+        LaunchedEffect(showLeftAttachment, fullMotion, fadeOnly) {
+            val target = if (showLeftAttachment) 1f else 0f
+            if (fullMotion && leftReveal.value != target) withFrameNanos { }
+            leftReveal.animateTo(target, if (showLeftAttachment) revealSpec else retractSpec)
+        }
+        LaunchedEffect(showRightAttachment, fullMotion, fadeOnly) {
+            val target = if (showRightAttachment) 1f else 0f
+            if (fullMotion && rightReveal.value != target) withFrameNanos { }
+            rightReveal.animateTo(target, if (showRightAttachment) revealSpec else retractSpec)
+        }
+        // Retain both the content and its layout slot until the last animation frame.
+        val leftStillRevealed by remember { derivedStateOf { leftReveal.value > 0f } }
+        val rightStillRevealed by remember { derivedStateOf { rightReveal.value > 0f } }
+        val retainLeft = showLeftAttachment || leftStillRevealed
+        val retainRight = showRightAttachment || rightStillRevealed
         val attachmentGap = 0.5.dp
         // Reserve both sides so the pill stays centered, including on Desk with one FAB.
-        val visibleAttachmentCount = if (showLeftAttachment || showRightAttachment) 2 else 0
+        val visibleAttachmentCount = if (retainLeft || retainRight) 2 else 0
         val minimumTouchSize = if (isEInk) Sizes.touchTargetEink else Sizes.touchTarget
         val compactItemWidth = minOf(Sizes.floatingNavUnselectedItem,
             ((maxWidth - ((minimumTouchSize + attachmentGap) * visibleAttachmentCount) - Spacing.xs * 2) / destinations.size)
@@ -263,15 +287,15 @@ fun VayanaFloatingBar(
         val attachmentContentColor = if (isWallpaperColor) colors.primary else colors.onPrimaryContainer
         FloatingBarCompanionButton(
             visible = showLeftAttachment,
+            retained = retainLeft,
+            revealProgress = leftReveal.asState(),
             side = FloatingBarCompanionSide.Left,
             offset = -attachmentOffset,
             shape = attachmentShape,
             containerColor = companionColor,
             contentColor = if (inkChrome) colors.onPrimary else attachmentContentColor,
             animateBlob = fullMotion,
-            fadeOnly = fadeOnly,
             buttonSize = attachmentSize,
-            useSlowReveal = motionEnabled && motionSetting == MotionSetting.FULL,
             shadowElevation = barElevation,
             icon = if (showBackAttachment) Icons.AutoMirrored.Outlined.ArrowBack else Icons.Outlined.AutoStories,
             contentDescription = stringResource(
@@ -302,15 +326,15 @@ fun VayanaFloatingBar(
         )
         FloatingBarCompanionButton(
             visible = showRightAttachment,
+            retained = retainRight,
+            revealProgress = rightReveal.asState(),
             side = FloatingBarCompanionSide.Right,
             offset = attachmentOffset,
             shape = attachmentShape,
             containerColor = companionColor,
             contentColor = if (inkChrome) colors.onPrimary else attachmentContentColor,
             animateBlob = fullMotion,
-            fadeOnly = fadeOnly,
             buttonSize = attachmentSize,
-            useSlowReveal = motionEnabled && motionSetting == MotionSetting.FULL,
             shadowElevation = barElevation,
             icon = if (showReadBookAttachment) Icons.Outlined.AutoStories else Icons.Outlined.Add,
             iconContent = if (showDeskLibraryAttachment || showAddBookAttachment) {
@@ -542,15 +566,15 @@ private enum class FloatingBarCompanionSide {
 @Composable
 private fun FloatingBarCompanionButton(
     visible: Boolean,
+    retained: Boolean,
+    revealProgress: State<Float>,
     side: FloatingBarCompanionSide,
     offset: Dp,
     shape: Shape,
     containerColor: Color,
     contentColor: Color,
     animateBlob: Boolean,
-    fadeOnly: Boolean = false,
     buttonSize: Dp = Sizes.floatingNavItem,
-    useSlowReveal: Boolean,
     shadowElevation: Dp,
     icon: ImageVector,
     contentDescription: String,
@@ -562,6 +586,16 @@ private fun FloatingBarCompanionButton(
     menuContent: @Composable () -> Unit = {},
 ) {
     val motionScheme = MaterialTheme.motionScheme
+    var retainedIcon by remember { mutableStateOf(icon) }
+    var retainedIconContent by remember { mutableStateOf(iconContent) }
+    SideEffect {
+        if (visible) {
+            retainedIcon = icon
+            retainedIconContent = iconContent
+        }
+    }
+    val displayedIcon = if (visible) icon else retainedIcon
+    val displayedIconContent = if (visible) iconContent else retainedIconContent
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale = animateFloatAsState(
@@ -594,135 +628,88 @@ private fun FloatingBarCompanionButton(
         FloatingBarCompanionSide.Left -> -90f
         FloatingBarCompanionSide.Right -> 90f
     }
-    val hiddenOffset: (Int) -> Int = when (side) {
-        FloatingBarCompanionSide.Left -> { fullWidth -> fullWidth }
-        FloatingBarCompanionSide.Right -> { fullWidth -> -fullWidth }
-    }
+    val hiddenOffsetPx = with(LocalDensity.current) { buttonSize.toPx() } *
+        if (side == FloatingBarCompanionSide.Left) 1f else -1f
 
-    val enterTransition = if (animateBlob) {
-        slideInHorizontally(
-            animationSpec = if (useSlowReveal) {
-                motionScheme.slowSpatialSpec()
-            } else {
-                motionScheme.defaultSpatialSpec()
-            },
-            initialOffsetX = hiddenOffset,
-        ) + fadeIn(
-            animationSpec = if (useSlowReveal) {
-                motionScheme.slowEffectsSpec()
-            } else {
-                motionScheme.defaultEffectsSpec()
-            },
-            initialAlpha = 0.55f,
-        )
-    } else if (fadeOnly) {
-        fadeIn(animationSpec = motionScheme.fastEffectsSpec())
-    } else {
-        EnterTransition.None
-    }
-    val exitTransition = if (animateBlob) {
-        slideOutHorizontally(
-            animationSpec = if (useSlowReveal) {
-                motionScheme.slowSpatialSpec()
-            } else {
-                motionScheme.defaultSpatialSpec()
-            },
-            targetOffsetX = hiddenOffset,
-        ) + fadeOut(
-            animationSpec = if (useSlowReveal) {
-                motionScheme.slowEffectsSpec()
-            } else {
-                motionScheme.defaultEffectsSpec()
-            },
-        )
-    } else if (fadeOnly) {
-        fadeOut(animationSpec = motionScheme.fastEffectsSpec())
-    } else {
-        ExitTransition.None
-    }
-
-    AnimatedVisibility(
-        visible = visible,
-        modifier = Modifier
-            .offset(x = offset)
-            .size(buttonSize),
-        enter = enterTransition,
-        exit = exitTransition,
-    ) {
-        val blobProgress = transition.animateFloat(
-            transitionSpec = {
-                if (!animateBlob) snap() else if (useSlowReveal) motionScheme.slowSpatialSpec() else motionScheme.defaultSpatialSpec()
-            },
-            label = "floatingNav${side.name}CompanionBlobProgress",
-        ) { state ->
-            if (state == EnterExitState.Visible) 1f else 0f
-        }
-
+    if (retained) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val progress = if (animateBlob) blobProgress.value.coerceIn(0f, 1f) else 1f
-                    val bondProgress = (1f - abs((progress * 2f) - 1f)).coerceIn(0f, 1f)
-                    if (animateBlob && bondProgress > 0f) {
-                        val neckLength = 18.dp.toPx() * bondProgress
-                        val neckHeight = size.height * (0.28f + (0.22f * bondProgress))
-                        val neckTop = (size.height - neckHeight) / 2f
-                        val neckLeft = when (side) {
-                            FloatingBarCompanionSide.Left -> size.width - (neckLength * 0.45f)
-                            FloatingBarCompanionSide.Right -> -(neckLength * 0.55f)
-                        }
-                        drawRoundRect(
-                            color = containerColor.copy(alpha = 0.92f * bondProgress),
-                            topLeft = Offset(neckLeft, neckTop),
-                            size = Size(neckLength, neckHeight),
-                            cornerRadius = CornerRadius(neckHeight / 2f),
-                        )
-                    }
+                .offset(x = offset)
+                .size(buttonSize)
+                .graphicsLayer {
+                    val progress = revealProgress.value.coerceIn(0f, 1f)
+                    translationX = if (animateBlob) hiddenOffsetPx * (1f - progress) else 0f
+                    // Full motion stays opaque until it is mostly beneath the pill.
+                    alpha = if (animateBlob) (progress / .25f).coerceIn(0f, 1f) else progress
                 },
-            contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        val progress = if (animateBlob) blobProgress.value.coerceIn(0f, 1f) else 1f
-                        scaleX = scale.value * (0.18f + (0.82f * progress))
-                        scaleY = scale.value * (0.46f + (0.54f * progress))
-                        this.transformOrigin = transformOrigin
+                    .drawBehind {
+                        val progress = if (animateBlob) revealProgress.value.coerceIn(0f, 1f) else 1f
+                        val bondProgress = (1f - abs((progress * 2f) - 1f)).coerceIn(0f, 1f)
+                        if (animateBlob && bondProgress > 0f) {
+                            val neckLength = 8.dp.toPx() * bondProgress
+                            val neckHeight = size.height * (0.16f + (0.08f * bondProgress))
+                            val neckTop = (size.height - neckHeight) / 2f
+                            val neckLeft = when (side) {
+                                FloatingBarCompanionSide.Left -> size.width - (neckLength * 0.45f)
+                                FloatingBarCompanionSide.Right -> -(neckLength * 0.55f)
+                            }
+                            drawRoundRect(
+                                color = containerColor.copy(alpha = 0.92f * bondProgress),
+                                topLeft = Offset(neckLeft, neckTop),
+                                size = Size(neckLength, neckHeight),
+                                cornerRadius = CornerRadius(neckHeight / 2f),
+                            )
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { rotationZ = rotation },
-                    shape = shape,
-                    color = containerColor,
-                    shadowElevation = shadowElevation,
-                ) {}
                 Box(
                     modifier = Modifier
-                        .size(minOf(Sizes.floatingNavUnselectedItem, buttonSize))
-                        .semantics { this.contentDescription = contentDescription }
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = onClick,
-                        ),
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val progress = if (animateBlob) revealProgress.value.coerceIn(0f, 1f) else 1f
+                            scaleX = scale.value * (0.94f + (0.06f * progress))
+                            scaleY = scale.value * (0.94f + (0.06f * progress))
+                            this.transformOrigin = transformOrigin
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.size(Sizes.icon).graphicsLayer {
-                        rotationZ = iconRotation.value
-                        translationX = iconOffsetX.value
-                    }) {
-                        if (iconContent != null) iconContent()
-                        else Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.fillMaxSize())
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { rotationZ = rotation },
+                        shape = shape,
+                        color = containerColor,
+                        shadowElevation = shadowElevation,
+                    ) {}
+                    Box(
+                        modifier = Modifier
+                            .size(minOf(Sizes.floatingNavUnselectedItem, buttonSize))
+                            .semantics { this.contentDescription = contentDescription }
+                            .clickable(
+                                enabled = visible,
+                                interactionSource = interactionSource,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = onClick,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(Sizes.icon).graphicsLayer {
+                            rotationZ = iconRotation.value
+                            translationX = iconOffsetX.value
+                        }) {
+                            if (displayedIconContent != null) displayedIconContent()
+                            else Icon(displayedIcon, contentDescription = null, tint = contentColor, modifier = Modifier.fillMaxSize())
+                        }
                     }
                 }
+                menuContent()
             }
-            menuContent()
         }
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +55,12 @@ internal data class DeskState(val loading: Boolean = true, val failed: Boolean =
 
 internal fun deskBooks(all: List<Book>, threshold: Float): List<Book> = all.filter { it.isCurrentlyReading(threshold) }
     .sortedWith(compareByDescending<Book> { it.lastReadAt ?: it.startedReadingAt ?: 0L }.thenBy { it.id })
+
+/** Keep a touched card in its visit position even when reading checkpoints update its metadata. */
+internal fun stableDeskBooks(books: List<Book>, order: List<Long>): List<Book> {
+    val positions = order.withIndex().associate { it.value to it.index }
+    return books.sortedBy { positions[it.id] ?: Int.MAX_VALUE }
+}
 
 @HiltViewModel
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -116,7 +123,7 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
     onWords: () -> Unit, onHighlights: () -> Unit,
     vm: ReadingDeskViewModel = hiltViewModel(),
     libraryViewModel: LibraryViewModel = hiltViewModel()) {
-    val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+    val fullSyncRecommended by libraryViewModel.fullSyncRecommended.collectAsStateWithLifecycle()
     val syncProgress by libraryViewModel.syncProgress.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -137,28 +144,48 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
     var timerConflict by remember { mutableStateOf(false) }
     // Freeze placement within this visit: checkpoints may update content, never move a touched card.
     val order = remember { mutableStateListOf<Long>() }
-    LaunchedEffect(state.current.map { it.id }) {
-        val ids = state.current.map { it.id }; order.removeAll { it !in ids }; order.addAll(ids.filter { it !in order })
+    val currentIds = remember(state.current) { state.current.map { it.id } }
+    LaunchedEffect(currentIds) {
+        val ids = currentIds.toHashSet()
+        order.removeAll { it !in ids }
+        val retained = order.toHashSet()
+        order.addAll(currentIds.filter { retained.add(it) })
     }
-    val current = state.current.sortedBy { order.indexOf(it.id).let { n -> if (n < 0) Int.MAX_VALUE else n } }
-    val filtered = current.filter { when (filter) {
-        1 -> it.format != BookFormat.PHYSICAL && it.format != BookFormat.AUDIOBOOK
-        2 -> it.format == BookFormat.AUDIOBOOK
-        3 -> it.format == BookFormat.PHYSICAL
-        else -> true
-    } }
-    val readNext = orderedReadNext(state.all).filter { b -> current.none { it.id == b.id } }
+    val current = remember(state.current, order.toList()) { stableDeskBooks(state.current, order) }
+    val filtered = remember(current, filter) {
+        current.filter { when (filter) {
+            1 -> it.format != BookFormat.PHYSICAL && it.format != BookFormat.AUDIOBOOK
+            2 -> it.format == BookFormat.AUDIOBOOK
+            3 -> it.format == BookFormat.PHYSICAL
+            else -> true
+        } }
+    }
+    val formatCounts = remember(current) {
+        val counts = MutableList(4) { 0 }
+        counts[0] = current.size
+        current.forEach { book ->
+            counts[when (book.format) {
+                BookFormat.AUDIOBOOK -> 2
+                BookFormat.PHYSICAL -> 3
+                else -> 1
+            }]++
+        }
+        counts
+    }
+    val readNext = remember(state.all, currentIds) {
+        val ids = currentIds.toHashSet()
+        orderedReadNext(state.all).filterNot { it.id in ids }
+    }
     Scaffold(
         topBar = {
             ReadingDeskTopBar(onSearch = onSearch, onSettings = onSettings) { modifier ->
                 LibrarySyncAction(
-                    fullSyncRecommended = libraryState.fullSyncRecommended,
+                    fullSyncRecommended = fullSyncRecommended,
                     syncProgress = syncProgress,
                     onSyncProgressDismissed = libraryViewModel::onSyncProgressDismissed,
                     onSyncNow = libraryViewModel::syncNow,
                     snackbarHostState = snackbarHostState,
                     modifier = modifier,
-                    expanded = true,
                 )
             }
         },
@@ -183,21 +210,19 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
                 TextButton(onClick = { adding = true }) { Icon(Icons.Outlined.Add, null, Modifier.size(Sizes.iconSmall)); Spacer(Modifier.width(Spacing.xs)); Text(stringResource(R.string.desk_add)) }
             } }
             deskSection("formats", revealedItems, 4) {
-                DeskFormatSelector(filter, listOf(current.size,
-                    current.count { it.format != BookFormat.PHYSICAL && it.format != BookFormat.AUDIOBOOK },
-                    current.count { it.format == BookFormat.AUDIOBOOK }, current.count { it.format == BookFormat.PHYSICAL })) { filter = it }
+                DeskFormatSelector(filter, formatCounts) { filter = it }
             }
             if (state.loading) deskSection("loading", revealedItems, 4) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) { VayanaLoadingIndicator(Modifier.size(28.dp)); Text(stringResource(R.string.desk_loading)) } }
             else if (state.failed) deskSection("load-error", revealedItems, 4) { Text(stringResource(R.string.desk_load_failed)); TextButton(onClick = vm::retry) { Text(stringResource(R.string.desk_retry)) } }
             else if (filtered.isEmpty()) deskSection("empty-$filter", revealedItems, 4) {
                 DeskEmptyCard(stringResource(if (current.isEmpty()) R.string.desk_empty else R.string.desk_no_filter), onLibrary)
             }
-            items(filtered, key = { it.syncId }) { book ->
+            itemsIndexed(filtered, key = { _, book -> book.syncId }) { index, book ->
                 val local = book.hasLocalReadableSource()
                 val physical = book.format == BookFormat.PHYSICAL
                 val ownsTimer = timer?.bookId == book.id
                 ReadingDeskBookCard(book = book, busy = vm.busy,
-                    modifier = deskItemMotion().deskReveal("book-${book.syncId}", revealedItems, filtered.indexOf(book) + 2),
+                    modifier = deskItemMotion().deskReveal("book-${book.syncId}", revealedItems, index + 2),
                     primaryLabel = stringResource(when {
                         physical && ownsTimer -> R.string.desk_view_timer
                         physical && timer == null -> R.string.desk_start_timer

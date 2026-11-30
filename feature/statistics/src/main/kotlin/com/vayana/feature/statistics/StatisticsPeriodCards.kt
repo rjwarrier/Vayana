@@ -1,7 +1,6 @@
 package com.vayana.feature.statistics
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
@@ -47,15 +46,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -101,7 +107,10 @@ internal fun PeriodSelector(selected: StatsPeriod, onSelect: (StatsPeriod) -> Un
 /** The selected period: time read in large type, how it compares, and a bar per day or month. Tap a bar for its time. */
 @Composable
 internal fun PeriodHeroCard(stats: PeriodStats, lineChart: Boolean, onLineChartChange: (Boolean) -> Unit) {
-    var selected by remember(stats.period) { mutableStateOf<PeriodBucket?>(null) }
+    var selectedStart by rememberSaveable(stats.period) { mutableStateOf<String?>(null) }
+    val selected = remember(stats.buckets, selectedStart) {
+        stats.buckets.firstOrNull { it.start.toString() == selectedStart }
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = StatsCardShape,
@@ -143,7 +152,7 @@ internal fun PeriodHeroCard(stats: PeriodStats, lineChart: Boolean, onLineChartC
                 modifier = Modifier.padding(top = Spacing.sm),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            PeriodChart(stats, lineChart, selected, onSelect = { bucket -> selected = bucket.takeUnless { it == selected } },
+            PeriodChart(stats, lineChart, selected, onSelect = { bucket -> selectedStart = bucket.start.toString().takeUnless { it == selectedStart } },
                 modifier = Modifier.padding(top = Spacing.md))
         }
     }
@@ -214,11 +223,23 @@ private fun PeriodChart(
     val buckets = stats.buckets
     val max = buckets.maxOfOrNull { it.seconds }?.coerceAtLeast(1L) ?: 1L
     val locale = LocalLocale.current.platformLocale
-    val today = remember { java.time.LocalDate.now() }
+    val descriptions = buckets.map { "${bucketLabel(it, stats.bucketsAreMonths)}: ${formatDuration(it.seconds)}" }
+    val summary = selected?.let { "${bucketLabel(it, stats.bucketsAreMonths)}: ${formatDuration(it.seconds)}" }
+        ?: "${stringResource(stats.period.titleRes())}: ${formatDuration(stats.totalSeconds)}"
+    val accessibilityActions = buckets.mapIndexedNotNull { index, bucket ->
+        if (bucket.isFuture) null else CustomAccessibilityAction(descriptions[index]) { onSelect(bucket); true }
+    }
+    val today = java.time.LocalDate.now()
     val gridInk = MaterialTheme.colorScheme.outlineVariant
     val gridStroke = if (isMonochromeEink()) Strokes.hairlineEink else Strokes.hairline
     Column(modifier = modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().drawBehind {
+        Box(Modifier.fillMaxWidth().then(
+            if (lineChart) Modifier.semantics {
+                role = Role.Image
+                contentDescription = summary
+                customActions = accessibilityActions
+            } else Modifier,
+        ).drawBehind {
             val baseline = size.height - Strokes.emphasis.toPx() * 2
             for (fraction in listOf(0f, .5f, 1f)) {
                 val y = baseline * fraction
@@ -227,11 +248,11 @@ private fun PeriodChart(
         }) {
             if (lineChart) PeriodLine(stats, selected, onSelect, today) else Row(
                 modifier = Modifier.fillMaxWidth().height(Sizes.chartBarMaxHeight)
-                        .padding(bottom = Strokes.emphasis * 2),
+                    .padding(bottom = Strokes.emphasis * 2),
                 horizontalArrangement = Arrangement.spacedBy(if (buckets.size > 12) Paddings.heatmapCellGap else Spacing.xs),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                buckets.forEach { bucket ->
+                buckets.forEachIndexed { index, bucket ->
                     val current = if (stats.bucketsAreMonths) bucket.start.year == today.year && bucket.start.month == today.month
                         else bucket.start == today
                     val ink = MaterialTheme.colorScheme.primary
@@ -241,11 +262,16 @@ private fun PeriodChart(
                         bucket.seconds > 0L -> ink.copy(alpha = InactiveBarAlpha)
                         else -> ink.copy(alpha = EmptyBarAlpha)
                     }
+                    val isSelected = bucket == selected
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clickable(enabled = !bucket.isFuture) { onSelect(bucket) },
+                            .semantics {
+                                contentDescription = descriptions[index]
+                                this.selected = isSelected
+                            }
+                            .clickable(enabled = !bucket.isFuture, role = Role.Button) { onSelect(bucket) },
                         contentAlignment = Alignment.BottomCenter,
                     ) {
                         Box(
@@ -301,7 +327,8 @@ private fun PeriodLine(stats: PeriodStats, selected: PeriodBucket?, onSelect: (P
     val highlighted = selected?.let(buckets::indexOf)?.takeIf { it >= 0 } ?: buckets.indexOfFirst { bucket ->
         if (stats.bucketsAreMonths) bucket.start.year == today.year && bucket.start.month == today.month else bucket.start == today
     }
-    Canvas(
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(Sizes.chartBarMaxHeight)
@@ -309,34 +336,38 @@ private fun PeriodLine(stats: PeriodStats, selected: PeriodBucket?, onSelect: (P
                 detectTapGestures { offset ->
                     if (buckets.isEmpty()) return@detectTapGestures
                     val index = (offset.x / size.width * buckets.size).toInt().coerceIn(0, buckets.lastIndex)
-                    if (index < shown) onSelect(buckets[index])
+                    if (index < shown) latestOnSelect(buckets[index])
+                }
+            }
+            .drawWithCache {
+                if (shown == 0) return@drawWithCache onDrawBehind { }
+                val dot = Strokes.emphasis.toPx() * 2
+                val top = size.height * .15f
+                val bottom = size.height - dot
+                val step = size.width / buckets.size
+                val points = (0 until shown).map { index ->
+                    Offset(step * (index + 0.5f), bottom - (bottom - top) * buckets[index].seconds / max.toFloat())
+                }
+                val line = Path().apply {
+                    moveTo(points.first().x, points.first().y)
+                    points.drop(1).forEach { lineTo(it.x, it.y) }
+                }
+                val area = Path().apply {
+                    addPath(line)
+                    lineTo(points.last().x, bottom)
+                    lineTo(points.first().x, bottom)
+                    close()
+                }
+                val stroke = Stroke(width = Strokes.emphasis.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                onDrawBehind {
+                    drawPath(area, ink.copy(alpha = EmptyBarAlpha))
+                    drawPath(line, ink, style = stroke)
+                    points.forEachIndexed { index, point ->
+                        drawCircle(ink, radius = if (index == highlighted) dot * 1.5f else dot, center = point)
+                    }
                 }
             },
-    ) {
-        if (shown == 0) return@Canvas
-        val dot = Strokes.emphasis.toPx() * 2
-        val top = size.height * .15f
-        val bottom = size.height - dot
-        val step = size.width / buckets.size
-        val points = (0 until shown).map { index ->
-            Offset(step * (index + 0.5f), bottom - (bottom - top) * buckets[index].seconds / max.toFloat())
-        }
-        val line = Path().apply {
-            moveTo(points.first().x, points.first().y)
-            points.drop(1).forEach { lineTo(it.x, it.y) }
-        }
-        val area = Path().apply {
-            addPath(line)
-            lineTo(points.last().x, bottom)
-            lineTo(points.first().x, bottom)
-            close()
-        }
-        drawPath(area, ink.copy(alpha = EmptyBarAlpha))
-        drawPath(line, ink, style = Stroke(width = Strokes.emphasis.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        points.forEachIndexed { index, point ->
-            drawCircle(ink, radius = if (index == highlighted) dot * 1.5f else dot, center = point)
-        }
-    }
+    )
 }
 
 @Composable
