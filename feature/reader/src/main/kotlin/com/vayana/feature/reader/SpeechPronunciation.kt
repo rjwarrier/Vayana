@@ -59,10 +59,15 @@ internal class SpeechPronouncer(rules: List<SpeechPronunciation>, private val fr
         } && protected.none { match.range.first <= it.last && match.range.last >= it.first }
         val honorifics = if (frenchHonorific) FrenchHonorific.findAll(text)
             .filter { free(it) }.map { it to "Monsieur" }.toList() else emptyList()
-        val typography = typographyReplacements(text).filter { (match, _) -> free(match) }
+        val colloquialisms = colloquialSpeechReplacements(text).filter { (match, _) -> free(match) }
+        val typography = typographyReplacements(text).filter { (match, _) ->
+            free(match) && colloquialisms.none { (word, _) ->
+                match.range.first <= word.range.last && match.range.last >= word.range.first
+            }
+        }
         val matches = (corrections.filter { (match, _) ->
             numerals.none { (numeral, _) -> match.range.first <= numeral.range.last && match.range.last >= numeral.range.first }
-        } + numerals + honorifics + typography).sortedBy { it.first.range.first }
+        } + numerals + honorifics + colloquialisms + typography).sortedBy { it.first.range.first }
         if (matches.isEmpty()) return PronouncedSpeechText(text)
         val length = text.length + matches.sumOf { (match, replacement) -> replacement.length - match.value.length }
         val spoken = StringBuilder(length)
@@ -91,6 +96,49 @@ internal class SpeechPronouncer(rules: List<SpeechPronunciation>, private val fr
         return PronouncedSpeechText(spoken.toString(), starts, ends)
     }
 }
+
+// Common dialogue elisions need a pronunciation fallback: engines can spell "'em" as E M.
+// Match known forms only, preserving ordinary contractions, names, units and possessives.
+private const val SpeechApostrophes = "'’‘ʼ"
+private val LeadingElisions = mapOf(
+    "em" to "them", "im" to "him", "er" to "her", "bout" to "about",
+    "cause" to "because", "cos" to "because", "coz" to "because", "cuz" to "because",
+    "til" to "until", "till" to "until", "tis" to "it is", "twas" to "it was",
+    "twere" to "it were", "twill" to "it will", "twould" to "it would",
+    "tween" to "between", "neath" to "beneath", "gainst" to "against",
+    "fore" to "before", "cept" to "except", "round" to "around", "scuse" to "excuse",
+)
+private val DroppedGWords = mapOf(
+    "goin" to "going", "doin" to "doing", "comin" to "coming", "gettin" to "getting",
+    "givin" to "giving", "takin" to "taking", "makin" to "making", "lookin" to "looking",
+    "talkin" to "talking", "walkin" to "walking", "runnin" to "running", "readin" to "reading",
+    "writin" to "writing", "thinkin" to "thinking", "waitin" to "waiting", "tryin" to "trying",
+    "workin" to "working", "livin" to "living", "feelin" to "feeling", "havin" to "having",
+    "sayin" to "saying", "bein" to "being", "keepin" to "keeping", "tellin" to "telling",
+    "puttin" to "putting", "sittin" to "sitting", "standin" to "standing", "startin" to "starting",
+    "stoppin" to "stopping", "laughin" to "laughing", "cryin" to "crying", "askin" to "asking",
+    "listenin" to "listening", "watchin" to "watching", "hurtin" to "hurting", "lovin" to "loving",
+    "hopin" to "hoping", "wishin" to "wishing", "prayin" to "praying", "holdin" to "holding",
+    "bringin" to "bringing", "somethin" to "something", "nothin" to "nothing",
+    "anythin" to "anything", "everythin" to "everything",
+)
+private val LeadingElisionToken = Regex(
+    "(?<![\\p{L}\\p{N}_])[$SpeechApostrophes](?:(?:" + LeadingElisions.keys.joinToString("|") +
+        ")(?![\\p{L}\\p{N}_])|n[$SpeechApostrophes](?![\\p{L}\\p{N}_]))",
+    RegexOption.IGNORE_CASE,
+)
+private val DroppedGToken = Regex(
+    "(?<![\\p{L}\\p{N}_])(?:" + DroppedGWords.keys.joinToString("|") + ")[$SpeechApostrophes](?![\\p{L}\\p{N}_])",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun colloquialSpeechReplacements(text: String): List<Pair<MatchResult, String>> =
+    LeadingElisionToken.findAll(text).map { match ->
+        val key = match.value.trim { it in SpeechApostrophes }.lowercase(java.util.Locale.ROOT)
+        match to if (key == "n") "and" else LeadingElisions.getValue(key)
+    }.toList() + DroppedGToken.findAll(text).map { match ->
+        match to DroppedGWords.getValue(match.value.dropLast(1).lowercase(java.util.Locale.ROOT))
+    }.toList()
 
 /**
  * Prose punctuation and capitalisation that engines read poorly: a dash with no spaces is glued into one word, and

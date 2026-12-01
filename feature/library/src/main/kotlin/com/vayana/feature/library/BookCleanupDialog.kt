@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -87,9 +88,10 @@ internal fun BookCleanupDialog(
     }
     val inventory = inspection?.getOrNull()
     val context = LocalContext.current
-    fun resources(count: Int, bytes: Long): String = if (count > 0) context.getString(
+    val appResources = LocalResources.current
+    fun resources(count: Int, bytes: Long): String = if (count > 0) appResources.getString(
         R.string.library_cleanup_resources, count, Formatter.formatShortFileSize(context, bytes),
-    ) else context.getString(R.string.library_cleanup_inline)
+    ) else appResources.getString(R.string.library_cleanup_inline)
     AlertDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(stringResource(R.string.library_clean_up)) },

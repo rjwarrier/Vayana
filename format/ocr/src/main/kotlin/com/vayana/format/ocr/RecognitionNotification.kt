@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -27,7 +28,9 @@ internal class RecognitionNotification(
     private val manager = NotificationManagerCompat.from(context)
 
     fun show(done: Int, total: Int) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
         ensureChannel()
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
             PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -43,7 +46,11 @@ internal class RecognitionNotification(
             .setContentIntent(open)
             .addAction(0, context.getString(R.string.ocr_notification_stop), WorkManager.getInstance(context).createCancelPendingIntent(workId))
             .build()
-        manager.notify(notificationId, notification)
+        try {
+            manager.notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // Permission can be revoked between the check and delivery; recognition should continue.
+        }
     }
 
     fun cancel() = manager.cancel(notificationId)

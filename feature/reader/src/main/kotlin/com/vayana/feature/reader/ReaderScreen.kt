@@ -917,7 +917,7 @@ private fun ReaderScreen(
     onBack: () -> Unit,
 ) {
     var chromeVisible by remember { mutableStateOf(false) }
-    var selectedPanel by remember { mutableStateOf(ReaderPanel.CONTENTS) }
+    var selectedPanel by rememberSaveable { mutableStateOf(ReaderPanel.STYLE) }
     var noteDialogVisible by remember { mutableStateOf(false) }
     var noteHighlight by remember { mutableStateOf<Annotation?>(null) }
     var sharingSelection by remember { mutableStateOf<SelectionShare?>(null) }
@@ -1461,7 +1461,6 @@ private fun ReaderScreen(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 footerGap = settings.readerFooterGapDp.dp,
                 onClick = {
-                    selectedPanel = ReaderPanel.STYLE
                     chromeVisible = true
                 },
             )

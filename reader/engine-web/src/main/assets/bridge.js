@@ -1294,17 +1294,23 @@ const bionicAppliedDocs = new WeakSet()
 function applyBionicReadingToDoc(doc) {
     if (!doc || !doc.body) return
     if (bionicReadingEnabled === bionicAppliedDocs.has(doc)) return
-    if (bionicReadingEnabled) {
-        bionicAppliedDocs.add(doc)
-        transformBionicWords(doc)
-    } else {
-        bionicAppliedDocs.delete(doc)
-        revertBionicWords(doc)
-    }
-    // Restructuring text nodes invalidates any cached (text -> DOM node) mapping for this doc.
+    // Clear mappings before restructuring: even an interrupted pass can replace text nodes.
     documentTextIndexes.delete(doc)
     unmatchedInDoc.delete(doc)
     completedMatchingRevision.delete(doc)
+    if (bionicReadingEnabled) {
+        try {
+            transformBionicWords(doc)
+        } catch (error) {
+            // A partial pass must not leave the chapter stuck in an allegedly formatted state.
+            revertBionicWords(doc)
+            throw error
+        }
+        bionicAppliedDocs.add(doc)
+    } else {
+        revertBionicWords(doc)
+        bionicAppliedDocs.delete(doc)
+    }
 }
 
 function transformBionicWords(doc) {
@@ -1312,7 +1318,9 @@ function transformBionicWords(doc) {
         acceptNode(node) {
             const parent = node.parentElement
             if (!parent || !node.textContent || !/\S/.test(node.textContent)) return NodeFilter.FILTER_REJECT
-            if (parent.closest(`.${BionicWordClass},style,script,noscript,template`)) return NodeFilter.FILTER_REJECT
+            // HTML wrappers are invalid inside SVG text and MathML, and change text-control values.
+            if (parent.namespaceURI !== 'http://www.w3.org/1999/xhtml') return NodeFilter.FILTER_REJECT
+            if (parent.closest(`.${BionicWordClass},style,script,noscript,template,textarea,select`)) return NodeFilter.FILTER_REJECT
             return NodeFilter.FILTER_ACCEPT
         },
     })
@@ -1339,11 +1347,20 @@ function revertBionicWords(doc) {
 
 // Bolds roughly the first half of each word (a fixation point meant to guide the eye) while
 // leaving the rest at normal weight. Escapes non-word characters itself since it builds HTML.
+let bionicGraphemeSegmenter
 function bionicMarkup(text) {
-    return text.replace(/[\p{L}\p{N}]+|[\s\S]/gu, chunk => {
-        if (/^[\p{L}\p{N}]+$/u.test(chunk)) {
-            const boldLength = Math.max(1, Math.ceil(chunk.length * 0.5))
-            return `<b data-foliate-cfi-transparent>${chunk.slice(0, boldLength)}</b>${chunk.slice(boldLength)}`
+    return text.replace(/[\p{L}\p{N}][\p{L}\p{N}\p{M}\u200C\u200D]*|[\s\S]/gu, chunk => {
+        if (/^[\p{L}\p{N}]/u.test(chunk)) {
+            let boldLength = Math.ceil(chunk.length / 2)
+            if (/[^\x00-\x7F]/u.test(chunk)) {
+                // Count visible characters, keeping surrogate pairs, accents and Indic conjuncts together.
+                bionicGraphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+                const graphemes = [...bionicGraphemeSegmenter.segment(chunk)]
+                const lastBold = graphemes[Math.ceil(graphemes.length / 2) - 1]
+                boldLength = lastBold.index + lastBold.segment.length
+            }
+            // XHTML chapters parse innerHTML as XML, which requires an attribute value.
+            return `<b data-foliate-cfi-transparent="">${chunk.slice(0, boldLength)}</b>${chunk.slice(boldLength)}`
         }
         return chunk === '&' ? '&amp;' : chunk === '<' ? '&lt;' : chunk === '>' ? '&gt;' : chunk
     })
@@ -1818,7 +1835,7 @@ function speechTextWithoutAbbreviationStops(text) {
     const withoutStop = (match, gap) => speechParagraphBreak(gap)
         ? match : match.slice(0, -gap.length - 1) + ' ' + gap.replace(/[\r\n]/g, ' ')
     let prepared = text.replace(
-        /(?<![\p{L}\p{N}_])(?:M|Mr|Mrs|Ms|Mx|Dr|Prof|Rev|Fr|Capt|Lt|Col|Gen|Sgt|Maj|Cmdr|Hon|Pres|Gov|Sen|Rep|Supt|Det)\.(\s+)(?=\p{L})/giu,
+        /(?<![\p{L}\p{N}_.])(?:M|Mr|Mrs|Ms|Mx|Dr|Prof|Rev|Fr|Capt|Lt|Col|Gen|Sgt|Maj|Cmdr|Hon|Pres|Gov|Sen|Rep|Supt|Det)\.(\s+)(?=\p{L})/giu,
         withoutStop,
     )
     prepared = prepared.replace(

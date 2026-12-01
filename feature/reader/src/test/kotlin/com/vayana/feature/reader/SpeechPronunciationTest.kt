@@ -5,6 +5,65 @@ import kotlin.test.assertEquals
 
 class SpeechPronunciationTest {
     @Test
+    fun dialogueElisionsSupportStraightAndCurlyApostrophes() {
+        for (apostrophe in listOf("'", "’", "‘", "ʼ")) {
+            val source = "Tell ${apostrophe}em ${apostrophe}bout ${apostrophe}im and ${apostrophe}er ${apostrophe}cause ${apostrophe}tis late."
+            assertEquals("Tell them about him and her because it is late.", prepareSpeechPronunciation(source, emptyList()).text)
+            assertEquals("Wait until morning.", prepareSpeechPronunciation("Wait ${apostrophe}til morning.", emptyList()).text)
+            assertEquals("Rock and roll.", prepareSpeechPronunciation("Rock ${apostrophe}n${apostrophe} roll.", emptyList()).text)
+        }
+    }
+
+    @Test
+    fun familiarDroppedGFormsAreSpokenAsCompleteWords() {
+        val source = "I'm goin’ and doin' somethin‘, nothinʼ else. Keep LOOKIN’ and READIN'."
+        assertEquals("I'm going and doing something, nothing else. Keep looking and reading.",
+            prepareSpeechPronunciation(source, emptyList()).text)
+    }
+
+    @Test
+    fun historicalElisionsKeepTheirMeaningAndPunctuation() {
+        val source = "’Twas cold; ’twere better ’neath the roof ’tween visits. ’Twill pass; ’twould help."
+        assertEquals("it was cold; it were better beneath the roof between visits. it will pass; it would help.",
+            prepareSpeechPronunciation(source, emptyList()).text)
+    }
+
+    @Test
+    fun elisionsNeverRewriteOrdinaryWordsPossessivesNamesOrStandardContractions() {
+        val source = "em im er cos til, Tim's, O’Em, Darwin’, skin’, can't, don't, we're, I'd, ma'am, o'clock, ’empty and ’tilde."
+        assertEquals(source, prepareSpeechPronunciation(source, emptyList()).text)
+    }
+
+    @Test
+    fun customBookPronunciationsOverrideDialogueFallbacksIncludingUnchangedCorrections() {
+        assertEquals("Tell those people about it.", prepareSpeechPronunciation("Tell ’em ’bout it.", listOf(
+            SpeechPronunciation("’em", "those people"),
+        )).text)
+        val source = "Keep goin’ with ’em."
+        assertEquals(source, prepareSpeechPronunciation(source, listOf(
+            SpeechPronunciation("goin’", "goin’"), SpeechPronunciation("’em", "’em"),
+        )).text)
+    }
+
+    @Test
+    fun dialogueExpansionMapsEverySpokenCharacterBackToItsOriginalWord() {
+        val source = "😀 Tell ’em ’tis somethin’ wonderful."
+        val prepared = prepareSpeechPronunciation(source, emptyList())
+        assertEquals("😀 Tell them it is something wonderful.", prepared.text)
+        assertEquals(0 to 2, prepared.sourceRange(0, 2))
+        for ((spoken, original) in listOf("them" to "’em", "it is" to "’tis", "something" to "somethin’")) {
+            val start = prepared.text.indexOf(spoken)
+            val originalStart = source.indexOf(original)
+            for (offset in spoken.indices) {
+                assertEquals(originalStart to originalStart + original.length,
+                    prepared.sourceRange(start + offset, start + offset + 1))
+            }
+        }
+        val start = prepared.text.indexOf("wonderful")
+        assertEquals(source.indexOf("wonderful") to source.indexOf("wonderful") + 9, prepared.sourceRange(start, start + 9))
+    }
+
+    @Test
     fun frenchTagsExpandHonorificsAndPreserveHighlightOffsets() {
         for (tags in listOf("France", "French", "fiction, FRENCH ")) {
             val source = "M. Dupont met M. Émile today."

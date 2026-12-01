@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -150,7 +151,7 @@ internal fun OfflinePreparationDialog(books: List<Book>, selected: Set<Long>, on
 @Composable private fun preparationModelName(model: OcrModel): String = when (model) {
     OcrModel.MalayalamFast -> stringResource(R.string.ocr_model_malayalam)
     OcrModel.MalayalamScript -> stringResource(R.string.ocr_model_mixed)
-    else -> Locale.forLanguageTag(model.textLanguage).getDisplayLanguage(Locale.getDefault())
+    else -> Locale.forLanguageTag(model.textLanguage).getDisplayLanguage(LocalLocale.current.platformLocale)
 }
 
 private fun PreparationState.label(): Int = when (this) {

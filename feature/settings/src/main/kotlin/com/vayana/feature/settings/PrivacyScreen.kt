@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -160,7 +161,7 @@ private fun PrivacyScreen(state: PrivacyState?, onBack: () -> Unit, onRemoveReco
 @Composable private fun storageModelName(model: OcrModel): String = when (model) {
     OcrModel.MalayalamFast -> stringResource(R.string.ocr_model_malayalam)
     OcrModel.MalayalamScript -> stringResource(R.string.ocr_model_mixed)
-    else -> Locale.forLanguageTag(model.textLanguage).getDisplayLanguage(Locale.getDefault())
+    else -> Locale.forLanguageTag(model.textLanguage).getDisplayLanguage(LocalLocale.current.platformLocale)
 }
 
 @Composable

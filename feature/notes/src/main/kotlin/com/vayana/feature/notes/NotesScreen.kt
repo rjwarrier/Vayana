@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -198,6 +199,7 @@ private fun NotesScreen(
         taggedBooks.firstOrNull { it.book.id == selectedBookId }
     }
     val useTwoPane = LocalConfiguration.current.screenWidthDp >= 840
+    val exportFailureMessage by rememberUpdatedState(stringResource(R.string.tools_failed))
 
     val kindlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onImportKindleClippings(context.contentResolver, uri)
@@ -294,7 +296,7 @@ private fun NotesScreen(
                                         } catch (cancelled: CancellationException) {
                                             throw cancelled
                                         } catch (_: Exception) {
-                                            snackbarHostState.showSnackbar(context.getString(R.string.tools_failed))
+                                            snackbarHostState.showSnackbar(exportFailureMessage)
                                         } finally {
                                             markdownExportBusy = false
                                         }

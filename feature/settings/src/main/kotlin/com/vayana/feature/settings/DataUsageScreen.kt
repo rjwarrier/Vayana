@@ -176,8 +176,8 @@ private fun PeriodTiles(periods: List<AppPeriodUsage>) {
                     Column(Modifier.padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                         Text(stringResource(period.period.label()), style = MaterialTheme.typography.labelLarge)
                         Text(period.total()?.let { bytes(it) } ?: notAvailable, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
-                        Text("${stringResource(R.string.data_usage_wifi)} ${period.wifiBytes?.let { bytes(it) } ?: notAvailable}", style = MaterialTheme.typography.bodySmall)
-                        Text("${stringResource(R.string.data_usage_mobile)} ${period.mobileBytes?.let { bytes(it) } ?: notAvailable}", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.data_usage_wifi) + " " + (period.wifiBytes?.let { bytes(it) } ?: notAvailable), style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.data_usage_mobile) + " " + (period.mobileBytes?.let { bytes(it) } ?: notAvailable), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

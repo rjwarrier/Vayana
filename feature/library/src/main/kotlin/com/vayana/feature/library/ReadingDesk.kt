@@ -391,7 +391,7 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
         AlertDialog(icon = { DeskDialogIcon(Icons.Outlined.History) }, onDismissRequest = { historyId = null }, title = { Text(stringResource(R.string.desk_history)) }, text = {
             LazyColumn(Modifier.heightIn(max = 400.dp)) {
                 items(rows.sortedByDescending { it.startedAt }, key = { it.syncId }) { s ->
-                    Row { Text("${java.time.Instant.ofEpochMilli(s.startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate()} · ${s.durationSeconds / 60} min", Modifier.weight(1f))
+                    Row { Text(s.startedAt.asAppDate() + " · " + stringResource(R.string.desk_session_minutes, s.durationSeconds / 60), Modifier.weight(1f))
                         TextButton(enabled = !vm.busy, onClick = { deleting = s.syncId }) { Text(stringResource(R.string.desk_delete_session)) } }
                 }
                 if (vm.error) item { Text(stringResource(R.string.desk_failed)) }
