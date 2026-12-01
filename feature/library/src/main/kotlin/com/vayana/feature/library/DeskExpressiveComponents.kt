@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vayana.core.designsystem.theme.*
+import com.vayana.core.designsystem.component.VayanaTopBarActions
+import com.vayana.core.designsystem.component.VayanaTopBarIconButton
 import com.vayana.core.designsystem.tokens.*
 import com.vayana.core.resources.R
 
@@ -34,7 +36,6 @@ internal fun ReadingDeskTopBar(
     syncAction: @Composable (Modifier) -> Unit,
 ) {
     val touchSize = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget
-    val outline = BorderStroke(Strokes.outline, MaterialTheme.colorScheme.outlineVariant)
     Surface(color = MaterialTheme.colorScheme.background) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Paddings.screenHorizontal, vertical = Spacing.sm)) {
             val compact = maxWidth < 380.dp
@@ -44,16 +45,13 @@ internal fun ReadingDeskTopBar(
                     style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(end = Spacing.xs))
-                Surface(modifier = Modifier.height(touchSize), shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLow, border = outline) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        syncAction(Modifier.size(touchSize))
-                        IconButton(onClick = onSearch, modifier = Modifier.size(touchSize)) {
-                            Icon(Icons.Outlined.Search, stringResource(R.string.desk_search_books), Modifier.size(Sizes.icon))
-                        }
-                        IconButton(onClick = onSettings, modifier = Modifier.size(touchSize)) {
-                            Icon(Icons.Outlined.Settings, stringResource(R.string.desk_settings), Modifier.size(Sizes.icon))
-                        }
+                VayanaTopBarActions {
+                    syncAction(Modifier.size(touchSize))
+                    VayanaTopBarIconButton(onClick = onSearch) {
+                        Icon(Icons.Outlined.Search, stringResource(R.string.desk_search_books), Modifier.size(Sizes.icon))
+                    }
+                    VayanaTopBarIconButton(onClick = onSettings) {
+                        Icon(Icons.Outlined.Settings, stringResource(R.string.desk_settings), Modifier.size(Sizes.icon))
                     }
                 }
             }

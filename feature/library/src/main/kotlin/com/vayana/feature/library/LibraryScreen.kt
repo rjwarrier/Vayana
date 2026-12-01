@@ -139,6 +139,8 @@ import com.vayana.core.designsystem.tokens.Elevations
 import com.vayana.core.designsystem.tokens.Paddings
 import com.vayana.core.designsystem.tokens.Palette
 import com.vayana.core.designsystem.component.VayanaDropdownMenu
+import com.vayana.core.designsystem.component.VayanaTopBarActions
+import com.vayana.core.designsystem.component.VayanaTopBarIconButton
 import com.vayana.core.designsystem.component.VayanaMenuGroup
 import com.vayana.core.designsystem.component.VayanaMenuItem
 import com.vayana.core.designsystem.tokens.Radii
@@ -434,6 +436,7 @@ private fun LibraryScreen(
                             onSyncProgressDismissed = onSyncProgressDismissed,
                             onSyncNow = onSyncNow,
                             snackbarHostState = snackbarHostState,
+                            embedded = true,
                         )
                     },
                     showAddAction = LocalFloatingNavigationInset.current == 0.dp,
@@ -600,7 +603,7 @@ private fun LibraryTopBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Paddings.screenHorizontal, vertical = Spacing.md)
+                .padding(horizontal = Paddings.screenHorizontal, vertical = Spacing.sm)
                 .vayanaAnimateContentSize(),
         ) {
             Row(
@@ -626,14 +629,11 @@ private fun LibraryTopBar(
                         .weight(1f)
                         .padding(end = Spacing.sm),
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                ) {
+                VayanaTopBarActions {
                     syncAction()
                     if (showAddAction) {
                         Box {
-                            LibraryTopBarIconButton(onClick = { addExpanded = true }) {
+                            VayanaTopBarIconButton(onClick = { addExpanded = true }) {
                                 Icon(
                                     imageVector = Icons.Outlined.Add,
                                     contentDescription = stringResource(R.string.library_add_content_description),
@@ -667,7 +667,7 @@ private fun LibraryTopBar(
                             )
                         }
                     }
-                    LibraryTopBarIconButton(onClick = onSearchClick) {
+                    VayanaTopBarIconButton(onClick = onSearchClick) {
                         Icon(
                             imageVector = Icons.Outlined.Search,
                             contentDescription = stringResource(R.string.library_search_content_description),
@@ -675,7 +675,7 @@ private fun LibraryTopBar(
                         )
                     }
                     if (!useCompactActions) {
-                        LibraryTopBarIconButton(onClick = { filterExpanded = true }) {
+                        VayanaTopBarIconButton(onClick = { filterExpanded = true }) {
                             Icon(
                                 imageVector = Icons.Outlined.FilterList,
                                 contentDescription = stringResource(R.string.library_filter_content_description),
@@ -687,7 +687,7 @@ private fun LibraryTopBar(
                             onDismissRequest = { filterExpanded = false },
                             groups = listOf(librarySortMenuGroup(controls, onSortChange)),
                         )
-                        LibraryTopBarIconButton(
+                        VayanaTopBarIconButton(
                             onClick = { onViewModeChange(controls.viewMode.toggled()) },
                         ) {
                             Icon(
@@ -697,8 +697,17 @@ private fun LibraryTopBar(
                             )
                         }
                     }
+                    if (showSettingsAction) {
+                        VayanaTopBarIconButton(onClick = onSettingsClick) {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = stringResource(R.string.library_settings_content_description),
+                                modifier = Modifier.size(Sizes.icon),
+                            )
+                        }
+                    }
                     Box {
-                        LibraryTopBarIconButton(onClick = { moreExpanded = true }) {
+                        VayanaTopBarIconButton(onClick = { moreExpanded = true }) {
                             Icon(
                                 imageVector = Icons.Outlined.MoreVert,
                                 contentDescription = stringResource(R.string.library_more_content_description),
@@ -779,15 +788,6 @@ private fun LibraryTopBar(
                             },
                         )
                     }
-                    if (showSettingsAction) {
-                        LibraryTopBarIconButton(onClick = onSettingsClick) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = stringResource(R.string.library_settings_content_description),
-                                modifier = Modifier.size(Sizes.icon),
-                            )
-                        }
-                    }
                 }
             }
 
@@ -863,31 +863,6 @@ internal fun LibraryViewMode.toggleIcon(): ImageVector = when (this) {
 internal fun LibraryViewMode.toggleLabelRes(): Int = when (this) {
     LibraryViewMode.THUMBNAILS -> R.string.library_view_list_content_description
     LibraryViewMode.LIST -> R.string.library_view_thumbnails_content_description
-}
-
-@Composable
-private fun LibraryTopBarIconButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    val touchSize = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget
-    Surface(
-        modifier = modifier.size(touchSize),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (enabled) 0.68f else 0.34f),
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.42f),
-        tonalElevation = Elevations.none,
-    ) {
-        IconButton(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            content()
-        }
-    }
 }
 
 private data class LibraryDisplayBooks(val hero: Book?, val rows: List<Book>)

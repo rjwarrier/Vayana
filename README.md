@@ -15,7 +15,7 @@
     ·
     <a href="https://ranjithj.in/vayana/"><strong>Vayana website</strong></a>
     ·
-    <a href="https://github.com/rjwarrier/Vayana/releases/tag/v0.93">Release notes</a>
+    <a href="https://github.com/rjwarrier/Vayana/releases/tag/v0.95">Release notes</a>
     ·
     <a href="docs/USER_GUIDE.md">User guide</a>
     ·
@@ -25,7 +25,7 @@
   </p>
 
   <p>
-    <img alt="Release v0.93" src="https://img.shields.io/badge/release-v0.93-00695c?style=flat-square">
+    <img alt="Release v0.95" src="https://img.shields.io/badge/release-v0.95-00695c?style=flat-square">
     <img alt="Android 8.0 and newer" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
     <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.3-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
     <img alt="Material 3" src="https://img.shields.io/badge/Material-3-6750A4?style=flat-square&logo=materialdesign&logoColor=white">
@@ -46,11 +46,11 @@ Most reading apps stop at displaying a book. Vayana treats reading as a connecte
 
 Vayana does this without requiring a Vayana account or putting ads in the reading experience. Your library is local by default. Optional online features—such as [Goodreads enrichment](docs/USER_GUIDE.md#book-details-and-reading-status) and [self-managed GitHub sync](docs/USER_GUIDE.md#github-sync)—remain under your control.
 
-## What's new in 0.93
+## What's new in 0.95
 
-Version 0.93 brings a redesigned **Statistics** screen (week, month, year and all-time views compared with the previous period, bar or line chart, when you read, most-read books, reading time per synced device and listened-versus-read time), **several offline dictionaries** chosen by the book's language (Open English WordNet, GCIDE, Olam English→Malayalam, 300+ FreeDict bilingual dictionaries or your own StarDict files), and a **Learn** screen that keeps only deliberate lookups of real words and shows their meanings. See the [changes since v0.92](docs/releases/v0.93.md).
+Version 0.95 adds a **Reading Desk** for your current books, goals, activity and next reads, plus **offline text recognition for scanned PDFs** with search, selection, highlighting, read-aloud and a reflowable text view. It also repairs bionic reading, improves dialogue pronunciation, remembers the reader controls tab, and brings consistent header controls to Library and Notes. See the [changes since v0.93](docs/releases/v0.95.md).
 
-Release **v0.93** includes signed phone and Wear OS APKs. Install `Vayana-v0.93.apk` on the phone and `Vayana-WearOS-v0.93.apk` on the watch; see [Wear OS setup](docs/WEAR_OS.md#install-and-build). The watch app tracks physical reading sessions; it does not render EPUB or PDF books.
+Release **v0.95** includes signed phone and Wear OS APKs. Choose the phone APK for your CPU type, or `Vayana-v0.95.apk` for the universal build, and install `Vayana-WearOS-v0.95.apk` on the watch; see [Wear OS setup](docs/WEAR_OS.md#install-and-build). The watch app tracks physical reading sessions; it does not render EPUB or PDF books.
 
 ## Highlights
 
@@ -273,12 +273,12 @@ The app uses Kotlin, Jetpack Compose, Material 3, Room, DataStore, Hilt, WorkMan
 - [Documentation index](docs/README.md)
 - [Feature behavior and invariants](docs/FEATURES.md)
 - [Wear OS companion setup and use](docs/WEAR_OS.md)
-- [Changes since v0.92](docs/releases/v0.93.md)
+- [Changes since v0.93](docs/releases/v0.95.md)
 - [GitHub sync setup](docs/GITHUB_SYNC_SETUP.md)
 - [Architecture and implementation decisions](docs/DECISIONS.md)
 - [Database changelog](docs/DATABASE_CHANGELOG.md)
 - [GitHub sync design](docs/GITHUB_SYNC_IMPLEMENTATION_PLAN.md)
-- [v0.93 release notes](https://github.com/rjwarrier/Vayana/releases/tag/v0.93)
+- [v0.95 release notes](https://github.com/rjwarrier/Vayana/releases/tag/v0.95)
 - [v0.85 release notes](docs/releases/v0.85.md)
 
 ## Feedback

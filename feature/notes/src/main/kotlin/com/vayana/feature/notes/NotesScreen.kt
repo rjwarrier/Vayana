@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -95,6 +96,8 @@ import com.vayana.core.database.model.isCommunityQuote
 import com.vayana.core.database.model.AnnotationType
 import com.vayana.core.database.model.Book
 import com.vayana.core.designsystem.sharecard.QuoteShareDialog
+import com.vayana.core.designsystem.component.VayanaTopBarActions
+import com.vayana.core.designsystem.component.VayanaTopBarIconButton
 import com.vayana.core.designsystem.theme.vayanaAnimateContentSize
 import com.vayana.core.designsystem.theme.vayanaContentTransform
 import com.vayana.core.designsystem.theme.vayanaPressScale
@@ -225,96 +228,121 @@ private fun NotesScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Paddings.screenHorizontal, vertical = Spacing.md),
+                    .padding(horizontal = Paddings.screenHorizontal, vertical = Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val compactActions = maxWidth < Sizes.libraryToolbarExpandedActionsBreakpoint
+                    val exportNotes = activeBookItem?.annotations ?: allAnnotations
+                    val onExportMarkdown: () -> Unit = {
+                        activeBookItem?.let { bookItem ->
+                            markdownExportBusy = true
+                            scope.launch {
+                                try {
+                                    context.shareHighlightsMarkdown(bookItem.book, bookItem.annotations)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    snackbarHostState.showSnackbar(exportFailureMessage)
+                                } finally {
+                                    markdownExportBusy = false
+                                }
+                            }
+                        }
+                    }
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                     ) {
-                        if (onBack != null) {
-                            IconButton(onClick = onBack) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                    contentDescription = stringResource(R.string.notes_back_content_description),
-                                )
-                            }
-                        } else if (activeBookItem != null && !useTwoPane) {
-                            IconButton(onClick = { selectedBookId = null }) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                    contentDescription = stringResource(R.string.notes_back_content_description),
-                                )
+                        VayanaTopBarActions {
+                            Box {
+                                VayanaTopBarIconButton(onClick = { showNoteTools = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.diagnostics_more_options)) }
+                                DropdownMenu(expanded = showNoteTools, onDismissRequest = { showNoteTools = false }) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.notebook_auto_export)) }, onClick = { showNoteTools = false; showAutomaticExport = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.photo_highlight)) }, onClick = { showNoteTools = false; showPhotoHighlight = true })
+                                    if (compactActions && activeBookItem != null && exportNotes.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.notes_export_markdown_content_description)) },
+                                            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+                                            enabled = !markdownExportBusy,
+                                            onClick = { showNoteTools = false; onExportMarkdown() },
+                                        )
+                                    }
+                                    if (compactActions && booksWithNotes.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.tools_export_notebooks)) },
+                                            leadingIcon = { Icon(Icons.Outlined.AutoStories, contentDescription = null) },
+                                            enabled = !markdownExportBusy,
+                                            onClick = { showNoteTools = false; showNotebookExport = true },
+                                        )
+                                    }
+                                }
                             }
                         }
-                        Text(
-                            text = if (activeBookItem != null && !useTwoPane) activeBookItem.book.title else stringResource(R.string.notes_title),
-                            style = if (activeBookItem != null && !useTwoPane) {
-                                MaterialTheme.typography.titleLarge
-                            } else {
-                                MaterialTheme.typography.headlineMedium
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Row {
-                    Box {
-                        IconButton(onClick = { showNoteTools = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.notes_export_content_description)) }
-                        DropdownMenu(expanded = showNoteTools, onDismissRequest = { showNoteTools = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.notebook_auto_export)) }, onClick = { showNoteTools = false; showAutomaticExport = true })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.photo_highlight)) }, onClick = { showNoteTools = false; showPhotoHighlight = true })
-                        }
-                    }
-                    IconButton(onClick = { kindlePicker.launch(arrayOf("text/plain")) }) {
-                        Icon(
-                            imageVector = Icons.Outlined.FileOpen,
-                            contentDescription = stringResource(R.string.notes_import_kindle),
-                        )
-                    }
-                    val exportNotes = if (activeBookItem != null) activeBookItem.annotations else allAnnotations
-                    if (exportNotes.isNotEmpty()) {
-                        IconButton(onClick = { context.shareAnnotations(exportNotes) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Share,
-                                contentDescription = stringResource(R.string.notes_export_content_description),
+                        Row(
+                            modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        ) {
+                            if (onBack != null) {
+                                IconButton(onClick = onBack) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                        contentDescription = stringResource(R.string.notes_back_content_description),
+                                    )
+                                }
+                            } else if (activeBookItem != null && !useTwoPane) {
+                                IconButton(onClick = { selectedBookId = null }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                        contentDescription = stringResource(R.string.notes_back_content_description),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (activeBookItem != null && !useTwoPane) activeBookItem.book.title else stringResource(R.string.notes_title),
+                                style = if (activeBookItem != null && !useTwoPane) {
+                                    MaterialTheme.typography.titleLarge
+                                } else {
+                                    MaterialTheme.typography.headlineMedium
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        activeBookItem?.let { bookItem ->
-                            IconButton(
-                                enabled = !markdownExportBusy,
-                                onClick = {
-                                    markdownExportBusy = true
-                                    scope.launch {
-                                        try {
-                                            context.shareHighlightsMarkdown(bookItem.book, bookItem.annotations)
-                                        } catch (cancelled: CancellationException) {
-                                            throw cancelled
-                                        } catch (_: Exception) {
-                                            snackbarHostState.showSnackbar(exportFailureMessage)
-                                        } finally {
-                                            markdownExportBusy = false
-                                        }
-                                    }
-                                },
-                            ) {
+                        VayanaTopBarActions {
+                            VayanaTopBarIconButton(onClick = { kindlePicker.launch(arrayOf("text/plain")) }) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Description,
-                                    contentDescription = stringResource(R.string.notes_export_markdown_content_description),
+                                    imageVector = Icons.Outlined.FileOpen,
+                                    contentDescription = stringResource(R.string.notes_import_kindle),
                                 )
                             }
+                            if (exportNotes.isNotEmpty()) {
+                                VayanaTopBarIconButton(onClick = { context.shareAnnotations(exportNotes) }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Share,
+                                        contentDescription = stringResource(R.string.notes_export_content_description),
+                                    )
+                                }
+                                if (!compactActions && activeBookItem != null) {
+                                    VayanaTopBarIconButton(
+                                        enabled = !markdownExportBusy,
+                                        onClick = onExportMarkdown,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Description,
+                                            contentDescription = stringResource(R.string.notes_export_markdown_content_description),
+                                        )
+                                    }
+                                }
+                            }
+                            if (!compactActions && booksWithNotes.isNotEmpty()) {
+                                VayanaTopBarIconButton(enabled = !markdownExportBusy, onClick = { showNotebookExport = true }) {
+                                    Icon(Icons.Outlined.AutoStories, contentDescription = stringResource(R.string.tools_export_notebooks))
+                                }
+                            }
                         }
-                    }
-                    if (booksWithNotes.isNotEmpty()) {
-                        IconButton(enabled = !markdownExportBusy, onClick = { showNotebookExport = true }) {
-                            Icon(Icons.Outlined.AutoStories, contentDescription = stringResource(R.string.tools_export_notebooks))
-                        }
-                    }
                     }
                 }
 
