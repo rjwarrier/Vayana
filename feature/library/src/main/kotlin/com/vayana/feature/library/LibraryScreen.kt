@@ -195,6 +195,7 @@ fun LibraryRoute(
     val readNextQueue by viewModel.readNextQueue.collectAsStateWithLifecycle()
     val deletionNotice by viewModel.permanentDeletionNotice.collectAsStateWithLifecycle()
     val remoteBookDeletions by viewModel.remoteBookDeletions.collectAsStateWithLifecycle()
+    val yearlyBooksGoal by viewModel.yearlyBooksGoal.collectAsStateWithLifecycle()
 
     LibraryScreen(
         modifier = modifier,
@@ -203,6 +204,7 @@ fun LibraryRoute(
         physicalTimerController = viewModel.physicalReadingTimer,
         searchText = viewModel.searchText,
         allBooks = uiState.allBooks,
+        yearlyBooksGoal = yearlyBooksGoal,
         readNextQueue = readNextQueue,
         deletionNotice = deletionNotice,
         onDeletionNoticeShown = viewModel::consumePermanentDeletionNotice,
@@ -270,6 +272,7 @@ private fun LibraryScreen(
     uiState: LibraryUiState,
     searchText: String,
     allBooks: List<Book>,
+    yearlyBooksGoal: Int,
     readNextQueue: List<Book>,
     deletionNotice: PermanentDeletionNotice?,
     onDeletionNoticeShown: (PermanentDeletionNotice) -> Unit,
@@ -547,7 +550,7 @@ private fun LibraryScreen(
     }
 
     if (showStatsShareDialog) {
-        LibraryStatsShareDialog(books = allBooks, onDismiss = { showStatsShareDialog = false })
+        LibraryStatsShareDialog(books = allBooks, yearlyBooksGoal = yearlyBooksGoal, onDismiss = { showStatsShareDialog = false })
     }
     selectedTool?.let { tool ->
         tools(tool, { selectedTool = null }) { book ->

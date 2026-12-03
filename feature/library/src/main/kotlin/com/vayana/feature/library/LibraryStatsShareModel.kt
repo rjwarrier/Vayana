@@ -1,113 +1,199 @@
 package com.vayana.feature.library
 
-import com.vayana.core.database.model.isFinished
 import com.vayana.core.database.model.Book
+import java.time.Instant
+import java.time.Year
+import java.time.ZoneId
 import java.util.Locale
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
-internal data class LibraryStatsBook(val id: Long, val createdAt: Long, val author: String?, val read: Boolean)
+/** One book finished in the shared year, with everything a layout might draw for it. */
+internal data class YearBook(
+    val id: Long,
+    val title: String,
+    val author: String?,
+    val pageCount: Int?,
+    val readingSeconds: Long,
+    /** 1 = January .. 12 = December, in the device's zone. */
+    val month: Int,
+    /** 1-based position in finish order within the year; drives the cover colour and the list's numbering. */
+    val order: Int,
+) {
+    val colorIndex: Int get() = (order - 1).mod(YearBookCoverColors.size)
+}
 
-internal data class LibraryStatsSnapshot(
-    val books: List<LibraryStatsBook>,
-    val authorCount: Int,
-    val readCount: Int,
+/** A book plus the width/height a shelf or timeline layout packed it at. */
+internal data class YearPackedBook(val book: YearBook, val width: Float, val height: Float, val titleHeight: Float, val titleSize: Float)
+
+internal data class YearInBooksSnapshot(
+    val year: Int,
+    val books: List<YearBook>,
+    /** From Settings; 0 means the reader has no goal set. */
+    val goal: Int,
 ) {
     val bookCount: Int get() = books.size
-    val readFraction: Float get() = if (bookCount == 0) 0f else readCount.toFloat() / bookCount
-    val readPercent: Int get() = (readFraction * 100).roundToInt()
-}
-
-internal fun libraryStatsSnapshot(books: List<Book>): LibraryStatsSnapshot {
-    val records = ArrayList<LibraryStatsBook>(books.size)
-    val authors = HashSet<String>()
-    var readCount = 0
-    for (book in books) {
-        val read = book.isFinished()
-        records += LibraryStatsBook(book.id, book.createdAt, book.author, read)
-        book.author?.trim()?.takeIf(String::isNotEmpty)?.let { authors += it.lowercase(Locale.ROOT) }
-        if (read) readCount++
+    val totalPages: Int = books.sumOf { it.pageCount ?: 0 }
+    val pagesKnown: Boolean = books.any { it.pageCount != null }
+    val totalReadingSeconds: Long = books.sumOf { it.readingSeconds }
+    val totalHours: Int get() = (totalReadingSeconds / 3600L).toInt()
+    val averagePagesPerBook: Int? get() = if (pagesKnown && bookCount > 0) (totalPages.toFloat() / bookCount).roundToInt() else null
+    val averageMinutesPerDay: Int get() = (totalReadingSeconds / 60L / Year.of(year).length()).toInt()
+    val longestBook: YearBook? = books.filter { it.pageCount != null }.maxByOrNull { it.pageCount!! }
+        ?: books.maxByOrNull { it.readingSeconds }
+    /** Counted case-insensitively (so "Jane Austen" and "jane austen" are the same author) but displayed as first seen. */
+    val mostReadAuthor: Pair<String, Int>? = run {
+        data class AuthorCount(val displayName: String, val count: Int)
+        val byKey = LinkedHashMap<String, AuthorCount>()
+        for (book in books) {
+            val name = book.author?.trim()?.takeIf(String::isNotEmpty) ?: continue
+            val key = name.lowercase(Locale.ROOT)
+            val current = byKey[key]
+            byKey[key] = if (current != null) current.copy(count = current.count + 1) else AuthorCount(name, 1)
+        }
+        byKey.values.sortedWith(compareByDescending<AuthorCount> { it.count }.thenBy { it.displayName })
+            .firstOrNull()?.let { it.displayName to it.count }
     }
-    records.sortWith(compareBy(LibraryStatsBook::createdAt, LibraryStatsBook::id))
-    return LibraryStatsSnapshot(records, authors.size, readCount)
+    val monthly: List<List<YearBook>> = (1..12).map { month -> books.filter { it.month == month } }
+    val goalRemaining: Int get() = if (goal > 0) (goal - bookCount).coerceAtLeast(0) else 0
+    /** Ratio filled, for a ring or bar; denominator falls back to the book count itself when there's no goal. */
+    val goalFraction: Float get() {
+        val target = if (goal > 0) goal else bookCount.coerceAtLeast(1)
+        return (bookCount.toFloat() / target).coerceIn(0f, 1f)
+    }
+    val goalDenominator: Int get() = if (goal > 0) goal else bookCount.coerceAtLeast(1)
 }
 
-internal enum class LibraryShareFormat(val designWidth: Int, val designHeight: Int, val exportWidth: Int, val exportHeight: Int) {
-    STORY(432, 768, 1080, 1920),
-    SQUARE(480, 480, 1080, 1080),
+/** Books finished in [year] (the most recent year with a finished book, by default), newest setting still applied as [goal]. */
+internal fun yearInBooksSnapshot(
+    books: List<Book>,
+    goal: Int,
+    zone: ZoneId = ZoneId.systemDefault(),
+    year: Int? = null,
+): YearInBooksSnapshot {
+    val finished = books.filter { it.finishedReadingAt != null }
+    val resolvedYear = year ?: finished.maxOfOrNull { Instant.ofEpochMilli(it.finishedReadingAt!!).atZone(zone).year }
+        ?: java.time.LocalDate.now(zone).year
+    val yearBooks = finished
+        .filter { Instant.ofEpochMilli(it.finishedReadingAt!!).atZone(zone).year == resolvedYear }
+        .sortedBy { it.finishedReadingAt }
+        .mapIndexed { index, book ->
+            val zoned = Instant.ofEpochMilli(book.finishedReadingAt!!).atZone(zone)
+            YearBook(
+                id = book.id,
+                title = book.title,
+                author = book.author,
+                pageCount = book.pageCount?.takeIf { it > 0 },
+                readingSeconds = book.totalReadingSeconds,
+                month = zoned.monthValue,
+                order = index + 1,
+            )
+        }
+    return YearInBooksSnapshot(resolvedYear, yearBooks, goal)
 }
 
-internal enum class LibraryShareTheme { NIGHT, PAPER, MARIGOLD, MATERIAL }
+/** A deterministic, even-stride sample of at most [max] items; the boolean says whether every item made it in. */
+internal fun <T> sampleEvenly(items: List<T>, max: Int): Pair<List<T>, Boolean> {
+    if (max <= 0) return emptyList<T>() to items.isEmpty()
+    if (items.size <= max) return items to true
+    val result = ArrayList<T>(max)
+    for (i in 0 until max) result += items[i * items.size / max]
+    return result to false
+}
 
-internal enum class LibrarySpineStyle { COLORFUL, OUTLINE }
+internal enum class LibraryShareFormat(val width: Int, val height: Int) {
+    STORY(1080, 1920),
+    SQUARE(1080, 1080),
+}
 
-internal data class LibrarySpine(
-    val shelf: Int,
-    val x: Float,
-    val width: Float,
-    val height: Float,
-    val read: Boolean,
-    val colorIndex: Int,
+internal enum class LibraryShareLayout(val format: LibraryShareFormat) {
+    WALL(LibraryShareFormat.STORY),
+    STATS(LibraryShareFormat.STORY),
+    SHELF(LibraryShareFormat.STORY),
+    MOSAIC(LibraryShareFormat.SQUARE),
+    LIST(LibraryShareFormat.SQUARE),
+    TIMELINE(LibraryShareFormat.SQUARE),
+}
+
+/** One fixed look; unlike the per-book share card, each layout below has a single intentional palette. */
+internal data class YearSharePalette(
+    val background: Int,
+    val ink: Int,
+    val muted: Int,
+    val accent: Int,
+    val line: Int,
+    val cardBackground: Int,
 )
 
-internal data class LibrarySpines(val spines: List<LibrarySpine>, val representsEveryBook: Boolean)
+internal val YearWallPalette = YearSharePalette(0xFF131C27.toInt(), 0xFFE8E0D0.toInt(), 0xFF8A9BB0.toInt(),
+    0xFF00D4C8.toInt(), 0xFF2E4058.toInt(), 0xFF1A2430.toInt())
+internal val YearStatsPalette = YearSharePalette(0xFF00332E.toInt(), 0xFFE9FBF7.toInt(), 0xFF8FC1B8.toInt(),
+    0xFF9EF2E5.toInt(), 0xFF1F5A52.toInt(), 0xFF0B463F.toInt())
+internal val YearShelfPalette = YearSharePalette(0xFFF5F0E8.toInt(), 0xFF1A1A1A.toInt(), 0xFF5B6470.toInt(),
+    0xFF006A60.toInt(), 0xFFC8BCAA.toInt(), 0xFFEDE7DA.toInt())
 
-/** Uses one spine per book when it fits; otherwise makes the UI reference's deterministic proportional sample. */
-internal fun librarySpines(snapshot: LibraryStatsSnapshot, format: LibraryShareFormat, colorCount: Int): LibrarySpines {
-    require(colorCount > 0)
-    val shelfCount = if (format == LibraryShareFormat.STORY) 3 else 1
-    val shelfWidth = if (format == LibraryShareFormat.STORY) 360f else 408f
-    val minHeight = if (format == LibraryShareFormat.STORY) 54f else 60f
-    val heightRange = if (format == LibraryShareFormat.STORY) 26f else 30f
+internal val LibraryShareLayout.palette: YearSharePalette get() = when (this) {
+    LibraryShareLayout.WALL, LibraryShareLayout.MOSAIC, LibraryShareLayout.TIMELINE -> YearWallPalette
+    LibraryShareLayout.STATS -> YearStatsPalette
+    LibraryShareLayout.SHELF, LibraryShareLayout.LIST -> YearShelfPalette
+}
 
-    fun placeRealBooks(): List<LibrarySpine>? {
-        val result = mutableListOf<LibrarySpine>()
-        val occupiedShelves = minOf(shelfCount, snapshot.bookCount)
-        if (occupiedShelves == 0) return result
-        for (shelf in 0 until occupiedShelves) {
-            val row = snapshot.books.subList(
-                shelf * snapshot.bookCount / occupiedShelves,
-                (shelf + 1) * snapshot.bookCount / occupiedShelves,
-            )
-            val baseWidths = row.map { 8f + Math.floorMod(it.id, 10L).toFloat() }
-            val gap = 3f
-            val available = shelfWidth - gap * (row.size - 1)
-            val scale = (available / baseWidths.sum()).coerceAtMost(2.4f)
-            if (scale < 0.8f) return null
-            val usedWidth = baseWidths.sum() * scale + gap * (row.size - 1)
-            var x = (shelfWidth - usedWidth) / 2f
-            row.forEachIndexed { index, book ->
-                val width = baseWidths[index] * scale
-                val height = minHeight + Math.floorMod(book.id * 37L, heightRange.toLong()).toFloat()
-                result += LibrarySpine(shelf, x, width, height, book.read,
-                    Math.floorMod(book.id, colorCount.toLong()).toInt())
-                x += width + gap
-            }
+/** The flat colour "cover" every book gets in place of real cover art, cycling in finish order. */
+internal val YearBookCoverColors: List<Pair<Int, Int>> = listOf(
+    0xFF3D5C33.toInt() to 0xFFF5F0E8.toInt(),
+    0xFFC9A84C.toInt() to 0xFF1A1A1A.toInt(),
+    0xFF1E2A38.toInt() to 0xFFE8E0D0.toInt(),
+    0xFFB5553C.toInt() to 0xFFFDFCFA.toInt(),
+    0xFF006A60.toInt() to 0xFFE9FBF7.toInt(),
+    0xFFEDE9E0.toInt() to 0xFF2A3F23.toInt(),
+    0xFF456179.toInt() to 0xFFF5F0E8.toInt(),
+    0xFF7A3B4F.toInt() to 0xFFF7E8EA.toInt(),
+    0xFFE0D8CB.toInt() to 0xFF1A1A1A.toInt(),
+    0xFF2E4058.toInt() to 0xFFE2C97E.toInt(),
+)
+
+/** What a wall or mosaic grid cell draws: a real book, a "to goal" placeholder, or a decorative filler tile. */
+internal sealed interface YearGridSlot {
+    data class BookSlot(val book: YearBook) : YearGridSlot
+    data class GoalSlot(val remaining: Int) : YearGridSlot
+    data object FillerSlot : YearGridSlot
+}
+
+/** Lays [books] into a [columns]-wide grid up to [rows], reserving a trailing goal tile when [goalRemaining] > 0. */
+internal fun yearGridSlots(books: List<YearBook>, columns: Int, rows: Int, goalRemaining: Int): Pair<List<YearGridSlot>, Boolean> {
+    val capacity = columns * rows
+    val wantsGoalTile = goalRemaining > 0
+    val bookCapacity = if (wantsGoalTile) capacity - 1 else capacity
+    val (sample, complete) = sampleEvenly(books, bookCapacity)
+    val slots = ArrayList<YearGridSlot>(capacity)
+    sample.forEach { slots += YearGridSlot.BookSlot(it) }
+    if (wantsGoalTile) slots += YearGridSlot.GoalSlot(goalRemaining)
+    while (slots.size < capacity) slots += YearGridSlot.FillerSlot
+    return slots to complete
+}
+
+/** Packs books spine-by-spine across up to [maxRows] shelves, proportioning width and height by page count. */
+internal fun yearShelfRows(books: List<YearBook>, maxRows: Int = 3, shelfWidth: Float = 896f, maxBooks: Int = 60): Pair<List<List<YearPackedBook>>, Boolean> {
+    val (sample, complete) = sampleEvenly(books, maxBooks)
+    val rows = Array(maxRows) { mutableListOf<YearPackedBook>() }
+    var row = 0
+    var used = 0f
+    for (book in sample) {
+        val pages = book.pageCount ?: (120 + (book.order * 53) % 700)
+        val width = 30f + pages / 880f * 44f
+        if (used + width + 6f > shelfWidth && row < maxRows - 1) {
+            row++
+            used = 0f
         }
-        return result
+        val height = 240f + (pages * 7) % 90
+        val titleSize = if (width > 52f) 22f else 18f
+        rows[row] += YearPackedBook(book, width, height, height - 60f, titleSize)
+        used += width + 6f
     }
+    return rows.map { it.toList() } to complete
+}
 
-    fun placeSample(): List<LibrarySpine> {
-        val result = mutableListOf<LibrarySpine>()
-        var seed = 7L + snapshot.bookCount * 31L + snapshot.readCount
-        fun rnd(): Double {
-            seed = (seed * 1103515245L + 12345L) % 2147483648L
-            return seed / 2147483648.0
-        }
-        for (shelf in 0 until shelfCount) {
-            var x = 0f
-            while (true) {
-                val width = 8f + floor(rnd() * 10).toFloat()
-                if (x + width > shelfWidth) break
-                val height = minHeight + floor(rnd() * heightRange).toFloat()
-                val read = rnd() < snapshot.readFraction
-                val colorIndex = floor(rnd() * colorCount).toInt().coerceIn(0, colorCount - 1)
-                result += LibrarySpine(shelf, x, width, height, read, colorIndex)
-                x += width + 3f
-            }
-        }
-        return result
-    }
-    val real = placeRealBooks()
-    return if (real != null) LibrarySpines(real, true) else LibrarySpines(placeSample(), false)
+/** Up to [perMonth] books shown for that month, plus how many more were left out. */
+internal fun yearMonthSlots(books: List<YearBook>, perMonth: Int = 4): Pair<List<YearBook>, Int> {
+    if (books.size <= perMonth) return books to 0
+    return books.take(perMonth - 1) to (books.size - (perMonth - 1))
 }

@@ -1,6 +1,10 @@
 package com.vayana.feature.library
 
 import android.graphics.Bitmap
+import android.graphics.Typeface
+import java.time.Month
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.junit.runner.RunWith
@@ -9,27 +13,85 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class LibraryStatsShareRenderTest {
+    private val fonts = LibraryShareFonts(Typeface.DEFAULT, Typeface.DEFAULT)
+    private val monthAbbreviations = (1..12).map { Month.of(it).getDisplayName(TextStyle.SHORT, Locale.US) }
+    private val copy = YearInBooksShareCopy(
+        eyebrowWall = "My 2026 in books", eyebrowStats = "2026 · Year in books", eyebrowShelf = "My 2026 shelf",
+        eyebrowMosaic = "My 2026 in books", eyebrowTimeline = "2026, month by month", booksHeadline = "books",
+        shelvedHeadlinePrefix = "A year,", shelvedHeadlineWord = "shelved.", booksReadThisYear = "books read this year",
+        booksReadLabel = "books read", toGoal = "to goal", ofGoal = "of", pagesLabel = "pages", hoursLabel = "hours",
+        longestLabel = "Longest", mostReadLabel = "Most read", booksByMonthLabel = "Books by month",
+        aboutAPageAverage = "about 390 a book", aboutAnHourAverage = "30 min a day", readInYear = "Read in 2026",
+        booksStartToFinish = "books, start to finish.", tagline = "Read. Undisturbed.", unknownAuthor = "Unknown author",
+        monthAbbreviations = monthAbbreviations,
+    )
+
+    private fun snapshot(bookCount: Int, goal: Int = 24, pagesKnown: Boolean = true) = YearInBooksSnapshot(
+        year = 2026,
+        books = (1..bookCount).map {
+            YearBook(
+                id = it.toLong(), title = "Book Title Number $it That Runs On A While", author = "Author $it",
+                pageCount = if (pagesKnown) 100 + it else null, readingSeconds = 3600L,
+                month = ((it - 1) % 12) + 1, order = it,
+            )
+        },
+        goal = goal,
+    )
+
     @Test
-    fun rendersStoryAndSquareAtRequiredSizes() {
+    fun rendersEveryLayoutAtItsDesignedSize() {
         val context = RuntimeEnvironment.getApplication()
-        val copy = LibraryStatsShareCopy("My library", "Every spine is a book in my library.",
-            "A snapshot of my library shelves.", "Books", "Authors", "Read",
-            "33% of my library read", "Books read", "Made with Vayana", "22 Sep 2026")
-        val fonts = LibraryShareFonts(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.DEFAULT)
-        val books = (1L..80L).map { LibraryStatsBook(it, it, "Author ${it % 12}", it % 3L == 0L) }
-        val snapshot = LibraryStatsSnapshot(books, 12, books.count(LibraryStatsBook::read))
-        val fallback = LibrarySharePalette(0, 0, 0, 0, 0, listOf(0))
-        for (format in LibraryShareFormat.entries) {
-            for (style in LibrarySpineStyle.entries) {
-                val colors = paletteFor(LibraryShareTheme.NIGHT, fallback)
-                val bitmap = renderLibraryStatsCard(
-                    context, snapshot, format, colors, copy, style, fonts,
-                )
-                assertEquals(format.exportWidth, bitmap.width)
-                assertEquals(format.exportHeight, bitmap.height)
-                assertEquals(Bitmap.Config.ARGB_8888, bitmap.config)
-                bitmap.recycle()
-            }
+        val data = snapshot(19)
+        for (layout in LibraryShareLayout.entries) {
+            val bitmap = renderYearInBooksCard(context, layout, data, copy, fonts)
+            assertEquals(layout.format.width, bitmap.width)
+            assertEquals(layout.format.height, bitmap.height)
+            assertEquals(Bitmap.Config.ARGB_8888, bitmap.config)
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun rendersWithNoBooksAtAll() {
+        val context = RuntimeEnvironment.getApplication()
+        val data = snapshot(0, goal = 12)
+        for (layout in LibraryShareLayout.entries) {
+            val bitmap = renderYearInBooksCard(context, layout, data, copy, fonts)
+            assertEquals(layout.format.width, bitmap.width)
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun rendersALargeLibraryThatOverflowsEveryGridAndList() {
+        val context = RuntimeEnvironment.getApplication()
+        val data = snapshot(240, goal = 100)
+        for (layout in LibraryShareLayout.entries) {
+            val bitmap = renderYearInBooksCard(context, layout, data, copy, fonts)
+            assertEquals(layout.format.width, bitmap.width)
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun rendersWhenNoBookHasAKnownPageCount() {
+        val context = RuntimeEnvironment.getApplication()
+        val data = snapshot(19, pagesKnown = false)
+        for (layout in LibraryShareLayout.entries) {
+            val bitmap = renderYearInBooksCard(context, layout, data, copy, fonts)
+            assertEquals(layout.format.width, bitmap.width)
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun rendersWithNoGoalSet() {
+        val context = RuntimeEnvironment.getApplication()
+        val data = snapshot(19, goal = 0)
+        for (layout in LibraryShareLayout.entries) {
+            val bitmap = renderYearInBooksCard(context, layout, data, copy, fonts)
+            assertEquals(layout.format.width, bitmap.width)
+            bitmap.recycle()
         }
     }
 }

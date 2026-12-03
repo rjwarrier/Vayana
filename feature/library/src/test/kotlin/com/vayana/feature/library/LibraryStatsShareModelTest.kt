@@ -3,72 +3,140 @@ package com.vayana.feature.library
 import com.vayana.core.database.model.Book
 import com.vayana.core.database.model.BookFileAvailability
 import com.vayana.core.database.model.BookFormat
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LibraryStatsShareModelTest {
+    private val zone = ZoneOffset.UTC
+    private fun finishedAt(year: Int, month: Int, day: Int) =
+        Instant.parse("%04d-%02d-%02dT12:00:00Z".format(year, month, day)).toEpochMilli()
+
     @Test
-    fun countsUseTheWholeLibraryAndNormalizeAuthorNames() {
-        val snapshot = libraryStatsSnapshot(listOf(
-            book(2, " Ursula K. Le Guin ", 0f),
-            book(1, "ursula k. le guin", 1f),
-            book(3, null, 0.5f).copy(finishedReadingAt = 42L),
-        ))
-        assertEquals(3, snapshot.bookCount)
-        assertEquals(1, snapshot.authorCount)
-        assertEquals(2, snapshot.readCount)
-        assertEquals(listOf(1L, 2L, 3L), snapshot.books.map { it.id })
+    fun onlyBooksFinishedInTheResolvedYearAreIncluded() {
+        val books = listOf(
+            book(1, "Austen", finishedAt(2025, 12, 31), pageCount = 200),
+            book(2, "Austen", finishedAt(2026, 1, 5), pageCount = 300),
+            book(3, "Eliot", finishedAt(2026, 6, 20), pageCount = 400),
+            book(4, " Austen ", null, pageCount = 50), // never finished
+        )
+        val snapshot = yearInBooksSnapshot(books, goal = 12, zone = zone)
+        assertEquals(2026, snapshot.year)
+        assertEquals(2, snapshot.bookCount)
+        assertEquals(listOf(2L, 3L), snapshot.books.map { it.id })
+        assertEquals(listOf(1, 2), snapshot.books.map { it.order })
+        assertEquals(700, snapshot.totalPages)
+        assertTrue(snapshot.pagesKnown)
     }
 
     @Test
-    fun smallLibraryGetsOneSpinePerBookWithActualReadStates() {
-        val snapshot = LibraryStatsSnapshot(
-            listOf(LibraryStatsBook(1, 1, null, true), LibraryStatsBook(2, 2, null, false)), 0, 1)
-        val spines = librarySpines(snapshot, LibraryShareFormat.STORY, colorCount = 6)
-        assertTrue(spines.representsEveryBook)
-        assertEquals(listOf(true, false), spines.spines.map { it.read })
+    fun fallsBackToTheMostRecentYearWithAFinishedBookWhenNoneGiven() {
+        val books = listOf(book(1, "Austen", finishedAt(2024, 3, 1), pageCount = 100))
+        val snapshot = yearInBooksSnapshot(books, goal = 0, zone = zone)
+        assertEquals(2024, snapshot.year)
+        assertEquals(1, snapshot.bookCount)
     }
 
     @Test
-    fun posterDistributesTwentyNineBooksAcrossAllThreeShelves() {
-        val books = (1L..29L).map { LibraryStatsBook(it, it, null, it <= 3L) }
-        val snapshot = LibraryStatsSnapshot(books, 0, 3)
-        val story = librarySpines(snapshot, LibraryShareFormat.STORY, colorCount = 6)
-        assertTrue(story.representsEveryBook)
-        assertEquals(29, story.spines.size)
-        assertEquals(setOf(0, 1, 2), story.spines.map { it.shelf }.toSet())
-        assertTrue(story.spines.groupingBy { it.shelf }.eachCount().values.all { it in 9..10 })
-        assertTrue(story.spines.all { it.x >= 0f && it.x + it.width <= 360f })
-        val square = librarySpines(snapshot, LibraryShareFormat.SQUARE, colorCount = 6)
-        assertTrue(square.representsEveryBook)
-        assertEquals(29, square.spines.size)
+    fun pagesAreUnknownWhenNoBookHasAPageCount() {
+        val books = listOf(
+            book(1, "Austen", finishedAt(2026, 1, 1), pageCount = null),
+            book(2, "Eliot", finishedAt(2026, 2, 1), pageCount = null),
+        )
+        val snapshot = yearInBooksSnapshot(books, goal = 0, zone = zone, year = 2026)
+        assertFalse(snapshot.pagesKnown)
+        assertEquals(0, snapshot.totalPages)
+        assertNull(snapshot.averagePagesPerBook)
     }
 
     @Test
-    fun largeLibraryUsesStableSampleWithinShelves() {
-        val books = (1L..200L).map { LibraryStatsBook(it, it, null, it <= 100L) }
-        val snapshot = LibraryStatsSnapshot(books, 0, 100)
-        val first = librarySpines(snapshot, LibraryShareFormat.SQUARE, colorCount = 6)
-        val second = librarySpines(snapshot, LibraryShareFormat.SQUARE, colorCount = 6)
-        assertFalse(first.representsEveryBook)
-        assertEquals(first, second)
-        assertTrue(first.spines.isNotEmpty())
-        assertTrue(first.spines.all { it.shelf == 0 && it.x + it.width <= 408f })
+    fun longestBookFallsBackToReadingTimeWhenPagesAreUnknown() {
+        val books = listOf(
+            book(1, "Austen", finishedAt(2026, 1, 1), pageCount = null, readingSeconds = 1000),
+            book(2, "Eliot", finishedAt(2026, 2, 1), pageCount = null, readingSeconds = 5000),
+        )
+        val snapshot = yearInBooksSnapshot(books, goal = 0, zone = zone, year = 2026)
+        assertEquals(2L, snapshot.longestBook?.id)
     }
 
     @Test
-    fun progressPercentRoundsToNearestWholeNumber() {
-        val books = (1L..248L).map { LibraryStatsBook(it, it, null, it <= 171L) }
-        assertEquals(69, LibraryStatsSnapshot(books, 0, 171).readPercent)
+    fun mostReadAuthorMergesCaseInsensitiveDuplicates() {
+        val books = listOf(
+            book(1, "Jane Austen", finishedAt(2026, 1, 1)),
+            book(2, "jane austen", finishedAt(2026, 2, 1)),
+            book(3, "George Eliot", finishedAt(2026, 3, 1)),
+        )
+        val snapshot = yearInBooksSnapshot(books, goal = 0, zone = zone, year = 2026)
+        assertEquals("Jane Austen", snapshot.mostReadAuthor?.first)
+        assertEquals(2, snapshot.mostReadAuthor?.second)
     }
 
-    private fun book(id: Long, author: String?, progress: Float) = Book(
+    @Test
+    fun mostReadAuthorBreaksCountTiesAlphabetically() {
+        val books = listOf(
+            book(1, "Zed Author", finishedAt(2026, 1, 1)),
+            book(2, "Amy Author", finishedAt(2026, 2, 1)),
+        )
+        val snapshot = yearInBooksSnapshot(books, goal = 0, zone = zone, year = 2026)
+        assertEquals("Amy Author", snapshot.mostReadAuthor?.first)
+        assertEquals(1, snapshot.mostReadAuthor?.second)
+    }
+
+    @Test
+    fun goalFractionAndRemainingFollowTheSetting() {
+        val books = (1..5).map { book(it.toLong(), "A", finishedAt(2026, 1, it)) }
+        val withGoal = yearInBooksSnapshot(books, goal = 20, zone = zone, year = 2026)
+        assertEquals(15, withGoal.goalRemaining)
+        assertEquals(0.25f, withGoal.goalFraction)
+        val noGoal = yearInBooksSnapshot(books, goal = 0, zone = zone, year = 2026)
+        assertEquals(0, noGoal.goalRemaining)
+        assertEquals(1f, noGoal.goalFraction)
+    }
+
+    @Test
+    fun sampleEvenlyKeepsEveryItemWhenUnderTheLimitAndIsDeterministicOtherwise() {
+        val (all, complete) = sampleEvenly((1..5).toList(), 10)
+        assertTrue(complete)
+        assertEquals((1..5).toList(), all)
+        val (sample, sampled) = sampleEvenly((1..100).toList(), 10)
+        assertFalse(sampled)
+        assertEquals(10, sample.size)
+        assertEquals(sample, sampleEvenly((1..100).toList(), 10).first)
+    }
+
+    @Test
+    fun gridSlotsReserveATrailingGoalTileOnlyWhenBooksAreStillNeeded() {
+        val books = (1..19).map { book(it.toLong(), "A", finishedAt(2026, 1, 1)) }
+            .let { yearInBooksSnapshot(it, goal = 24, zone = zone, year = 2026) }.books
+        val (slots, complete) = yearGridSlots(books, columns = 5, rows = 4, goalRemaining = 5)
+        assertTrue(complete)
+        assertEquals(20, slots.size)
+        assertEquals(19, slots.count { it is YearGridSlot.BookSlot })
+        assertTrue(slots.last() is YearGridSlot.GoalSlot)
+        assertEquals(5, (slots.last() as YearGridSlot.GoalSlot).remaining)
+    }
+
+    @Test
+    fun shelfRowsStayWithinTheGivenWidthExceptPossiblyTheLastRow() {
+        val books = (1..40).map { book(it.toLong(), "A", finishedAt(2026, 1, 1), pageCount = 100 + it * 10) }
+            .let { yearInBooksSnapshot(it, goal = 0, zone = zone, year = 2026) }.books
+        val (rows, complete) = yearShelfRows(books, maxRows = 3, shelfWidth = 896f)
+        assertTrue(complete)
+        assertEquals(3, rows.size)
+        assertEquals(40, rows.sumOf { it.size })
+        rows.dropLast(1).forEach { row -> assertTrue(row.sumOf { (it.width + 6f).toDouble() } <= 896f + 1f) }
+    }
+
+    private fun book(id: Long, author: String?, finishedAt: Long?, pageCount: Int? = null, readingSeconds: Long = 0L) = Book(
         id = id, syncId = "sync-$id", title = "Book $id", author = author, series = null,
         seriesNumber = null, description = null, coverPath = null, filePath = "books/$id.epub",
         fileAvailability = BookFileAvailability.LOCAL, format = BookFormat.EPUB, fileHash = "hash-$id",
-        readingPercent = progress, rating = 0f, createdAt = id, updatedAt = id,
-        lastReadAt = null, lastLocator = null, totalReadingSeconds = if (progress > 0f) 600L else 0L,
+        readingPercent = if (finishedAt != null) 1f else 0f, rating = 0f, createdAt = id, updatedAt = id,
+        lastReadAt = null, lastLocator = null, finishedReadingAt = finishedAt, totalReadingSeconds = readingSeconds,
+        pageCount = pageCount,
     )
 }
