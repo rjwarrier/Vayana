@@ -52,6 +52,18 @@ class LibraryStatsShareRenderTest {
     }
 
     @Test
+    fun rendersScaledPreviewsAtTheRequestedFraction() {
+        val context = RuntimeEnvironment.getApplication()
+        val data = snapshot(19)
+        for (layout in LibraryShareLayout.entries) {
+            val bitmap = renderYearInBooksCard(context, layout, data, copy, fonts, scale = 0.5f)
+            assertEquals(layout.format.width / 2, bitmap.width)
+            assertEquals(layout.format.height / 2, bitmap.height)
+            bitmap.recycle()
+        }
+    }
+
+    @Test
     fun rendersWithNoBooksAtAll() {
         val context = RuntimeEnvironment.getApplication()
         val data = snapshot(0, goal = 12)

@@ -3,14 +3,17 @@ package com.vayana.feature.library
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import androidx.core.content.ContextCompat
 import com.vayana.core.resources.R
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Draws one of the six year-in-books layouts designed on the "Vayana widgets" canvas: three story cards
@@ -24,10 +27,16 @@ internal fun renderYearInBooksCard(
     snapshot: YearInBooksSnapshot,
     copy: YearInBooksShareCopy,
     fonts: LibraryShareFonts,
+    /** Draws the same design-space layout into a smaller bitmap; previews use < 1, the shared image always 1. */
+    scale: Float = 1f,
 ): Bitmap {
     val format = layout.format
-    val bitmap = Bitmap.createBitmap(format.width, format.height, Bitmap.Config.ARGB_8888)
+    val s = scale.coerceIn(0.1f, 1f)
+    val width = (format.width * s).roundToInt().coerceAtLeast(1)
+    val height = (format.height * s).roundToInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
+    if (s < 1f) canvas.scale(width.toFloat() / format.width, height.toFloat() / format.height)
     val palette = layout.palette
     canvas.drawColor(palette.background)
     val painter = YearPainter(canvas, palette, fonts)
@@ -80,6 +89,24 @@ private class YearPainter(val canvas: Canvas, val palette: YearSharePalette, fon
     val serif: Typeface = fonts.serif
     val sansBold: Typeface = Typeface.create(fonts.sans, Typeface.BOLD)
     val sans: Typeface = fonts.sans
+    private val path = Path()
+    private val scratchRect = RectF()
+    private var markLoaded = false
+    private var markDrawable: Drawable? = null
+
+    /** Inflated once per render and re-tinted per use, instead of once for every filler tile. */
+    fun mark(context: Context): Drawable? {
+        if (!markLoaded) {
+            markLoaded = true
+            markDrawable = runCatching { ContextCompat.getDrawable(context, R.drawable.ic_vayana_mark) }.getOrNull()?.mutate()
+        }
+        return markDrawable
+    }
+
+    fun rect(left: Float, top: Float, right: Float, bottom: Float): RectF = scratchRect.apply { set(left, top, right, bottom) }
+
+    /** The CSS "4px 8px 8px 4px" corners every cover and goal tile shares. */
+    fun coverPath(rect: RectF): Path = path.apply { reset(); addRoundRect(rect, CoverRadii, Path.Direction.CW) }
 
     fun text(
         value: String, x: Float, y: Float, size: Float, color: Int, typeface: Typeface,
@@ -99,9 +126,16 @@ private class YearPainter(val canvas: Canvas, val palette: YearSharePalette, fon
 
     fun ellipsize(value: String, size: Float, typeface: Typeface, maxWidth: Float): String {
         if (measure(value, size, typeface) <= maxWidth) return value
-        var end = value.length
-        while (end > 1 && measure(value.substring(0, end) + "…", size, typeface) > maxWidth) end--
-        return value.substring(0, end) + "…"
+        // Binary search for the longest prefix that still fits with the ellipsis: O(log n) measures, not O(n).
+        var low = 1
+        var high = value.length - 1
+        while (low < high) {
+            val mid = (low + high + 1) ushr 1
+            if (measure(value.substring(0, mid) + "…", size, typeface) <= maxWidth) low = mid else high = mid - 1
+        }
+        var end = low.coerceAtLeast(1)
+        if (end < value.length && Character.isHighSurrogate(value[end - 1])) end--
+        return value.substring(0, end.coerceAtLeast(1)).trimEnd() + "…"
     }
 
     /** Greedy word-wrap up to [maxLines]; ellipsizes the last line if text remains unfit. */
@@ -149,8 +183,7 @@ private class YearPainter(val canvas: Canvas, val palette: YearSharePalette, fon
         unknownAuthor: String,
     ) {
         val (bg, fg) = YearBookCoverColors[book.colorIndex]
-        val radii = floatArrayOf(4f, 4f, 8f, 8f, 8f, 8f, 4f, 4f)
-        val path = Path().apply { addRoundRect(rect, radii, Path.Direction.CW) }
+        val path = coverPath(rect)
         paint.reset(); paint.isAntiAlias = true; paint.color = bg; paint.style = Paint.Style.FILL
         canvas.drawPath(path, paint)
         canvas.save(); canvas.clipPath(path)
@@ -173,7 +206,7 @@ private class YearPainter(val canvas: Canvas, val palette: YearSharePalette, fon
 
     fun fillerTile(context: Context, rect: RectF) {
         fillRoundRect(rect, palette.cardBackground, 4f)
-        val glyph = runCatching { ContextCompat.getDrawable(context, R.drawable.ic_vayana_mark) }.getOrNull()?.mutate() ?: return
+        val glyph = mark(context) ?: return
         glyph.setTint(palette.accent)
         val size = (minOf(rect.width(), rect.height()) * 0.36f).toInt().coerceAtLeast(1)
         val left = (rect.centerX() - size / 2f).toInt()
@@ -184,11 +217,10 @@ private class YearPainter(val canvas: Canvas, val palette: YearSharePalette, fon
     }
 
     fun goalTile(rect: RectF, remaining: Int, toGoal: String) {
-        val radii = floatArrayOf(4f, 4f, 8f, 8f, 8f, 8f, 4f, 4f)
-        val path = Path().apply { addRoundRect(rect, radii, Path.Direction.CW) }
+        val path = coverPath(rect)
         paint.reset(); paint.isAntiAlias = true; paint.color = palette.line; paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2f
-        paint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(8f, 7f), 0f)
+        paint.pathEffect = GoalTileDash
         canvas.drawPath(path, paint)
         val numberSize = minOf(rect.width(), rect.height()) * 0.32f
         text(remaining.formatted(), rect.centerX(), rect.centerY() - 2f, numberSize, palette.accent, serifBold,
@@ -198,9 +230,9 @@ private class YearPainter(val canvas: Canvas, val palette: YearSharePalette, fon
     }
 
     fun vayanaMark(context: Context, left: Float, top: Float, size: Int, color: Int): Float {
-        val glyph = runCatching { ContextCompat.getDrawable(context, R.drawable.ic_vayana_mark) }.getOrNull()?.mutate()
-            ?: return 0f
+        val glyph = mark(context) ?: return 0f
         glyph.setTint(color)
+        glyph.alpha = 255
         glyph.setBounds(left.toInt(), top.toInt(), left.toInt() + size, top.toInt() + size)
         glyph.draw(canvas)
         return size.toFloat()
@@ -219,6 +251,9 @@ private class YearPainter(val canvas: Canvas, val palette: YearSharePalette, fon
     fun eyebrow(value: String, x: Float, y: Float, align: Paint.Align = Paint.Align.LEFT) =
         text(value.uppercase(Locale.getDefault()), x, y, 22f, palette.accent, sansBold, align, letterSpacing = 0.12f)
 }
+
+private val CoverRadii = floatArrayOf(4f, 4f, 8f, 8f, 8f, 8f, 4f, 4f)
+private val GoalTileDash = DashPathEffect(floatArrayOf(8f, 7f), 0f)
 
 private const val StoryLeft = 80f
 private const val StoryRight = 1080f - 80f
@@ -312,7 +347,7 @@ private fun YearPainter.drawStats(context: Context, snapshot: YearInBooksSnapsho
         var y = monthTop + 30f + chipArea
         monthBooks.take(6).forEach { _ ->
             y -= chipSize + 8f
-            fillRoundRect(RectF(columnCenter - chipSize / 2f, y, columnCenter + chipSize / 2f, y + chipSize), palette.accent, chipSize * 0.27f)
+            fillRoundRect(rect(columnCenter - chipSize / 2f, y, columnCenter + chipSize / 2f, y + chipSize), palette.accent, chipSize * 0.27f)
         }
         val labelColor = if (monthBooks.isNotEmpty()) palette.ink else palette.muted
         text(copy.monthAbbreviations[index].take(1), columnCenter, monthTop + 30f + chipArea + 30f, 16f, labelColor, sansBold, Paint.Align.CENTER)
@@ -330,11 +365,11 @@ private fun YearPainter.drawGoalRing(box: RectF, snapshot: YearInBooksSnapshot) 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 22f; strokeCap = Paint.Cap.ROUND
     }
+    val arcBox = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+    val sweep = (step - 8f).coerceAtLeast(1f)
     for (i in 0 until segments) {
-        val startAngle = i * step + 4f - 90f
-        val sweep = (step - 8f).coerceAtLeast(1f)
         paint.color = if (i < filled) palette.accent else palette.line
-        canvas.drawArc(RectF(cx - radius, cy - radius, cx + radius, cy + radius), startAngle, sweep, false, paint)
+        canvas.drawArc(arcBox, i * step + 4f - 90f, sweep, false, paint)
     }
     val percent = (snapshot.bookCount.toFloat() / snapshot.goalDenominator * 100).toInt().coerceIn(0, 999)
     text("$percent%", cx, cy + 6f, 54f, palette.ink, serifBold, Paint.Align.CENTER)
@@ -437,7 +472,7 @@ private fun YearPainter.drawList(context: Context, snapshot: YearInBooksSnapshot
     val segmentWidth = (columnWidth - barGap * (segments - 1)) / segments
     for (i in 0 until segments) {
         val x = columnLeft + i * (segmentWidth + barGap)
-        fillRoundRect(RectF(x, barTop, x + segmentWidth, barTop + 28f), if (i < filled) palette.accent else palette.line, 3f)
+        fillRoundRect(rect(x, barTop, x + segmentWidth, barTop + 28f), if (i < filled) palette.accent else palette.line, 3f)
     }
     val caption = buildString {
         append(snapshot.bookCount.formatted())
@@ -451,10 +486,10 @@ private fun YearPainter.drawList(context: Context, snapshot: YearInBooksSnapshot
     line(listLeft - 40f, 156f, listLeft - 40f, 908f, palette.line, 1f)
     val (rows, _) = sampleEvenly(snapshot.books, 26)
     val rowHeight = (908f - 156f) / rows.size.coerceAtLeast(1)
+    val numberWidth = measure("00", 14f, sansBold) + 16f
     rows.forEachIndexed { index, book ->
         val y = 180f + index * rowHeight
         text("%02d".format(book.order), listLeft, y, 14f, palette.accent, sansBold)
-        val numberWidth = measure("00", 14f, sansBold) + 16f
         val titleText = ellipsize(book.title, 22f, serifBold, 400f)
         text(titleText, listLeft + numberWidth, y, 22f, palette.ink, serifBold)
         val titleWidth = measure("$titleText  ", 22f, serifBold)

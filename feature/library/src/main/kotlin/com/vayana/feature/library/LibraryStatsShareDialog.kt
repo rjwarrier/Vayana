@@ -1,13 +1,14 @@
 package com.vayana.feature.library
 
-import android.graphics.Bitmap
 import android.graphics.Typeface
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -21,20 +22,24 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -98,14 +103,22 @@ internal fun LibraryStatsShareDialog(books: List<Book>, yearlyBooksGoal: Int, on
         unknownAuthor = stringResource(R.string.year_in_books_share_unknown_author),
         monthAbbreviations = monthAbbreviations,
     )
-    val bitmap by produceState<Bitmap?>(null, snapshot, layout, copy, fonts) {
-        value = withContext(Dispatchers.Default) {
-            renderYearInBooksCard(context, layout, snapshot, copy, fonts)
+    val density = LocalDensity.current
+    // Previews are drawn at roughly the pixel size they're shown at (about a third of the 1080px share
+    // image on most phones) and cached per layout, so flipping between layouts is instant after the first
+    // look. The full-size image is only rendered when the reader actually shares.
+    val previews = remember(snapshot, copy, fonts) { mutableStateMapOf<LibraryShareLayout, ImageBitmap>() }
+    LaunchedEffect(layout, previews) {
+        if (layout in previews) return@LaunchedEffect
+        val scale = with(density) { layout.previewMaxWidth.toPx() } / layout.format.width
+        val rendered = withContext(Dispatchers.Default) {
+            renderYearInBooksCard(context, layout, snapshot, copy, fonts, scale = scale)
         }
+        // Compose's ImageBitmap and recorded draw commands share this bitmap. Let GC release it
+        // once all references are gone; leaving the cache does not mean drawing has finished.
+        previews[layout] = rendered.asImageBitmap()
     }
-    // Compose's ImageBitmap and recorded draw commands share this bitmap. Let GC release it
-    // once all references are gone; effect disposal does not mean drawing has finished.
-    val preview = remember(bitmap) { bitmap?.asImageBitmap() }
+    val preview = previews[layout]
     val heightLimit = LocalConfiguration.current.screenHeightDp.dp * 0.9f
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
@@ -120,18 +133,24 @@ internal fun LibraryStatsShareDialog(books: List<Book>, yearlyBooksGoal: Int, on
             ) {
                 Text(stringResource(R.string.library_stats_share_title), style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.fillMaxWidth())
-                if (preview == null) {
-                    CircularProgressIndicator(modifier = Modifier.padding(Spacing.xl))
-                } else {
-                    Image(
-                        bitmap = preview,
-                        contentDescription = stringResource(R.string.library_stats_share_preview_description,
-                            snapshot.bookCount, snapshot.year),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.widthIn(max = if (layout.format == LibraryShareFormat.STORY) 218.dp else 280.dp)
-                            .fillMaxWidth()
-                            .aspectRatio(layout.format.width.toFloat() / layout.format.height),
-                    )
+                // A fixed-size frame for the preview, so the dialog doesn't jump while a layout first renders.
+                Box(
+                    modifier = Modifier.widthIn(max = layout.previewMaxWidth)
+                        .fillMaxWidth()
+                        .aspectRatio(layout.format.width.toFloat() / layout.format.height),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (preview == null) {
+                        CircularProgressIndicator()
+                    } else {
+                        Image(
+                            bitmap = preview,
+                            contentDescription = stringResource(R.string.library_stats_share_preview_description,
+                                snapshot.bookCount, snapshot.year),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
                 Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                     Text(stringResource(R.string.library_stats_share_layout), style = MaterialTheme.typography.labelLarge)
@@ -150,13 +169,21 @@ internal fun LibraryStatsShareDialog(books: List<Book>, yearlyBooksGoal: Int, on
                     }
                     Button(
                         onClick = {
-                            val image = bitmap ?: return@Button
+                            val shared = layout
                             sharing = true
                             failed = false
                             scope.launch {
                                 try {
-                                    context.shareBitmap(image, shareChooser,
-                                        "vayana_year_in_books_${layout.name.lowercase(Locale.ROOT)}", ShareImageFormat.PNG)
+                                    val image = withContext(Dispatchers.Default) {
+                                        renderYearInBooksCard(context, shared, snapshot, copy, fonts)
+                                    }
+                                    try {
+                                        context.shareBitmap(image, shareChooser,
+                                            "vayana_year_in_books_${shared.name.lowercase(Locale.ROOT)}", ShareImageFormat.PNG)
+                                    } finally {
+                                        // Never handed to Compose; the PNG is already written, so free the ~8 MB now.
+                                        image.recycle()
+                                    }
                                     onDismiss()
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
@@ -167,7 +194,7 @@ internal fun LibraryStatsShareDialog(books: List<Book>, yearlyBooksGoal: Int, on
                                 }
                             }
                         },
-                        enabled = bitmap != null && !sharing,
+                        enabled = !sharing,
                         modifier = Modifier.weight(1f),
                     ) { Text(stringResource(R.string.share_card_share_image)) }
                 }
@@ -184,5 +211,9 @@ internal val LibraryShareLayout.label: Int get() = when (this) {
     LibraryShareLayout.LIST -> R.string.library_stats_share_layout_list
     LibraryShareLayout.TIMELINE -> R.string.library_stats_share_layout_timeline
 }
+
+/** The widest the preview is drawn in the dialog; also sets the preview's render resolution. */
+private val LibraryShareLayout.previewMaxWidth: Dp
+    get() = if (format == LibraryShareFormat.STORY) 218.dp else 280.dp
 
 internal data class LibraryShareFonts(val serif: Typeface, val sans: Typeface)
