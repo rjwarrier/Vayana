@@ -197,6 +197,7 @@
     <string name="library_stats_share_layout_timeline">Timeline</string>
     <string name="library_stats_share_preview_description">%1$d books read in %2$d</string>
     <string name="library_stats_share_chooser">Share year in books image</string>
+    <string name="library_stats_share_view_full">View full image</string>
     <string name="library_stats_share_failed">Couldn\'t create the image. Please try again.</string>
     <string name="year_in_books_share_eyebrow_wall">My %1$d in books</string>
     <string name="year_in_books_share_eyebrow_stats">%1$d · Year in books</string>
