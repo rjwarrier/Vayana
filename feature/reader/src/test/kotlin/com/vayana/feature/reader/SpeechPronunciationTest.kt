@@ -4,6 +4,18 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class SpeechPronunciationTest {
+    @Test fun dialogueSoundsUsePronunciationFallbacksAndPreserveSourceOffsets() {
+        val source = "Eh? Aye! Huhhh, ummm, ermm, ughhh, pheww, pssst, tsk, owww, ooops, yikes!"
+        val result = prepareSpeechPronunciation(source, emptyList())
+        assertEquals("ay? eye! huh, um, erm, ugh, phew, psst, tut, ow, oops, yikes!", result.text)
+        assertEquals(0 to 2, result.sourceRange(0, 2))
+        assertEquals(4 to 7, result.sourceRange(4, 7))
+        val ordinary = "They buy layer cakes, ehrenberg, EH AYE and 10 mm."
+        assertEquals(ordinary, prepareSpeechPronunciation(ordinary, emptyList()).text)
+        assertEquals("yes, eh", prepareSpeechPronunciation("aye, eh", listOf(
+            SpeechPronunciation("aye", "yes"), SpeechPronunciation("eh", "eh"))).text)
+    }
+
     @Test
     fun dialogueElisionsSupportStraightAndCurlyApostrophes() {
         for (apostrophe in listOf("'", "’", "‘", "ʼ")) {

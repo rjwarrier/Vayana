@@ -43,6 +43,8 @@ class VayanaApp : Application() {
     @Inject lateinit var settingsRepository: com.vayana.core.datastore.settings.SettingsRepository
     @Inject lateinit var localDeviceName: com.vayana.core.database.repository.LocalDeviceName
     @Inject lateinit var sessionDeviceBackfill: com.vayana.core.sync.history.SessionDeviceBackfill
+    // Initializes recovery of pending Desk uploads even when another screen opens first.
+    @Inject lateinit var readingStateSyncScheduler: com.vayana.core.sync.progress.ReadingStateSyncScheduler
     @Inject @ApplicationScope lateinit var applicationScope: CoroutineScope
 
     internal fun readingWidgetSnapshot(): ReadingWidgetResult =

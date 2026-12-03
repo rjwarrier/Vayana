@@ -131,7 +131,8 @@ class BookRepositoryImpl @Inject constructor(
             // A reading-stats reset counts as local progress at the moment it happened, so older remote
             // progress (from before the reset, on this or another device) can't bring the old stats back.
             val resetAt = tombstoneDao.findBySyncId(readingProgressResetTombstoneId(book.syncId))?.deletedAt ?: 0L
-            val localVersion = maxOf(book.lastReadAt ?: 0L, resetAt)
+            val restartAt = if (book.readingDisposition == "READING") book.dispositionUpdatedAt ?: 0L else 0L
+            val localVersion = maxOf(book.lastReadAt ?: 0L, resetAt, restartAt)
             val remoteVersion = lastReadAt ?: remoteUpdatedAt
             if (localVersion > remoteVersion) {
                 return@withTransaction ReadingProgressMergeResult.LocalNewer to null
@@ -189,6 +190,16 @@ class BookRepositoryImpl @Inject constructor(
             if (remote.addedAt != null) trimReadNextQueueKeepingUpdatedAt()
             true
         }
+    }
+
+    override suspend fun applySyncedReadingDisposition(state: CloudReadingDisposition): Boolean = database.withTransaction {
+        val book = bookDao.findBySyncId(state.syncId) ?: bookDao.findByHash(state.fileHash)
+            ?: return@withTransaction false
+        if (book.fileHash != state.fileHash) return@withTransaction false
+        val merged = book.withSyncedReadingDisposition(state)
+        if (merged == book) return@withTransaction false
+        bookDao.update(merged)
+        true
     }
 
     override suspend fun addReadingTime(id: Long, addedSeconds: Long) {

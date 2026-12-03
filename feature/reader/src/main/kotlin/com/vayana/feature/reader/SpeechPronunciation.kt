@@ -191,25 +191,19 @@ private val RomanLabel = Regex("\\b(?:chapter|ch\\.?|part|book|volume|vol\\.?|se
 // Use conventional short interjections, rather than unrelated literal words such as "hum" and "mum".
 // Android also receives a text hint for these tokens; book corrections still override this default.
 // Do not infer emotion, alter uppercase acronyms, or treat the measurement unit "mm" as a murmur.
-private const val InterjectionPattern = "h+m{2,}|m{3,}|u+h{2,}|a+h{2,}|o+h{2,}|s+h{2,}"
-private val ThinkingMurmur = Regex("h+m{2,}", RegexOption.IGNORE_CASE)
-private val ClosedMurmur = Regex("m{3,}", RegexOption.IGNORE_CASE)
-private val Hesitation = Regex("u+h{2,}", RegexOption.IGNORE_CASE)
-private val Sigh = Regex("a+h{2,}", RegexOption.IGNORE_CASE)
-private val Surprise = Regex("o+h{2,}", RegexOption.IGNORE_CASE)
-private val Hush = Regex("s+h{2,}", RegexOption.IGNORE_CASE)
+private const val InterjectionPattern = "h+m{2,}|m{3,}|u+h{2,}|a+h{2,}|o+h{2,}|s+h{2,}|e+h+|aye|huh+|u+m+|e+r+m+|u+g+h+|p+h+e+w+|p+s+s+t+|t+s+k+|o+w+w+|o+o+p+s+|y+i+k+e+s+"
+private val InterjectionSounds = listOf(
+    "h+m{2,}" to "hmm", "m{3,}" to "mmm", "u+h{2,}" to "uh",
+    "a+h{2,}" to "ah", "o+h{2,}" to "oh", "s+h{2,}" to "shh",
+    "e+h+" to "ay", "aye" to "eye", "huh+" to "huh", "u+m+" to "um",
+    "e+r+m+" to "erm", "u+g+h+" to "ugh", "p+h+e+w+" to "phew",
+    "p+s+s+t+" to "psst", "t+s+k+" to "tut", "o+w+w+" to "ow",
+    "o+o+p+s+" to "oops", "y+i+k+e+s+" to "yikes",
+).map { (pattern, sound) -> Regex(pattern, RegexOption.IGNORE_CASE) to sound }
 
 private fun spokenInterjection(word: String): String {
     if (word == word.uppercase(java.util.Locale.ROOT)) return word
-    return when {
-        ThinkingMurmur.matches(word) -> "hmm"
-        ClosedMurmur.matches(word) -> "mmm"
-        Hesitation.matches(word) -> "uh"
-        Sigh.matches(word) -> "ah"
-        Surprise.matches(word) -> "oh"
-        Hush.matches(word) -> "shh"
-        else -> word
-    }
+    return InterjectionSounds.firstOrNull { (pattern, _) -> pattern.matches(word) }?.second ?: word
 }
 
 /** Local pronunciation corrections keyed by the book's stable sync identity, independently of voice settings. */

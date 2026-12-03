@@ -36,6 +36,7 @@ class RemoteReadingProgressMergerTest {
                 appliedReadNextSyncIds += args[0] as String
                 true
             }
+            "applySyncedReadingDisposition" -> true
             else -> error("Unexpected BookRepository.${method.name}")
         }
     } as BookRepository
@@ -56,6 +57,12 @@ class RemoteReadingProgressMergerTest {
             GenericSyncMergeSummary(created = 1)
         },
     )
+
+    @Test fun silentMergeAppliesDeskChoiceWithoutALocator() = runBlocking {
+        val summary = merger.mergeProgress("""{"books":[{"syncId":"desk","fileHash":"hash","readingDisposition":"READING","dispositionUpdatedAt":300}]}""")
+        assertEquals(listOf("applySyncedReadingDisposition"), repositoryCalls)
+        assertEquals(1, summary.applied)
+    }
 
     @Test
     fun silentMergeAppliesOnlyBookDeletionsAndReadingProgress() = runBlocking {

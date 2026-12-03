@@ -8,6 +8,49 @@ import kotlin.test.assertTrue
 import org.json.JSONObject
 
 class PortableReadingProgressJsonTest {
+    @Test fun deskChoicesSyncWithoutReadingPositionAndIgnoreStaleChoices() {
+        val json = """{"books":[{"syncId":"book","fileHash":"hash","updatedAt":1000}]}"""
+        for (status in listOf("READING", "NOT_READING", "PAUSED", "DNF", "ACTIVE")) {
+            val patch = PortableReadingProgressPatch("hash", null, 0f, null, 200, null, 0,
+                readingDisposition = status, dispositionReason = "choice", dispositionUpdatedAt = 300)
+            val result = patchPortableReadingProgressOnly(json, listOf(patch), 1100)
+            assertEquals(1, result.patched)
+            val parsed = parsePortableReadingProgressSnapshot(result.jsonText)
+            assertTrue(parsed.progresses.isEmpty())
+            assertEquals(status, parsed.dispositions.single().disposition)
+            assertEquals("choice", parsed.dispositions.single().reason)
+            assertEquals(0, patchPortableReadingProgressOnly(result.jsonText,
+                listOf(patch.copy(readingDisposition = "PAUSED", dispositionUpdatedAt = 299)), 1200).patched)
+            assertEquals(0, patchPortableReadingProgressOnly(result.jsonText, listOf(patch), 1200).patched)
+        }
+        assertTrue(parsePortableReadingProgressSnapshot(json).dispositions.isEmpty())
+    }
+
+    @Test fun rereadClearsCompletionAndCannotBeUndoneByOldProgress() {
+        val json = """{"books":[{"syncId":"book","fileHash":"hash","lastLocator":"end","readingPercent":1,"lastReadAt":100,"updatedAt":100,"finishedReadingAt":100}]}"""
+        val restart = PortableReadingProgressPatch("hash", null, 0f, 100, 50, null, 300,
+            readingDisposition = "READING", dispositionUpdatedAt = 200)
+        val result = patchPortableReadingProgressOnly(json, listOf(restart), 300)
+        val book = JSONObject(result.jsonText).getJSONArray("books").getJSONObject(0)
+        assertTrue(book.isNull("finishedReadingAt"))
+        assertTrue(book.isNull("lastLocator"))
+        assertEquals(0.0, book.getDouble("readingPercent"))
+        assertEquals(0, patchPortableReadingProgressOnly(result.jsonText,
+            listOf(restart.copy(lastLocator = "end", readingPercent = 1f, lastReadAt = 150,
+                dispositionUpdatedAt = null)), 400).patched)
+    }
+
+    @Test fun finishingWithoutALocatorLeavesTheDeskOnOtherDevices() {
+        val json = """{"books":[{"syncId":"book","fileHash":"hash","readingDisposition":"READING","dispositionUpdatedAt":100,"readingPercent":0.5,"updatedAt":1000}]}"""
+        val finish = PortableReadingProgressPatch("hash", null, 1f, null, 50, 200, 600,
+            readingDisposition = "ACTIVE", dispositionUpdatedAt = 200)
+        val result = patchPortableReadingProgressOnly(json, listOf(finish), 1100)
+        val parsed = parsePortableReadingProgressSnapshot(result.jsonText).dispositions.single()
+        assertEquals("ACTIVE", parsed.disposition)
+        assertEquals(200L, parsed.finishedReadingAt)
+        assertEquals(1f, parsed.readingPercent)
+    }
+
     @Test fun activeIntervalsAndCoveredIdentityMarkersSurviveBackupAndProgressSync() {
         val logs = listOf(
             PortableReadingSession("paused", "book", 1000, 61000, 20, 10, 20, "1000:11000,51000:61000"),

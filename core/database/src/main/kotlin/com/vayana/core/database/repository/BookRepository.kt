@@ -177,6 +177,9 @@ interface BookRepository {
         pinned: Boolean = false,
     ): Boolean
 
+    /** Applies an explicit Desk status independently of reading-position timestamps. */
+    suspend fun applySyncedReadingDisposition(state: CloudReadingDisposition): Boolean
+
     suspend fun addReadingTime(id: Long, addedSeconds: Long)
 
     suspend fun recordBookOpened(id: Long)

@@ -24,6 +24,7 @@ object SyncSliceVersions {
     private const val BookAliases = "bookAliases"
     private const val Tombstones = "tombstones"
     private val SliceKeys = listOf(
+        "books",
         Annotations, CommunityQuotes, Shelves, ShelfMemberships, ReadingSessions, VocabularyCards,
         WordLookupCounters, BookAliases, Tombstones,
     )
@@ -43,6 +44,11 @@ object SyncSliceVersions {
             (whenClause?.let { " WHEN $it" } ?: "") + " BEGIN $body END"
 
     private val triggers: List<String> = buildList {
+        // Separate names also install these counters when an existing database is opened after an app update.
+        listOf("insert", "update", "delete").forEach { operation ->
+            add("CREATE TRIGGER IF NOT EXISTS `reading_state_version_books_$operation` AFTER ${operation.uppercase()} ON `books` BEGIN ${bump(listOf("books"))} END")
+        }
+        add("CREATE TRIGGER IF NOT EXISTS `reading_state_book_membership` AFTER UPDATE ON `books` WHEN OLD.`isDeleted` IS NOT NEW.`isDeleted` BEGIN ${bump(BookDependents)} END")
         add(trigger("annotations", "insert", bump(listOf(CommunityQuotes), isQuote("NEW")) + bump(listOf(Annotations), "NOT ${isQuote("NEW")}")))
         add(trigger("annotations", "delete", bump(listOf(CommunityQuotes), isQuote("OLD")) + bump(listOf(Annotations), "NOT ${isQuote("OLD")}")))
         add(

@@ -17,6 +17,7 @@ dependencies {
     implementation(project(":core:filesystem"))
 
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.work.runtime.ktx)
 
     testImplementation(kotlin("test"))
     testImplementation(libs.kotlinx.coroutines.test)

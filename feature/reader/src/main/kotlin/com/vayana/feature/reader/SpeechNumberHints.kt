@@ -90,4 +90,4 @@ private val MeasurePattern = Regex("(?<![\\p{L}\\p{N}_.,])([+-]?\\d+(?:\\.\\d+)?
 private val TimePattern = Regex("(?<![\\p{L}\\p{N}.:])([01]?\\d|2[0-3]):([0-5]\\d)(?![\\p{L}\\p{N}:])")
 private val ClockPrefix = Regex("\\b(?:at|around|by|until|from|to)\\s*$", RegexOption.IGNORE_CASE)
 private val ClockSuffix = Regex("^\\s*[ap]\\s*\\.?\\s*m\\b", RegexOption.IGNORE_CASE)
-private val InterjectionTextPattern = Regex("(?<![\\p{L}\\p{N}_])(?:hmm|mmm|shh)(?![\\p{L}\\p{N}_])")
+private val InterjectionTextPattern = Regex("(?<![\\p{L}\\p{N}_])(?:hmm|mmm|shh|ay|eye|huh|um|erm|ugh|phew|psst|tut|ow|oops|yikes|ah|oh|uh)(?![\\p{L}\\p{N}_])")

@@ -101,7 +101,12 @@ class ReadingProgressOnlySyncer @Inject constructor(
     private val syncOperationCoordinator: SyncOperationCoordinator,
     private val syncedSnapshotSliceDao: com.vayana.core.database.dao.SyncedSnapshotSliceDao,
     private val syncDataUsageLog: SyncDataUsageLog,
+    private val freshness: ReadingSyncFreshness = ReadingSyncFreshness(),
 ) {
+    private val cachedBooks = VersionedReadingSyncCache<List<com.vayana.core.database.model.Book>>()
+    private val cachedSessions = VersionedReadingSyncCache<List<PortableReadingSession>>()
+    private val cachedCounters = VersionedReadingSyncCache<List<PortableWordLookupCounter>>()
+    private val cachedTombstones = VersionedReadingSyncCache<List<PortableTombstone>>()
     private val lastSyncedAtMillis = AtomicLong(0L)
     private val lastAppliedRemoteSha = AtomicReference<String?>(null)
 
@@ -113,6 +118,7 @@ class ReadingProgressOnlySyncer @Inject constructor(
         syncOperationCoordinator.run {
             val startedAt = System.nanoTime()
             val result = runSync(force)
+            if (result.status.isSuccessfulReadingSync()) freshness.markRefreshed()
             // Runs that moved something get a timing log (like full sync's); the frequent "nothing to do" runs don't.
             if (result.status in LoggedStatuses) {
                 diagnosticsLogStore.record(
@@ -134,6 +140,9 @@ class ReadingProgressOnlySyncer @Inject constructor(
         }
 
     private suspend fun runSync(force: Boolean): ReadingProgressSyncResult = withContext(dispatchers.io) {
+        if (!force && freshness.isFresh()) {
+            return@withContext ReadingProgressSyncResult(ReadingProgressSyncStatus.THROTTLED)
+        }
         val now = System.currentTimeMillis()
         val previousSync = lastSyncedAtMillis.get()
         if ((!force && now - previousSync < MinSyncIntervalMillis) || !lastSyncedAtMillis.compareAndSet(previousSync, now)) {
@@ -153,7 +162,8 @@ class ReadingProgressOnlySyncer @Inject constructor(
                 )
             }
         try {
-            val localBooks = bookRepository.observeAll().first()
+            val versions = syncedSnapshotSliceDao.getSliceVersions().associate { it.sliceKey to it.version }
+            val localBooks = cachedBooks.get(versions["books"]) { bookRepository.observeAll().first() }
             val bookSyncIdsByLocalId = localBooks.associate { it.id to it.syncId }
             val bookFileHashesByLocalId = localBooks.associate { it.id to it.fileHash }
             val patches = localBooks.map { book ->
@@ -167,15 +177,22 @@ class ReadingProgressOnlySyncer @Inject constructor(
                     totalReadingSeconds = book.totalReadingSeconds,
                     readNextAddedAt = book.readNextAddedAt,
                     readNextUpdatedAt = book.readNextUpdatedAt,
-                                readNextPinned = book.readNextPinned,
+                    readNextPinned = book.readNextPinned,
+                    readingDisposition = book.readingDisposition,
+                    dispositionReason = book.dispositionReason,
+                    dispositionUpdatedAt = book.dispositionUpdatedAt,
                 )
             }
-            val readingSessions = readingSessionRepository.observeAll().first()
-                .mapNotNull { it.toPortable(bookSyncIdsByLocalId, bookFileHashesByLocalId) }
-            val wordLookupCounters = wordLookupStatRepository.getAllForSync().map { it.toPortable() }
-            val tombstones = tombstoneDao.getAll()
-                .filter { tombstone -> isSyncedWithReadingProgress(tombstone.entityType) }
-                .map { it.toPortable() }
+            val readingSessions = cachedSessions.get(versions["readingSessions"]) {
+                readingSessionRepository.observeAll().first()
+                    .mapNotNull { it.toPortable(bookSyncIdsByLocalId, bookFileHashesByLocalId) }
+            }
+            val wordLookupCounters = cachedCounters.get(versions["wordLookupCounters"]) {
+                wordLookupStatRepository.getAllForSync().map { it.toPortable() }
+            }
+            val tombstones = cachedTombstones.get(versions["tombstones"]) {
+                tombstoneDao.getAll().filter { isSyncedWithReadingProgress(it.entityType) }.map { it.toPortable() }
+            }
             val localFingerprint = listOf(bookSyncIdsByLocalId, bookFileHashesByLocalId, patches, readingSessions, wordLookupCounters, tombstones).hashCode()
 
             var lastFailure: Throwable? = null
@@ -233,6 +250,9 @@ class ReadingProgressOnlySyncer @Inject constructor(
                     }
                     pulled = pullRemoteTombstones(remoteSnapshot.jsonFor(RemotePortableSnapshotSlice.Tombstones))
                     val parsedBooks = parseAttempt.getOrThrow()
+                    for (state in parsedBooks.dispositions) {
+                        if (bookRepository.applySyncedReadingDisposition(state)) pulled += 1
+                    }
                     pulled += pullRemoteProgress(
                         progresses = parsedBooks.progresses,
                         syncedDeviceLabel = parsedBooks.deviceLabel,

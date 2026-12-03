@@ -90,6 +90,10 @@ object FullSyncChangeTracker {
 
 /** Room creates tables on a fresh install, while this callback installs their non-Room triggers. */
 object FullSyncChangeTrackerCallback : RoomDatabase.Callback() {
+    override fun onOpen(connection: SQLiteConnection) {
+        SyncSliceVersions.create(connection)
+    }
+
     override fun onCreate(connection: SQLiteConnection) {
         FullSyncChangeTracker.create(connection)
         SyncSliceVersions.create(connection)

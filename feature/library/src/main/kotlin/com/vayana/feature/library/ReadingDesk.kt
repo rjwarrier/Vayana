@@ -35,6 +35,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.vayana.core.database.model.*
 import com.vayana.core.database.repository.*
 import com.vayana.core.datastore.settings.*
@@ -82,13 +83,16 @@ internal fun deskSuggestedBooks(all: List<Book>, current: List<Book>, limit: Int
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ReadingDeskViewModel @Inject constructor(resolved: ResolvedBooks,
     private val books: BookRepository, private val sessions: ReadingSessionRepository,
-    private val settings: SettingsRepository, val timer: PhysicalReadingTimerController) : ViewModel() {
+    private val settings: SettingsRepository, val timer: PhysicalReadingTimerController,
+    private val syncScheduler: com.vayana.core.sync.progress.ReadingStateSyncScheduler) : ViewModel() {
+    val readingSyncStatus = syncScheduler.status
     private val retries = MutableStateFlow(0)
     fun retry() { retries.value += 1 }
     val showToday = settings.observe(SettingsRegistry.TodayCardEnabled).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val goal = settings.observe(SettingsRegistry.DailyReadingGoalMinutes).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 20)
-    internal val state = retries.flatMapLatest { combine(resolved.all, settings.snapshot) { all, prefs ->
-        DeskState(loading = false, all = all, current = deskBooks(all, prefs.finishedFraction))
+    internal val state = retries.flatMapLatest { combine(resolved.all,
+        settings.snapshot.map { it.finishedFraction }.distinctUntilChanged()) { all, threshold ->
+        DeskState(loading = false, all = all, current = deskBooks(all, threshold))
     }.catch { emit(DeskState(loading = false, failed = true)) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DeskState())
     var busy by mutableStateOf(false); private set
@@ -106,19 +110,28 @@ class ReadingDeskViewModel @Inject constructor(resolved: ResolvedBooks,
         val fresh = requireNotNull(books.getById(book.id))
         require(!fresh.isFinished())
         books.updateDisposition(book.id, "READING", null)
+        publishDeskStatus()
     }
     suspend fun notReading(book: Book) {
         require(timer.session.value?.bookId != book.id)
         books.updateDisposition(book.id, "NOT_READING", null)
+        publishDeskStatus()
     }
     suspend fun disposition(book: Book, finish: Boolean) {
         require(timer.session.value?.bookId != book.id)
         if (finish) books.markFinished(book.id) else books.updateDisposition(book.id, "PAUSED", null)
+        publishDeskStatus()
     }
+    private suspend fun publishDeskStatus() {
+        syncScheduler.requestPublish()
+    }
+    fun refresh() = syncScheduler.requestRefresh()
+    fun retrySync() { viewModelScope.launch { syncScheduler.requestPublish() } }
     internal suspend fun physicalLog(book: Book, id: String, log: ManualPhysicalReadingSession, update: Boolean) {
         require(timer.session.value == null)
         books.recordPhysicalReadingSession(book.id, id, log.startedAt, log.endedAt, log.durationSeconds,
             log.startPage, log.endPage, log.pageCount, update)
+        publishDeskStatus()
     }
     suspend fun log(book: Book, id: String, minutes: Int, endedAt: Long, percent: Float?) {
         val fresh = requireNotNull(books.getById(book.id))
@@ -126,9 +139,13 @@ class ReadingDeskViewModel @Inject constructor(resolved: ResolvedBooks,
         require(timer.session.value == null)
         val seconds = minutes * 60L
         books.recordExternalReadingSession(book.id, id, endedAt - seconds * 1000, endedAt, seconds, percent)
+        publishDeskStatus()
     }
     fun history(id: Long) = sessions.observeForBook(id)
-    suspend fun deleteSession(book: Book, id: String) { sessions.deletePhysicalSession(book.id, id) }
+    suspend fun deleteSession(book: Book, id: String) {
+        sessions.deletePhysicalSession(book.id, id)
+        publishDeskStatus()
+    }
     suspend fun goal(minutes: Int) { settings.update(SettingsRegistry.DailyReadingGoalMinutes, minutes) }
 }
 
@@ -139,6 +156,14 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
     onWords: () -> Unit, onHighlights: () -> Unit,
     vm: ReadingDeskViewModel = hiltViewModel(),
     libraryViewModel: LibraryViewModel = hiltViewModel()) {
+    val refreshScope = rememberCoroutineScope()
+    LifecycleResumeEffect(vm) {
+        val refreshJob = refreshScope.launch {
+            while (true) { vm.refresh(); kotlinx.coroutines.delay(60_000) }
+        }
+        onPauseOrDispose { refreshJob.cancel() }
+    }
+    val readingSyncStatus by vm.readingSyncStatus.collectAsStateWithLifecycle()
     val fullSyncRecommended by libraryViewModel.fullSyncRecommended.collectAsStateWithLifecycle()
     val syncProgress by libraryViewModel.syncProgress.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -218,6 +243,12 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
         LazyVerticalGrid(columns = GridCells.Adaptive(320.dp), state = gridState, modifier = Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(
             start = Paddings.screenHorizontal, end = Paddings.screenHorizontal, top = Spacing.sm,
             bottom = Spacing.xl + LocalFloatingNavigationInset.current), horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            if (readingSyncStatus !in setOf(com.vayana.core.sync.progress.ReadingStateSyncStatus.IDLE,
+                    com.vayana.core.sync.progress.ReadingStateSyncStatus.DISABLED)) {
+                item(key = "reading-sync-status", span = { GridItemSpan(maxLineSpan) }) {
+                    DeskSyncStatus(readingSyncStatus, vm::retrySync)
+                }
+            }
             if (showToday) deskSection("today", revealedItems, 0) { TodayCard(showContinue = false, onGoal = { goalDialog = true }, onDetails = onStatistics, onContinue = { onRead(it.id) }, onWords = onWords, onHighlights = onHighlights) }
             if (!showToday) deskSection("goal", revealedItems, 1) {
                 TextButton(onClick = { goalDialog = true }) { Text(stringResource(R.string.desk_goal)) }

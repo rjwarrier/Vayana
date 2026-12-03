@@ -71,6 +71,7 @@ class ReadingDashboardViewModel @Inject constructor(
     highlights: HighlightReviewRepository,
     words: VocabularyCardRepository,
     private val books: BookRepository,
+    private val syncScheduler: com.vayana.core.sync.progress.ReadingStateSyncScheduler,
     dispatchers: DispatcherProvider,
 ) : ViewModel() {
     val enabled = settings.observe(SettingsRegistry.TodayCardEnabled)
@@ -129,11 +130,24 @@ class ReadingDashboardViewModel @Inject constructor(
         val current = orderedReadNext(books.observeAll().first()).map { it.id }.toMutableList()
         val from = current.indexOf(id)
         val to = from + delta
-        if (from >= 0 && to in current.indices) { current.add(to, current.removeAt(from)); books.reorderReadNext(current) }
+        if (from >= 0 && to in current.indices) {
+            current.add(to, current.removeAt(from))
+            books.reorderReadNext(current)
+            syncScheduler.requestPublish()
+        }
     }
-    fun pin(book: Book) = mutate { books.pinReadNext(book.id, !book.readNextPinned) }
-    fun remove(id: Long) = mutate { books.setReadNext(id, false) }
-    suspend fun disposition(id: Long, status: String, reason: String?) { books.updateDisposition(id, status, reason) }
+    fun pin(book: Book) = mutate {
+        books.pinReadNext(book.id, !book.readNextPinned)
+        syncScheduler.requestPublish()
+    }
+    fun remove(id: Long) = mutate {
+        books.setReadNext(id, false)
+        syncScheduler.requestPublish()
+    }
+    suspend fun disposition(id: Long, status: String, reason: String?) {
+        books.updateDisposition(id, status, reason)
+        syncScheduler.requestPublish()
+    }
 }
 
 internal data class ReadingDay(val date: LocalDate, val start: Long, val zone: ZoneId = ZoneId.systemDefault())

@@ -70,6 +70,9 @@ internal class RemoteReadingProgressMerger(
         var skipped = 0
         val appliedSyncIds = linkedSetOf<String>()
         val conflicts = ArrayList<PortableSyncConflict>()
+        remoteSnapshot.dispositions.forEach { state ->
+            if (bookRepository.applySyncedReadingDisposition(state)) applied += 1
+        }
         remoteSnapshot.readNextStates.forEach { state ->
             if (bookRepository.applySyncedReadNext(
                     syncId = state.syncId,

@@ -534,6 +534,8 @@ class LibraryViewModel @Inject constructor(
     private val syncedBookDeletionApplier: SyncedBookDeletionApplier,
     private val permanentDeletionNotices: PermanentDeletionNotices,
     private val readingProgressOnlySyncer: ReadingProgressOnlySyncer,
+    private val readingStateSyncScheduler: com.vayana.core.sync.progress.ReadingStateSyncScheduler,
+    private val readingSyncFreshness: com.vayana.core.sync.progress.ReadingSyncFreshness,
     private val syncDataUsageLog: SyncDataUsageLog,
     private val remoteBookDeletionNotices: RemoteBookDeletionNotices,
     private val resolvedBooks: ResolvedBooks,
@@ -874,7 +876,7 @@ class LibraryViewModel @Inject constructor(
                 return@launch
             }
             if (bumped.isNotEmpty()) readNextBumpedEvents.emit(bumped)
-            readingProgressOnlySyncer.syncReadingProgress(force = true)
+            readingStateSyncScheduler.requestPublish()
         }
     }
 
@@ -1275,6 +1277,13 @@ class LibraryViewModel @Inject constructor(
         showProgress: Boolean = true,
         launchReadingProgressBookId: Long? = null,
     ): GitHubSyncNowResult = syncOperationCoordinator.run {
+        if (mode == GitHubSyncMode.READING_PROGRESS_PULL_ONLY && launchReadingProgressBookId != null && readingSyncFreshness.isFresh()) {
+            return@run GitHubSyncNowResult.Complete(
+                uploaded = 0, failed = 0, progressUpdated = 0, cloudBooksCreated = 0, cloudBooksUpdated = 0,
+                conflicts = 0, skipped = 1, pullFailed = false, metadataSynced = true,
+                launchProgressCheckOutcome = LaunchProgressCheckOutcome.SKIPPED_FRESH_MARKER,
+            )
+        }
         val log = when (mode) {
             GitHubSyncMode.FULL -> FullSyncLog("Full sync")
             GitHubSyncMode.READING_PROGRESS_ONLY -> FullSyncLog("Progress sync")
@@ -1309,6 +1318,11 @@ class LibraryViewModel @Inject constructor(
             fullSyncLog = null
         }
         log?.let { recordFullSyncLog(it, result.fullSyncOutcome(), result) }
+        if (result is GitHubSyncNowResult.Complete && !result.pullFailed && result.metadataSynced &&
+            result.failed == 0 && (mode != GitHubSyncMode.READING_PROGRESS_PULL_ONLY ||
+                result.launchProgressCheckOutcome in setOf(LaunchProgressCheckOutcome.CHECKED, LaunchProgressCheckOutcome.SKIPPED_UNCHANGED_REMOTE))) {
+            readingSyncFreshness.markRefreshed()
+        }
         if (mode == GitHubSyncMode.FULL && result.isCompleteFullSync()) {
             withContext(dispatchers.io) { fullSyncStateDao.markSatisfied() }
         }
@@ -2364,6 +2378,9 @@ class LibraryViewModel @Inject constructor(
                             readNextAddedAt = book.readNextAddedAt,
                             readNextUpdatedAt = book.readNextUpdatedAt,
                             readNextPinned = book.readNextPinned,
+                            readingDisposition = book.readingDisposition,
+                            dispositionReason = book.dispositionReason,
+                            dispositionUpdatedAt = book.dispositionUpdatedAt,
                         )
                     },
                     exportedAt = System.currentTimeMillis(),

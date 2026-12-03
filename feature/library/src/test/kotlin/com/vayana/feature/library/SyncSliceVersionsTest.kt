@@ -53,7 +53,7 @@ class SyncSliceVersionsTest {
     fun writesBumpOnlyTheSlicesTheyChange() = runBlocking {
         val book = books.insertOfflineBook("Paper", null, BookFormat.PHYSICAL, null, null)
         var before = versions()
-        assertEquals(9, before.size)
+        assertEquals(10, before.size)
 
         database.annotationDao().insert(annotation(book.id, "note-1", "epubcfi(/6/2)"))
         assertEquals(setOf("annotations"), changedSince(before))
@@ -74,11 +74,11 @@ class SyncSliceVersionsTest {
         before = versions()
         val row = database.bookDao().getById(book.id)!!
         database.bookDao().update(row.copy(title = "Renamed"))
-        assertEquals(emptySet(), changedSince(before)) // a title isn't in any slice
+        assertEquals(setOf("books"), changedSince(before))
 
         database.bookDao().update(row.copy(fileHash = "physical:other"))
         assertEquals(
-            setOf("annotations", "communityQuotes", "shelfMemberships", "readingSessions", "vocabularyCards"),
+            setOf("books", "annotations", "communityQuotes", "shelfMemberships", "readingSessions", "vocabularyCards"),
             changedSince(before),
         )
     }
@@ -99,6 +99,17 @@ class SyncSliceVersionsTest {
         assertEquals(setOf("wordLookupCounters"), changedSince(before))
         counters.recordLookup("serendipity", "phone")
         assertEquals(5, database.wordLookupStatDao().getAllForSync().single().count)
+    }
+
+    @Test fun deletingAndRestoringBooksInvalidatesCachedSessionIdentities() = runBlocking {
+        val book = books.insertOfflineBook("Paper", null, BookFormat.PHYSICAL, null, null)
+        val row = requireNotNull(database.bookDao().getById(book.id))
+        var before = versions()
+        database.bookDao().update(row.copy(isDeleted = true))
+        kotlin.test.assertTrue(changedSince(before).containsAll(setOf("books", "readingSessions")))
+        before = versions()
+        database.bookDao().update(row.copy(isDeleted = false))
+        kotlin.test.assertTrue(changedSince(before).containsAll(setOf("books", "readingSessions")))
     }
 
     private suspend fun versions(): Map<String, Long> =

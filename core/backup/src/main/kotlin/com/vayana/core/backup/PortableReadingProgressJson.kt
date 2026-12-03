@@ -3,6 +3,7 @@ package com.vayana.core.backup
 import com.vayana.core.database.model.BookFormat
 import com.vayana.core.database.model.BookSource
 import com.vayana.core.database.model.PhysicalBookOwnership
+import com.vayana.core.database.repository.CloudReadingDisposition
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -23,6 +24,7 @@ data class PortableReadingProgressSnapshot(
     val exportedAt: Long?,
     val progresses: List<PortableReadingProgress>,
     val readNextStates: List<PortableReadNextState> = emptyList(),
+    val dispositions: List<CloudReadingDisposition> = emptyList(),
 )
 
 data class PortableReadNextState(
@@ -98,6 +100,9 @@ data class PortableReadingProgressPatch(
     val readNextAddedAt: Long? = null,
     val readNextUpdatedAt: Long? = null,
     val readNextPinned: Boolean = false,
+    val readingDisposition: String = "ACTIVE",
+    val dispositionReason: String? = null,
+    val dispositionUpdatedAt: Long? = null,
 )
 
 data class PortableReadingProgressPatchResult(
@@ -162,12 +167,32 @@ fun patchPortableReadingProgressOnly(
             bookPatched = true
         }
 
+        val dispositionVersion = patch.dispositionUpdatedAt ?: 0L
+        val remoteDispositionVersion = book.optPositiveLongOrNull("dispositionUpdatedAt") ?: 0L
+        if (dispositionVersion > remoteDispositionVersion &&
+            patch.readingDisposition in setOf("ACTIVE", "READING", "PAUSED", "DNF", "NOT_READING")) {
+            book.put("readingDisposition", patch.readingDisposition)
+            book.putNullable("dispositionReason", patch.dispositionReason)
+            book.put("dispositionUpdatedAt", dispositionVersion)
+            book.put("updatedAt", maxOf(book.optLong("updatedAt", 0L), dispositionVersion))
+            if (((patch.readingDisposition == "READING" && patch.finishedReadingAt == null) || patch.finishedReadingAt != null) &&
+                dispositionVersion >= (book.optPositiveLongOrNull("lastReadAt") ?: 0L) && patch.readingPercent in 0f..1f) {
+                book.putNullable("startedReadingAt", patch.startedReadingAt)
+                book.putNullable("finishedReadingAt", patch.finishedReadingAt)
+                book.putNullable("lastLocator", patch.lastLocator)
+                book.put("readingPercent", patch.readingPercent.toDouble())
+                book.putNullable("lastReadAt", maxOf(patch.lastReadAt ?: 0L, dispositionVersion))
+            }
+            bookPatched = true
+        }
         val localProgressVersion = patch.lastReadAt ?: 0L
         val validProgress = !patch.lastLocator.isNullOrBlank() &&
             patch.lastLocator.length <= MaxLocatorChars &&
             patch.readingPercent.isFinite() &&
             localProgressVersion > 0L
-        if (validProgress && localProgressVersion > remoteProgressVersion) {
+        val restartVersion = if (book.optString("readingDisposition") == "READING")
+            book.optLong("dispositionUpdatedAt", 0L) else 0L
+        if (validProgress && localProgressVersion > maxOf(remoteProgressVersion, restartVersion, book.optLong("lastReadAt", 0L))) {
             book.put("lastLocator", patch.lastLocator)
             book.put("readingPercent", patch.readingPercent.coerceIn(0f, 1f).toDouble())
             book.putNullable("lastReadAt", patch.lastReadAt)
@@ -459,10 +484,22 @@ fun parsePortableReadingProgressSnapshot(jsonText: String): PortableReadingProgr
     require(books.length() <= MaxPortableProgressBooks) { "Portable snapshot has too many books" }
     val progresses = ArrayList<PortableReadingProgress>()
     val readNextStates = ArrayList<PortableReadNextState>()
+    val dispositions = ArrayList<CloudReadingDisposition>()
     for (index in 0 until books.length()) {
         val book = books.optJSONObject(index) ?: continue
         val syncId = book.optBoundedString("syncId", MaxSyncIdChars) ?: continue
         val fileHash = book.optBoundedString("fileHash", MaxFileHashChars) ?: continue
+        if (book.optBoolean("isDeleted", false)) continue
+        val dispositionUpdatedAt = book.optPositiveLongOrNull("dispositionUpdatedAt")
+        val disposition = book.optString("readingDisposition", "ACTIVE")
+        if (dispositionUpdatedAt != null && disposition in setOf("ACTIVE", "READING", "PAUSED", "DNF", "NOT_READING")) {
+            dispositions += CloudReadingDisposition(
+                syncId, fileHash, disposition, book.optBoundedString("dispositionReason", 2000), dispositionUpdatedAt,
+                book.optPositiveLongOrNull("startedReadingAt"), book.optPositiveLongOrNull("finishedReadingAt"),
+                book.optDouble("readingPercent", 0.0).toFloat(), book.optBoundedString("lastLocator", MaxLocatorChars),
+                book.optPositiveLongOrNull("lastReadAt"),
+            )
+        }
         val readNextAddedAt = book.optPositiveLongOrNull("readNextAddedAt")
         val readNextUpdatedAt = book.optPositiveLongOrNull("readNextUpdatedAt") ?: readNextAddedAt
         if (readNextUpdatedAt != null) {
@@ -493,6 +530,7 @@ fun parsePortableReadingProgressSnapshot(jsonText: String): PortableReadingProgr
         exportedAt = root.optPositiveLongOrNull("exportedAt"),
         progresses = progresses,
         readNextStates = readNextStates,
+        dispositions = dispositions,
     )
 }
 

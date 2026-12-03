@@ -81,4 +81,10 @@
     <string name="desk_chart_goal">Goal: %1$d min</string>
     <string name="desk_from_library">Suggestions from your library</string>
     <string name="desk_add_from_library">Add from Library</string>
+    <string name="desk_sync_syncing">Syncing reading activity…</string>
+    <string name="desk_sync_synced">Reading activity synced</string>
+    <string name="desk_sync_waiting">Reading changes saved · waiting to sync</string>
+    <string name="desk_sync_failed">Couldn’t sync reading activity</string>
+    <string name="desk_sync_setup">Reading sync needs setup · check sync settings</string>
+    <string name="desk_sync_retry">Retry</string>
 </resources>
