@@ -164,24 +164,51 @@ internal val YearBookCoverColors: List<Pair<Int, Int>> = listOf(
     0xFF2E4058.toInt() to 0xFFE2C97E.toInt(),
 )
 
-/** What a wall or mosaic grid cell draws: a real book, a "to goal" placeholder, or a decorative filler tile. */
-internal sealed interface YearGridSlot {
-    data class BookSlot(val book: YearBook) : YearGridSlot
-    data class GoalSlot(val remaining: Int) : YearGridSlot
-    data object FillerSlot : YearGridSlot
+/** A wall grid sized to its books: [columns] across, [rows] down, every cell [cellWidth] × [cellHeight]. */
+internal data class YearWallGrid(val columns: Int, val rows: Int, val cellWidth: Float, val cellHeight: Float)
+
+/**
+ * The largest 2:3 cover cells that fit [count] books into [width] × [height] with [gap] between them, so the
+ * wall never needs empty filler tiles: the last row just holds fewer books (the layout centres it).
+ */
+internal fun yearWallGrid(
+    count: Int,
+    width: Float,
+    height: Float,
+    gap: Float,
+    maxColumns: Int = 5,
+    aspect: Float = 1.5f,
+    maxCellWidth: Float = 440f,
+): YearWallGrid {
+    if (count <= 0) return YearWallGrid(0, 0, 0f, 0f)
+    var best = YearWallGrid(1, count, 0f, 0f)
+    for (columns in 1..minOf(maxColumns, count)) {
+        val rows = (count + columns - 1) / columns
+        val cellWidth = minOf((width - gap * (columns - 1)) / columns, (height - gap * (rows - 1)) / rows / aspect, maxCellWidth)
+        if (cellWidth > best.cellWidth) best = YearWallGrid(columns, rows, cellWidth, cellWidth * aspect)
+    }
+    return best
 }
 
-/** Lays [books] into a [columns]-wide grid up to [rows], reserving a trailing goal tile when [goalRemaining] > 0. */
-internal fun yearGridSlots(books: List<YearBook>, columns: Int, rows: Int, goalRemaining: Int): Pair<List<YearGridSlot>, Boolean> {
-    val capacity = columns * rows
-    val wantsGoalTile = goalRemaining > 0
-    val bookCapacity = if (wantsGoalTile) capacity - 1 else capacity
-    val (sample, complete) = sampleEvenly(books, bookCapacity)
-    val slots = ArrayList<YearGridSlot>(capacity)
-    sample.forEach { slots += YearGridSlot.BookSlot(it) }
-    if (wantsGoalTile) slots += YearGridSlot.GoalSlot(goalRemaining)
-    while (slots.size < capacity) slots += YearGridSlot.FillerSlot
-    return slots to complete
+/**
+ * How many books go in each full-bleed mosaic row so [count] books exactly fill the square: rows differ by at most
+ * one book, and the row count keeps tiles closest to a 4:5 cover shape.
+ */
+internal fun yearMosaicRows(count: Int, maxRows: Int = 4, targetAspect: Float = 0.8f): List<Int> {
+    if (count <= 0) return emptyList()
+    var bestRows = listOf(count)
+    var bestScore = Float.MAX_VALUE
+    for (rows in 1..minOf(maxRows, count)) {
+        val base = count / rows
+        val extra = count % rows
+        // Longer rows go to the middle, behind the title band, so the top and bottom rows keep the bigger tiles.
+        val order = (0 until rows).sortedBy { kotlin.math.abs(it - (rows - 1) / 2f) }
+        val sizes = IntArray(rows) { base }
+        order.take(extra).forEach { sizes[it]++ }
+        val score = sizes.maxOf { perRow -> kotlin.math.abs(kotlin.math.ln((rows.toFloat() / perRow) / targetAspect)) }
+        if (score < bestScore) { bestScore = score; bestRows = sizes.toList() }
+    }
+    return bestRows
 }
 
 /** Packs books spine-by-spine across up to [maxRows] shelves, proportioning width and height by page count. */

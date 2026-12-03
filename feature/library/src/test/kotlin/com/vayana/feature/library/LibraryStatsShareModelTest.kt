@@ -121,15 +121,27 @@ class LibraryStatsShareModelTest {
     }
 
     @Test
-    fun gridSlotsReserveATrailingGoalTileOnlyWhenBooksAreStillNeeded() {
-        val books = (1..19).map { book(it.toLong(), "A", finishedAt(2026, 1, 1)) }
-            .let { yearInBooksSnapshot(it, goal = 24, zone = zone, year = 2026) }.books
-        val (slots, complete) = yearGridSlots(books, columns = 5, rows = 4, goalRemaining = 5)
-        assertTrue(complete)
-        assertEquals(20, slots.size)
-        assertEquals(19, slots.count { it is YearGridSlot.BookSlot })
-        assertTrue(slots.last() is YearGridSlot.GoalSlot)
-        assertEquals(5, (slots.last() as YearGridSlot.GoalSlot).remaining)
+    fun wallGridHasNoEmptyRowsAndFitsItsArea() {
+        for (count in 1..20) {
+            val grid = yearWallGrid(count, width = 920f, height = 1362f, gap = 20f)
+            assertTrue(grid.columns * grid.rows >= count, "room for all $count")
+            assertTrue((grid.rows - 1) * grid.columns < count, "no empty row for $count")
+            assertTrue(grid.columns * grid.cellWidth + (grid.columns - 1) * 20f <= 920.5f)
+            assertTrue(grid.rows * grid.cellHeight + (grid.rows - 1) * 20f <= 1362.5f)
+        }
+        assertEquals(0, yearWallGrid(0, 920f, 1362f, 20f).columns)
+    }
+
+    @Test
+    fun mosaicRowsHoldExactlyTheBooksWithNoEmptyTiles() {
+        for (count in 1..20) {
+            val rows = yearMosaicRows(count)
+            assertEquals(count, rows.sum())
+            assertTrue(rows.all { it >= 1 })
+            assertTrue(rows.max() - rows.min() <= 1)
+        }
+        assertEquals(listOf(5, 5, 5, 5), yearMosaicRows(20))
+        assertTrue(yearMosaicRows(0).isEmpty())
     }
 
     @Test

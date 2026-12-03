@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -292,31 +291,6 @@ private class YearPainter(
         canvas.drawPath(path, paint)
     }
 
-    fun fillerTile(context: Context, rect: RectF) {
-        fillRoundRect(rect, palette.cardBackground, 4f)
-        val glyph = mark(context) ?: return
-        glyph.setTint(palette.accent)
-        val size = (minOf(rect.width(), rect.height()) * 0.36f).toInt().coerceAtLeast(1)
-        val left = (rect.centerX() - size / 2f).toInt()
-        val top = (rect.centerY() - size / 2f).toInt()
-        glyph.setBounds(left, top, left + size, top + size)
-        glyph.alpha = 190
-        glyph.draw(canvas)
-    }
-
-    fun goalTile(rect: RectF, remaining: Int, toGoal: String) {
-        val path = coverPath(rect)
-        paint.reset(); paint.isAntiAlias = true; paint.color = palette.line; paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 2f
-        paint.pathEffect = GoalTileDash
-        canvas.drawPath(path, paint)
-        val numberSize = minOf(rect.width(), rect.height()) * 0.32f
-        text(remaining.formatted(), rect.centerX(), rect.centerY() - 2f, numberSize, palette.accent, serifBold,
-            align = Paint.Align.CENTER)
-        text(toGoal.uppercase(Locale.getDefault()), rect.centerX(), rect.centerY() + numberSize * 0.46f + 14f,
-            13f, palette.muted, sansBold, align = Paint.Align.CENTER, letterSpacing = 0.05f)
-    }
-
     fun vayanaMark(context: Context, left: Float, top: Float, size: Int, color: Int): Float {
         val glyph = mark(context) ?: return 0f
         glyph.setTint(color)
@@ -341,7 +315,9 @@ private class YearPainter(
 }
 
 private val CoverRadii = floatArrayOf(4f, 4f, 8f, 8f, 8f, 8f, 4f, 4f)
-private val GoalTileDash = DashPathEffect(floatArrayOf(8f, 7f), 0f)
+
+private const val WallMaxBooks = 20
+private const val MosaicMaxBooks = 20
 
 private const val StoryLeft = 80f
 private const val StoryRight = 1080f - 80f
@@ -358,22 +334,22 @@ private fun YearPainter.drawWall(context: Context, snapshot: YearInBooksSnapshot
     text("${snapshot.bookCount.formatted()} ${copy.booksHeadline}.", left, 290f, 96f, palette.ink, serifBold)
     text(yearSubtitle(copy, snapshot), left, 334f, 26f, palette.ink, serif)
 
-    val columns = 5
-    val rows = 4
-    val cellWidth = 168f
-    val cellHeight = 252f
+    // Only real books: the grid is sized to however many there are (up to 20, sampled evenly beyond that),
+    // and a short last row is centred instead of padded out with empty tiles.
     val gap = 20f
     val gridTop = 400f
-    val (slots, _) = yearGridSlots(snapshot.books, columns, rows, snapshot.goalRemaining)
-    slots.forEachIndexed { index, slot ->
-        val col = index % columns; val rowIndex = index / columns
-        val x = left + col * (cellWidth + gap)
-        val y = gridTop + rowIndex * (cellHeight + gap)
-        val rect = RectF(x, y, x + cellWidth, y + cellHeight)
-        when (slot) {
-            is YearGridSlot.BookSlot -> coverCard(rect, slot.book, 20f, 11f, 4, 14f, copy.unknownAuthor)
-            is YearGridSlot.GoalSlot -> goalTile(rect, slot.remaining, copy.toGoal)
-            YearGridSlot.FillerSlot -> fillerTile(context, rect)
+    val (books, _) = sampleEvenly(snapshot.books, WallMaxBooks)
+    val grid = yearWallGrid(books.size, right - left, StoryFooterY - 48f - gridTop, gap)
+    val scale = grid.cellWidth / 168f
+    books.chunked(grid.columns.coerceAtLeast(1)).forEachIndexed { rowIndex, rowBooks ->
+        val rowWidth = rowBooks.size * grid.cellWidth + (rowBooks.size - 1) * gap
+        var x = left + (right - left - rowWidth) / 2f
+        val y = gridTop + rowIndex * (grid.cellHeight + gap)
+        rowBooks.forEach { book ->
+            coverCard(RectF(x, y, x + grid.cellWidth, y + grid.cellHeight), book,
+                (20f * scale).coerceIn(14f, 44f), (11f * scale).coerceIn(9f, 22f), 4, (14f * scale).coerceIn(10f, 30f),
+                copy.unknownAuthor)
+            x += grid.cellWidth + gap
         }
     }
     footer(context, left, right, StoryFooterY, copy.tagline)
@@ -520,16 +496,17 @@ private fun YearPainter.drawSpine(rect: RectF, packed: YearPackedBook) {
 // ---- Square · Mosaic -----------------------------------------------------------------------------------------
 
 private fun YearPainter.drawMosaic(context: Context, snapshot: YearInBooksSnapshot, copy: YearInBooksShareCopy) {
-    val columns = 5; val rows = 4
-    val cellWidth = 1080f / columns
-    val cellHeight = 1080f / rows
-    val (slots, _) = yearGridSlots(snapshot.books, columns, rows, 0)
-    slots.forEachIndexed { index, slot ->
-        val col = index % columns; val rowIndex = index / columns
-        val rect = RectF(col * cellWidth, rowIndex * cellHeight, (col + 1) * cellWidth, (rowIndex + 1) * cellHeight)
-        when (slot) {
-            is YearGridSlot.BookSlot -> coverCard(rect, slot.book, 24f, 12f, 4, 18f, copy.unknownAuthor)
-            else -> fillerTile(context, rect)
+    // Every tile is a real book: rows are counted to fill the square exactly, each row's tiles share its width.
+    val (books, _) = sampleEvenly(snapshot.books, MosaicMaxBooks)
+    val rowSizes = yearMosaicRows(books.size)
+    val rowHeight = if (rowSizes.isEmpty()) 0f else 1080f / rowSizes.size
+    var next = 0
+    rowSizes.forEachIndexed { rowIndex, perRow ->
+        val cellWidth = 1080f / perRow
+        val scale = (minOf(cellWidth, rowHeight) / 216f).coerceIn(0.7f, 1.8f)
+        repeat(perRow) { col ->
+            val rect = RectF(col * cellWidth, rowIndex * rowHeight, (col + 1) * cellWidth, (rowIndex + 1) * rowHeight)
+            coverCard(rect, books[next++], 24f * scale, 12f * scale, 4, 18f * scale, copy.unknownAuthor)
         }
     }
     val overlayTop = 330f; val overlayBottom = 750f
