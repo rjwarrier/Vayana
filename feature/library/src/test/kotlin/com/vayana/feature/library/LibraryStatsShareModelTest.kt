@@ -34,6 +34,18 @@ class LibraryStatsShareModelTest {
     }
 
     @Test
+    fun aFinishDateLeftOnABookTheReaderWentBackIntoDoesNotCount() {
+        val books = listOf(
+            book(1, "Austen", finishedAt(2026, 2, 1)),
+            book(2, "Bradbury", finishedAt(2026, 3, 1)).copy(readingPercent = 0.54f), // went back to the middle
+            book(3, "Eliot", finishedAt(2026, 4, 1)).copy(readingPercent = 0.985f), // past the 98% "finished at"
+        )
+        val snapshot = yearInBooksSnapshot(books, goal = 0, zone = zone, finishedFraction = 0.98f)
+        assertEquals(listOf(1L, 3L), snapshot.books.map { it.id })
+        assertEquals(listOf(1, 2), snapshot.books.map { it.order })
+    }
+
+    @Test
     fun fallsBackToTheMostRecentYearWithAFinishedBookWhenNoneGiven() {
         val books = listOf(book(1, "Austen", finishedAt(2024, 3, 1), pageCount = 100))
         val snapshot = yearInBooksSnapshot(books, goal = 0, zone = zone)

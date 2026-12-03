@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ShortText
@@ -40,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -63,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -95,11 +98,18 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LibraryStatsShareDialog(books: List<Book>, yearlyBooksGoal: Int, onDismiss: () -> Unit) {
+internal fun LibraryStatsShareDialog(
+    books: List<Book>,
+    yearlyBooksGoal: Int,
+    onDismiss: () -> Unit,
+    finishedFraction: Float = DefaultFinishedFraction,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val snapshot = remember(books, yearlyBooksGoal) { yearInBooksSnapshot(books, yearlyBooksGoal) }
+    val snapshot = remember(books, yearlyBooksGoal, finishedFraction) {
+        yearInBooksSnapshot(books, yearlyBooksGoal, finishedFraction = finishedFraction)
+    }
     var layoutName by rememberSaveable { mutableStateOf(LibraryShareLayout.WALL.name) }
     val layout = LibraryShareLayout.valueOf(layoutName)
     var sharing by remember { mutableStateOf(false) }
@@ -116,28 +126,36 @@ internal fun LibraryStatsShareDialog(books: List<Book>, yearlyBooksGoal: Int, on
         )
     }
     val copy = yearInBooksShareCopy(snapshot)
+    var showCovers by rememberSaveable { mutableStateOf(true) }
+    // Every finished book's cover, decoded small once; null until loaded, so the first preview already has them.
+    val loadedCovers by produceState<Map<Long, YearCover>?>(null, snapshot) {
+        value = withContext(Dispatchers.IO) { loadYearCovers(snapshot.books) }
+    }
+    val covers = if (showCovers) loadedCovers else emptyMap()
 
     // Previews are drawn at about the pixel size they're shown at and kept per layout, so flipping between
     // layouts is instant after the first look. The full-size image is only rendered to view or share it.
-    val previews = remember(snapshot, copy, fonts) { mutableStateMapOf<LibraryShareLayout, ImageBitmap>() }
-    val thumbnails = remember(snapshot, copy, fonts) { mutableStateMapOf<LibraryShareLayout, ImageBitmap>() }
+    val previews = remember(snapshot, copy, fonts, covers) { mutableStateMapOf<LibraryShareLayout, ImageBitmap>() }
+    val thumbnails = remember(snapshot, copy, fonts, covers) { mutableStateMapOf<LibraryShareLayout, ImageBitmap>() }
     val thumbnailScale = with(density) { ThumbnailWidth.toPx() } / LibraryShareFormat.SQUARE.width
     LaunchedEffect(thumbnails) {
+        val drawn = covers ?: return@LaunchedEffect
         for (choice in LibraryShareLayout.entries) {
             if (choice in thumbnails) continue
             thumbnails[choice] = withContext(Dispatchers.Default) {
-                renderYearInBooksCard(context, choice, snapshot, copy, fonts, scale = thumbnailScale).asImageBitmap()
+                renderYearInBooksCard(context, choice, snapshot, copy, fonts, scale = thumbnailScale, covers = drawn).asImageBitmap()
             }
         }
     }
 
     fun shareImage() {
         val shared = layout
+        val drawn = covers.orEmpty()
         sharing = true
         failed = false
         scope.launch {
             try {
-                val image = withContext(Dispatchers.Default) { renderYearInBooksCard(context, shared, snapshot, copy, fonts) }
+                val image = withContext(Dispatchers.Default) { renderYearInBooksCard(context, shared, snapshot, copy, fonts, covers = drawn) }
                 try {
                     context.shareBitmap(image, imageChooser,
                         "vayana_year_in_books_${shared.name.lowercase(Locale.ROOT)}", ShareImageFormat.PNG)
@@ -222,9 +240,10 @@ internal fun LibraryStatsShareDialog(books: List<Book>, yearlyBooksGoal: Int, on
                     val previewWidth = minOf(maxWidth, maxHeight * ratio)
                     val previewScale = with(density) { previewWidth.toPx() } / layout.format.width
                     LaunchedEffect(layout, previews) {
+                        val drawn = covers ?: return@LaunchedEffect
                         if (layout in previews) return@LaunchedEffect
                         previews[layout] = withContext(Dispatchers.Default) {
-                            renderYearInBooksCard(context, layout, snapshot, copy, fonts, scale = previewScale)
+                            renderYearInBooksCard(context, layout, snapshot, copy, fonts, scale = previewScale, covers = drawn)
                         }.asImageBitmap()
                     }
                     val preview = previews[layout]
@@ -273,12 +292,32 @@ internal fun LibraryStatsShareDialog(books: List<Book>, yearlyBooksGoal: Int, on
                         )
                     }
                 }
+                // Only where the layout has covers to show, and only if any finished book has one.
+                if (layout.usesCovers && !loadedCovers.isNullOrEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(value = showCovers, role = Role.Switch, onValueChange = { showCovers = it })
+                            .padding(horizontal = Paddings.screenHorizontal, vertical = Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.library_stats_share_covers), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(R.string.library_stats_share_covers_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = showCovers, onCheckedChange = null)
+                    }
+                }
             }
         }
         if (viewingFullImage) {
             FullYearImage(
                 layout = layout,
-                render = { renderYearInBooksCard(context, layout, snapshot, copy, fonts) },
+                render = { renderYearInBooksCard(context, layout, snapshot, copy, fonts, covers = covers.orEmpty()) },
                 description = stringResource(R.string.library_stats_share_preview_description, snapshot.bookCount, snapshot.year),
                 onClose = { viewingFullImage = false },
             )

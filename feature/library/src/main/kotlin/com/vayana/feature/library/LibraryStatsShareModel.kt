@@ -18,6 +18,8 @@ internal data class YearBook(
     val month: Int,
     /** 1-based position in finish order within the year; drives the cover colour and the list's numbering. */
     val order: Int,
+    /** The book's own cover image file, when it has one. */
+    val coverPath: String? = null,
 ) {
     val colorIndex: Int get() = (order - 1).mod(YearBookCoverColors.size)
 }
@@ -63,14 +65,24 @@ internal data class YearInBooksSnapshot(
     val goalDenominator: Int get() = if (goal > 0) goal else bookCount.coerceAtLeast(1)
 }
 
-/** Books finished in [year] (the most recent year with a finished book, by default), newest setting still applied as [goal]. */
+/** Settings' default "finished at" position, for callers that don't have the reader's own setting to hand. */
+internal const val DefaultFinishedFraction = 0.98f
+
+/**
+ * Books finished in [year] (the most recent year with a finished book, by default), newest setting still applied as
+ * [goal]. A finish date alone isn't enough: a book also has to sit at its end now ([finishedFraction], the reader's
+ * "finished at" setting). A finish date stays when a reader later goes back to an earlier page or starts again, and
+ * those books shouldn't show up as read.
+ */
 internal fun yearInBooksSnapshot(
     books: List<Book>,
     goal: Int,
     zone: ZoneId = ZoneId.systemDefault(),
     year: Int? = null,
+    finishedFraction: Float = DefaultFinishedFraction,
 ): YearInBooksSnapshot {
-    val finished = books.filter { it.finishedReadingAt != null }
+    val endReached = finishedFraction.coerceIn(0f, 1f)
+    val finished = books.filter { it.finishedReadingAt != null && it.readingPercent >= endReached }
     val resolvedYear = year ?: finished.maxOfOrNull { Instant.ofEpochMilli(it.finishedReadingAt!!).atZone(zone).year }
         ?: java.time.LocalDate.now(zone).year
     val yearBooks = finished
@@ -86,6 +98,7 @@ internal fun yearInBooksSnapshot(
                 readingSeconds = book.totalReadingSeconds,
                 month = zoned.monthValue,
                 order = index + 1,
+                coverPath = book.coverPath?.takeIf(String::isNotBlank),
             )
         }
     return YearInBooksSnapshot(resolvedYear, yearBooks, goal)

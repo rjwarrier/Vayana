@@ -64,6 +64,25 @@ class LibraryStatsShareRenderTest {
     }
 
     @Test
+    fun rendersEveryLayoutWithRealCovers() {
+        val context = RuntimeEnvironment.getApplication()
+        val data = snapshot(30)
+        val cover = Bitmap.createBitmap(200, 300, Bitmap.Config.RGB_565).apply { eraseColor(0xFF336699.toInt()) }
+        val covers = data.books.filter { it.order % 2 == 0 }.associate { it.id to YearCover(cover, 0xFF336699.toInt(), 0xFFF5F0E8.toInt()) }
+        for (layout in LibraryShareLayout.entries) {
+            val bitmap = renderYearInBooksCard(context, layout, data, copy, fonts, covers = covers)
+            assertEquals(layout.format.width, bitmap.width)
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun missingOrUnreadableCoverFilesAreLeftOut() {
+        val books = snapshot(2).books.mapIndexed { i, book -> book.copy(coverPath = if (i == 0) "/no/such/cover.jpg" else null) }
+        assertEquals(emptyMap(), loadYearCovers(books))
+    }
+
+    @Test
     fun rendersWithNoBooksAtAll() {
         val context = RuntimeEnvironment.getApplication()
         val data = snapshot(0, goal = 12)

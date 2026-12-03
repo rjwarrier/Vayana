@@ -594,6 +594,10 @@ class LibraryViewModel @Inject constructor(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    /** The reading position that counts as the end of a book (Settings, 98% by default). */
+    val finishedFraction: StateFlow<Float> = finishedThreshold
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DefaultFinishedFraction)
+
     val yearlyBooksGoal: StateFlow<Int> = settingsRepository.snapshot
         .map { it.yearlyBooksGoal }
         .distinctUntilChanged()

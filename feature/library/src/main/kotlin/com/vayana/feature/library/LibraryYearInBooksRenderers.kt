@@ -2,15 +2,19 @@ package com.vayana.feature.library
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import androidx.core.content.ContextCompat
 import com.vayana.core.resources.R
+import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -29,6 +33,8 @@ internal fun renderYearInBooksCard(
     fonts: LibraryShareFonts,
     /** Draws the same design-space layout into a smaller bitmap; previews use < 1, the shared image always 1. */
     scale: Float = 1f,
+    /** Real covers by book id; a book without one (or with covers turned off) keeps its flat colour cover. */
+    covers: Map<Long, YearCover> = emptyMap(),
 ): Bitmap {
     val format = layout.format
     val s = scale.coerceIn(0.1f, 1f)
@@ -39,7 +45,7 @@ internal fun renderYearInBooksCard(
     if (s < 1f) canvas.scale(width.toFloat() / format.width, height.toFloat() / format.height)
     val palette = layout.palette
     canvas.drawColor(palette.background)
-    val painter = YearPainter(canvas, palette, fonts)
+    val painter = YearPainter(canvas, palette, fonts, covers)
     when (layout) {
         LibraryShareLayout.WALL -> painter.drawWall(context, snapshot, copy)
         LibraryShareLayout.STATS -> painter.drawStats(context, snapshot, copy)
@@ -49,6 +55,56 @@ internal fun renderYearInBooksCard(
         LibraryShareLayout.TIMELINE -> painter.drawTimeline(context, snapshot, copy)
     }
     return bitmap
+}
+
+/** A book's real cover, decoded small for the card, and its overall colour (with readable text on it) for spines. */
+internal class YearCover(val bitmap: Bitmap, val color: Int, val onColor: Int)
+
+/** Layouts that draw each book's cover (or, on the shelf, its colour); the rest have nowhere to put one. */
+internal val LibraryShareLayout.usesCovers: Boolean get() = when (this) {
+    LibraryShareLayout.WALL, LibraryShareLayout.SHELF, LibraryShareLayout.MOSAIC, LibraryShareLayout.TIMELINE -> true
+    LibraryShareLayout.STATS, LibraryShareLayout.LIST -> false
+}
+
+/**
+ * Decodes each book's cover no taller than [maxHeight] px (enough for the largest cell, the mosaic's 270px) as
+ * opaque RGB_565, so a long year of covers stays a few MB. Books whose file is missing or unreadable are left out.
+ */
+internal fun loadYearCovers(books: List<YearBook>, maxHeight: Int = 300): Map<Long, YearCover> {
+    val covers = LinkedHashMap<Long, YearCover>()
+    for (book in books) {
+        val path = book.coverPath ?: continue
+        val cover = runCatching { decodeYearCover(path, maxHeight) }.getOrNull() ?: continue
+        covers[book.id] = cover
+    }
+    return covers
+}
+
+private fun decodeYearCover(path: String, maxHeight: Int): YearCover? {
+    val file = File(path)
+    if (!file.isFile) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outHeight / (sample * 2) >= maxHeight) sample *= 2
+    val decoded = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.RGB_565
+    }) ?: return null
+    val bitmap = if (decoded.height > maxHeight) {
+        val width = (decoded.width * maxHeight.toFloat() / decoded.height).toInt().coerceAtLeast(1)
+        Bitmap.createScaledBitmap(decoded, width, maxHeight, true).also { if (it !== decoded) decoded.recycle() }
+    } else {
+        decoded
+    }
+    val average = Bitmap.createScaledBitmap(bitmap, 1, 1, true).let { pixel ->
+        pixel.getPixel(0, 0).also { if (pixel !== bitmap) pixel.recycle() }
+    }
+    val color = average or (0xFF shl 24)
+    val luminance = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255
+    val onColor = if (luminance > 0.6) 0xFF1A1A1A.toInt() else 0xFFF5F0E8.toInt()
+    return YearCover(bitmap, color, onColor)
 }
 
 /** Localised strings a layout may need; a layout only reads the fields it draws. */
@@ -83,8 +139,14 @@ private val NumberFormatter = NumberFormat.getIntegerInstance(Locale.US)
 private fun Int.formatted(): String = NumberFormatter.format(this)
 
 /** Everything one layout function needs to draw text and shapes without re-threading paint state by hand. */
-private class YearPainter(val canvas: Canvas, val palette: YearSharePalette, fonts: LibraryShareFonts) {
+private class YearPainter(
+    val canvas: Canvas,
+    val palette: YearSharePalette,
+    fonts: LibraryShareFonts,
+    val covers: Map<Long, YearCover>,
+) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val srcRect = Rect()
     val serifBold: Typeface = Typeface.create(fonts.serif, Typeface.BOLD)
     val serif: Typeface = fonts.serif
     val sansBold: Typeface = Typeface.create(fonts.sans, Typeface.BOLD)
@@ -182,8 +244,12 @@ private class YearPainter(val canvas: Canvas, val palette: YearSharePalette, fon
         rect: RectF, book: YearBook, titleSize: Float, authorSize: Float, maxTitleLines: Int, padding: Float,
         unknownAuthor: String,
     ) {
-        val (bg, fg) = YearBookCoverColors[book.colorIndex]
         val path = coverPath(rect)
+        covers[book.id]?.let { cover ->
+            drawCoverImage(path, rect, cover.bitmap)
+            return
+        }
+        val (bg, fg) = YearBookCoverColors[book.colorIndex]
         paint.reset(); paint.isAntiAlias = true; paint.color = bg; paint.style = Paint.Style.FILL
         canvas.drawPath(path, paint)
         canvas.save(); canvas.clipPath(path)
@@ -202,6 +268,28 @@ private class YearPainter(val canvas: Canvas, val palette: YearSharePalette, fon
             authorSize, sansBold, innerWidth)
         text(author, innerLeft, authorY, authorSize, fg, sansBold, letterSpacing = 0.05f)
         canvas.restore()
+    }
+
+    /** The real cover, centre-cropped to fill [rect] inside [path], with a hairline edge so pale covers stay distinct. */
+    private fun drawCoverImage(path: Path, rect: RectF, bitmap: Bitmap) {
+        val targetRatio = rect.width() / rect.height()
+        val sourceRatio = bitmap.width.toFloat() / bitmap.height
+        if (sourceRatio > targetRatio) {
+            val width = (bitmap.height * targetRatio).toInt().coerceAtLeast(1)
+            val left = (bitmap.width - width) / 2
+            srcRect.set(left, 0, left + width, bitmap.height)
+        } else {
+            val height = (bitmap.width / targetRatio).toInt().coerceAtLeast(1)
+            val top = (bitmap.height - height) / 2
+            srcRect.set(0, top, bitmap.width, top + height)
+        }
+        canvas.save(); canvas.clipPath(path)
+        paint.reset(); paint.isAntiAlias = true; paint.isFilterBitmap = true
+        canvas.drawBitmap(bitmap, srcRect, rect, paint)
+        canvas.restore()
+        paint.reset(); paint.isAntiAlias = true; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1.5f
+        paint.color = Color.BLACK; paint.alpha = 40
+        canvas.drawPath(path, paint)
     }
 
     fun fillerTile(context: Context, rect: RectF) {
@@ -414,7 +502,8 @@ private fun yearStatsLine(copy: YearInBooksShareCopy, snapshot: YearInBooksSnaps
 
 /** The spine's title reads top-to-bottom: rotate 90° clockwise about a point near the spine's top and draw it horizontally. */
 private fun YearPainter.drawSpine(rect: RectF, packed: YearPackedBook) {
-    val (bg, fg) = YearBookCoverColors[packed.book.colorIndex]
+    // With covers on, a spine takes its cover's own colour, so the shelf reads as these books.
+    val (bg, fg) = covers[packed.book.id]?.let { it.color to it.onColor } ?: YearBookCoverColors[packed.book.colorIndex]
     fillRoundRect(rect, bg, 3f)
     canvas.save()
     val pivotX = rect.centerX() - packed.titleSize * 0.15f
