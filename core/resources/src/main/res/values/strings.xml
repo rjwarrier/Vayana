@@ -187,6 +187,7 @@
     <string name="library_more_content_description">More library actions</string>
     <string name="library_stats_share_action">Share your year in books</string>
     <string name="library_stats_share_title">Year in books</string>
+    <string name="library_stats_share_books">Books</string>
     <string name="library_stats_share_layout">Layout</string>
     <string name="library_stats_share_layout_wall">Cover wall</string>
     <string name="library_stats_share_layout_stats">Stats</string>
