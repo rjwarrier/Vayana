@@ -79,20 +79,19 @@ class ReadingDashboardViewModel @Inject constructor(
     internal val heroPreferences = combine(
         settings.snapshot.map { HeroCardPreferences(it.todayCardShowWeek, it.todayCardVerticalGapDp) }.distinctUntilChanged(),
         settings.observe(SettingsRegistry.TodayCardMarginTop),
-        settings.observe(SettingsRegistry.TodayCardMarginBottom),
-        settings.observe(SettingsRegistry.TodayCardMarginLeft),
-        settings.observe(SettingsRegistry.TodayCardMarginRight),
-    ) { base, top, bottom, left, right ->
-        base.copy(topDp = top, bottomDp = bottom, leftDp = left, rightDp = right)
+        settings.observe(SettingsRegistry.TodayCardExtraHeight),
+    ) { base, margin, extraHeight ->
+        base.copy(marginDp = margin, extraHeightDp = extraHeight)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HeroCardPreferences())
     internal suspend fun saveHeroPreferences(value: HeroCardPreferences) {
         settings.importFromMap(mapOf(
             SettingsRegistry.TodayCardShowWeek.key to value.showWeek.toString(),
-            SettingsRegistry.TodayCardMarginTop.key to value.topDp.coerceIn(0, 32).toString(),
-            SettingsRegistry.TodayCardMarginBottom.key to value.bottomDp.coerceIn(0, 32).toString(),
-            SettingsRegistry.TodayCardMarginLeft.key to value.leftDp.coerceIn(0, 32).toString(),
-            SettingsRegistry.TodayCardMarginRight.key to value.rightDp.coerceIn(0, 32).toString(),
+            SettingsRegistry.TodayCardMarginTop.key to value.marginDp.coerceIn(0, 32).toString(),
+            SettingsRegistry.TodayCardMarginBottom.key to value.marginDp.coerceIn(0, 32).toString(),
+            SettingsRegistry.TodayCardMarginLeft.key to value.marginDp.coerceIn(0, 32).toString(),
+            SettingsRegistry.TodayCardMarginRight.key to value.marginDp.coerceIn(0, 32).toString(),
             SettingsRegistry.TodayCardVerticalGap.key to value.verticalGapDp.coerceIn(0, 24).toString(),
+            SettingsRegistry.TodayCardExtraHeight.key to value.extraHeightDp.coerceIn(0, 240).toString(),
         ))
     }
     val capacity = settings.observe(SettingsRegistry.ReadNextCapacity)
@@ -202,8 +201,7 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
         modifier = Modifier.fillMaxWidth().deskContentSize(),
     ) {
         Column(
-            Modifier.absolutePadding(left = heroPreferences.leftDp.dp, right = heroPreferences.rightDp.dp,
-                top = heroPreferences.topDp.dp, bottom = heroPreferences.bottomDp.dp),
+            Modifier.padding(heroPreferences.marginDp.dp),
             verticalArrangement = Arrangement.spacedBy(heroPreferences.verticalGapDp.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -235,7 +233,11 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
             if (hasGoal) VayanaLinearWavyProgressIndicator(
                 progress = { (state.minutes.toFloat() / state.goal).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
             if (heroPreferences.showWeek) chartStateHolder.SaveableStateProvider("hero-week-chart") {
-                DeskWeekChart(state.week, state.goal, verticalGap = heroPreferences.verticalGapDp.dp)
+                DeskWeekChart(state.week, state.goal, verticalGap = heroPreferences.verticalGapDp.dp,
+                    extraHeight = heroPreferences.extraHeightDp.dp)
+            }
+            if (!heroPreferences.showWeek && heroPreferences.extraHeightDp > 0) {
+                Spacer(Modifier.height(heroPreferences.extraHeightDp.dp))
             }
             state.current?.let { book ->
                 Button(

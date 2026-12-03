@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 internal data class HeroCardPreferences(val showWeek: Boolean = true, val verticalGapDp: Int = 4,
-    val topDp: Int = 8, val bottomDp: Int = 8, val leftDp: Int = 16, val rightDp: Int = 16)
+    val marginDp: Int = 8, val extraHeightDp: Int = 0)
 
 @Composable
 internal fun HeroCardEditorDialog(
@@ -33,10 +33,8 @@ internal fun HeroCardEditorDialog(
 ) {
     var showWeek by rememberSaveable { mutableStateOf(initial.showWeek) }
     var gap by rememberSaveable { mutableIntStateOf(initial.verticalGapDp) }
-    var top by rememberSaveable { mutableIntStateOf(initial.topDp) }
-    var bottom by rememberSaveable { mutableIntStateOf(initial.bottomDp) }
-    var left by rememberSaveable { mutableIntStateOf(initial.leftDp) }
-    var right by rememberSaveable { mutableIntStateOf(initial.rightDp) }
+    var margin by rememberSaveable { mutableIntStateOf(initial.marginDp) }
+    var extraHeight by rememberSaveable { mutableIntStateOf(initial.extraHeightDp) }
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -54,11 +52,10 @@ internal fun HeroCardEditorDialog(
                 }
                 HeroDimensionSlider(stringResource(R.string.desk_hero_vertical_gap), gap, 24, !saving) { gap = it }
                 HorizontalDivider()
-                Text(stringResource(R.string.desk_hero_margins), style = MaterialTheme.typography.titleSmall)
-                HeroDimensionSlider(stringResource(R.string.desk_hero_margin_top), top, 32, !saving) { top = it }
-                HeroDimensionSlider(stringResource(R.string.desk_hero_margin_bottom), bottom, 32, !saving) { bottom = it }
-                HeroDimensionSlider(stringResource(R.string.desk_hero_margin_left), left, 32, !saving) { left = it }
-                HeroDimensionSlider(stringResource(R.string.desk_hero_margin_right), right, 32, !saving) { right = it }
+                HeroDimensionSlider(stringResource(R.string.desk_hero_margins), margin, 32, !saving) { margin = it }
+                HeroDimensionSlider(stringResource(R.string.desk_hero_height), extraHeight, 240, !saving,
+                    step = 8, valueText = if (extraHeight == 0) stringResource(R.string.desk_hero_height_default)
+                        else stringResource(R.string.desk_hero_height_extra, extraHeight)) { extraHeight = it }
                 if (failed) Text(stringResource(R.string.desk_hero_save_failed), color = MaterialTheme.colorScheme.error)
             }
         },
@@ -68,7 +65,7 @@ internal fun HeroCardEditorDialog(
                 failed = false
                 scope.launch {
                     try {
-                        onSave(HeroCardPreferences(showWeek, gap, top, bottom, left, right))
+                        onSave(HeroCardPreferences(showWeek, gap, margin, extraHeight))
                         onDismiss()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -85,15 +82,16 @@ internal fun HeroCardEditorDialog(
 }
 
 @Composable
-private fun HeroDimensionSlider(label: String, value: Int, maximum: Int, enabled: Boolean, onChange: (Int) -> Unit) {
-    val valueLabel = stringResource(R.string.desk_hero_gap_value, value)
+private fun HeroDimensionSlider(label: String, value: Int, maximum: Int, enabled: Boolean,
+    step: Int = 2, valueText: String? = null, onChange: (Int) -> Unit) {
+    val valueLabel = valueText ?: stringResource(R.string.desk_hero_gap_value, value)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Text(label, modifier = Modifier.weight(1f))
             Text(valueLabel, color = MaterialTheme.colorScheme.primary)
         }
-        Slider(value = value.toFloat(), onValueChange = { onChange((it / 2).roundToInt() * 2) },
-            valueRange = 0f..maximum.toFloat(), steps = maximum / 2 - 1, enabled = enabled,
+        Slider(value = value.toFloat(), onValueChange = { onChange((it / step).roundToInt() * step) },
+            valueRange = 0f..maximum.toFloat(), steps = maximum / step - 1, enabled = enabled,
             modifier = Modifier.fillMaxWidth().semantics {
                 contentDescription = label
                 stateDescription = valueLabel

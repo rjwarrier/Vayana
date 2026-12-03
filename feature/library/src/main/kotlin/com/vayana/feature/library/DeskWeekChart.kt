@@ -46,7 +46,8 @@ import java.time.format.TextStyle
 /** One data set, three saved views. The full chart remains the accessible view-switching target. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: Dp = Spacing.xs) {
+internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: Dp = Spacing.xs,
+    extraHeight: Dp = 0.dp) {
     if (days.size != 7) return
     var mode by rememberSaveable { mutableIntStateOf(0) }
     val labels = listOf(R.string.statistics_chart_line, R.string.statistics_chart_bars, R.string.desk_chart_heatmap)
@@ -58,7 +59,7 @@ internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: D
     val averageLabel = stringResource(R.string.desk_chart_average, averageMinutes)
     val goalLabel = if (goal > 0) stringResource(R.string.desk_chart_goal, goal) else ""
     val view = stringResource(labels[mode])
-    val chartHeight = maxOf(96.dp, 64.dp * LocalDensity.current.fontScale)
+    val chartHeight = maxOf(96.dp, 64.dp * LocalDensity.current.fontScale) + extraHeight.coerceAtLeast(0.dp)
     val next = { mode = (mode + 1) % labels.size }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(verticalGap)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,

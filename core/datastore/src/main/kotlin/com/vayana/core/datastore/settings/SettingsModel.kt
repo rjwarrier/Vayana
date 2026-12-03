@@ -1037,6 +1037,8 @@ object SettingsRegistry {
         R.string.desk_hero_show_week, null, SettingsGroup.LIBRARY)
     val TodayCardVerticalGap = IntSetting("library.today_card_vertical_gap", 4,
         R.string.desk_hero_vertical_gap, null, SettingsGroup.LIBRARY, 0..24, 2)
+    val TodayCardExtraHeight = IntSetting("library.today_card_extra_height", 0,
+        R.string.desk_hero_height, null, SettingsGroup.LIBRARY, 0..240, 8)
 
     val TodayCardMarginTop = IntSetting("library.today_card_margin_top", 8,
         R.string.desk_hero_margin_top, null, SettingsGroup.LIBRARY, 0..32, 2)
@@ -1055,6 +1057,7 @@ object SettingsRegistry {
         TodayCardMarginRight,
         TodayCardShowWeek,
         TodayCardVerticalGap,
+        TodayCardExtraHeight,
         ReadNextCapacity,
         NotebookExportFolder,
         SmartShelves,
