@@ -42,6 +42,18 @@ class YearInBooksTest {
         assertEquals(10, year.goalPace?.booksRemaining)
         assertEquals(101, year.goalPace?.daysRemaining)
         assertEquals(10, year.goalPace?.daysPerBook)
+        assertEquals(listOf(2L, 1L), year.books.map { it.id })
+    }
+
+    @Test
+    fun bookListUsesLocalYearBoundariesAndExcludesFutureAndUndatedFinishes() {
+        val newYear = LocalDate.of(2026, 1, 1)
+        val books = listOf(book(1, finished = newYear), book(2, finished = newYear.minusDays(1)),
+            book(3, finished = newYear.plusDays(1)), book(4, progress = 1f))
+        val year = books.yearInBooks(newYear, zone, yearlyGoal = 12)
+        assertEquals(listOf(1L), year.books.map { it.id })
+        assertEquals(year.finishedCount, year.books.size)
+        assertEquals(year.monthlyFinishes.sum(), year.books.size)
     }
 
     @Test

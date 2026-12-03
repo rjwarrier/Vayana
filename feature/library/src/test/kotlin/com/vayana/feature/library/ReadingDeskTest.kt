@@ -49,6 +49,14 @@ class ReadingDeskTest {
         assertEquals(listOf(0, 1, 3), deskVisibleFormats(listOf(3, 2, 0, 1)))
         assertEquals(listOf(0, 1, 2, 3), deskVisibleFormats(listOf(3, 1, 1, 1)))
     }
+    @Test fun suggestionsSupportEverySelectableCountWithoutInventingBooks() {
+        val unread = (1L..7L).map { book(it).copy(readingDisposition = "ACTIVE") }
+        for (count in 1..5) {
+            assertEquals((1L..count.toLong()).toList(),
+                deskSuggestedBooks(unread, emptyList(), limit = count).map { it.id })
+        }
+        assertEquals(2, deskSuggestedBooks(unread.take(2), emptyList(), limit = 5).size)
+    }
     @Test fun suggestionsPreferSeriesAndExcludeStartedOrDismissedBooks() {
         fun unread(id: Long) = book(id).copy(readingDisposition = "ACTIVE")
         val current = book(1).copy(series = "Series", seriesNumber = "1")

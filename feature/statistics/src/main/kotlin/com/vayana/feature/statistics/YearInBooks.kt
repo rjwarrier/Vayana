@@ -16,6 +16,7 @@ data class YearInBooks(
     val finishedCount: Int,
     val goalTarget: Int,
     val goalPace: YearlyGoalPace?,
+    val books: List<Book> = emptyList(),
 )
 
 data class YearlyGoalPace(
@@ -31,10 +32,14 @@ internal fun List<Book>.yearInBooks(
     yearlyGoal: Int,
 ): YearInBooks {
     val months = MutableList(12) { 0 }
+    val finishedBooks = mutableListOf<Book>()
     for (book in this) {
         val finishedAt = book.finishedReadingAt ?: continue
         val date = Instant.ofEpochMilli(finishedAt).atZone(zone).toLocalDate()
-        if (date.year == today.year && !date.isAfter(today)) months[date.monthValue - 1]++
+        if (date.year == today.year && !date.isAfter(today)) {
+            months[date.monthValue - 1]++
+            finishedBooks += book
+        }
     }
     val finished = months.sum()
     val remaining = (yearlyGoal - finished).coerceAtLeast(0)
@@ -45,6 +50,7 @@ internal fun List<Book>.yearInBooks(
         monthlyFinishes = months,
         finishedCount = finished,
         goalTarget = yearlyGoal,
+        books = finishedBooks.sortedWith(compareByDescending<Book> { it.finishedReadingAt }.thenBy { it.id }),
         goalPace = if (yearlyGoal > 0) YearlyGoalPace(
             booksRemaining = remaining,
             daysRemaining = daysRemaining,

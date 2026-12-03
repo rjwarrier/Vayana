@@ -223,6 +223,15 @@ class StatisticsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.update(SettingsRegistry.StatisticsLineChart, line) }
     }
 
+    internal val yearCardPreferences = settingsRepository.observe(SettingsRegistry.YearBooksCard)
+        .map(YearBooksCardPreferences::decode)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), YearBooksCardPreferences())
+
+    internal suspend fun saveYearCardPreferences(preferences: YearBooksCardPreferences, goal: Int) {
+        settingsRepository.update(SettingsRegistry.YearlyBooksGoal, goal.coerceIn(0, 100))
+        settingsRepository.update(SettingsRegistry.YearBooksCard, preferences.encode())
+    }
+
     private val _period = MutableStateFlow(StatsPeriod.WEEK)
     val period: StateFlow<StatsPeriod> = _period
 

@@ -246,7 +246,7 @@ private fun SettingsScreen(
     var query by remember { mutableStateOf("") }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val resources = LocalContext.current.resources
-    val visibleSettings = remember(query, settings.displayProfile, resources) {
+    val visibleSettings = remember(query, settings.displayProfile, settings.readNextEnabled, resources) {
         SettingsRegistry.all.filter { it.isVisibleFor(settings) }.filterByQuery(query, resources)
     }
     val useTwoPane = LocalConfiguration.current.screenWidthDp.dp >= SettingsTwoColumnBreakpoint
@@ -737,7 +737,7 @@ private fun SettingsGroupDetail(
     onDismissReaderFontImportState: () -> Unit,
     onOpenLibrary: () -> Unit,
 ) {
-    val groupSettings = remember(group, settings.displayProfile) {
+    val groupSettings = remember(group, settings.displayProfile, settings.readNextEnabled) {
         SettingsRegistry.all.filter { it.group == group && it.isVisibleFor(settings) }
     }
     PagedLazyColumn(
@@ -1323,6 +1323,8 @@ private fun SettingsSnapshot.valueFor(setting: Setting<out Any>): Any = when (se
     SettingsRegistry.ReaderShowFooter -> readerShowFooter
     SettingsRegistry.ReaderAutoHideIndicators -> readerAutoHideIndicators
     SettingsRegistry.TodayCardEnabled -> todayCardEnabled
+    SettingsRegistry.ReadNextEnabled -> readNextEnabled
+    SettingsRegistry.ReadNextRecommendationCount -> readNextRecommendationCount
     SettingsRegistry.BatteryWidgetSharing -> batteryWidgetSharingEnabled
     SettingsRegistry.ReaderAutoMarkSelection -> readerAutoMarkSelection
     SettingsRegistry.ReaderBionicReading -> readerBionicReading
@@ -1371,8 +1373,9 @@ private fun List<Setting<out Any>>.filterByQuery(query: String, resources: Resou
 }
 
 private fun Setting<out Any>.isVisibleFor(settings: SettingsSnapshot): Boolean =
-    (this != SettingsRegistry.EinkAudioFeatures && this != SettingsRegistry.EinkPalette) ||
-        settings.displayProfile == DisplayProfile.E_INK
+    ((this != SettingsRegistry.EinkAudioFeatures && this != SettingsRegistry.EinkPalette) ||
+        settings.displayProfile == DisplayProfile.E_INK) &&
+        (this != SettingsRegistry.ReadNextRecommendationCount || settings.readNextEnabled)
 
 private fun Setting<out Any>.searchTokens(resources: Resources): String {
     // Title, subtitle and keywords are resources, so settings search works in the reader's language.

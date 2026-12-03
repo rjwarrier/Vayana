@@ -89,6 +89,10 @@ class ReadingDeskViewModel @Inject constructor(resolved: ResolvedBooks,
     private val retries = MutableStateFlow(0)
     fun retry() { retries.value += 1 }
     val showToday = settings.observe(SettingsRegistry.TodayCardEnabled).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val showReadNext = settings.observe(SettingsRegistry.ReadNextEnabled)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val readNextCount = settings.observe(SettingsRegistry.ReadNextRecommendationCount)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 3)
     val goal = settings.observe(SettingsRegistry.DailyReadingGoalMinutes).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 20)
     internal val state = retries.flatMapLatest { combine(resolved.all,
         settings.snapshot.map { it.finishedFraction }.distinctUntilChanged()) { all, threshold ->
@@ -175,6 +179,8 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
     val revealedItems = remember { mutableSetOf<String>() }
     val goal by vm.goal.collectAsStateWithLifecycle()
     val showToday by vm.showToday.collectAsStateWithLifecycle()
+    val showReadNext by vm.showReadNext.collectAsStateWithLifecycle()
+    val readNextCount by vm.readNextCount.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var logId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -220,8 +226,8 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
         val ids = currentIds.toHashSet()
         orderedReadNext(state.all).filterNot { it.id in ids }
     }
-    val suggestions = remember(state.all, current, readNext) {
-        if (readNext.isEmpty()) deskSuggestedBooks(state.all, current) else emptyList()
+    val suggestions = remember(state.all, current, readNext, showReadNext, readNextCount) {
+        if (showReadNext && readNext.isEmpty()) deskSuggestedBooks(state.all, current, readNextCount) else emptyList()
     }
     val nextBooks = readNext.ifEmpty { suggestions }
     Scaffold(
@@ -309,37 +315,39 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
                     onHistory = if (book.format.isOffline) ({ historyId = book.id; vm.clearError() }) else null,
                     onLog = if (physical && timer == null) ({ logId = book.id; vm.clearError() }) else null)
             }
-            deskSection("queue-heading", revealedItems, 4) {
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    Text(stringResource(R.string.desk_read_next), style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterVertically))
-                    if (readNext.isNotEmpty()) TextButton(onClick = { queueDialog = true }) { Text(stringResource(R.string.desk_view_all)) }
-                    else TextButton(onClick = onLibrary) { Text(stringResource(R.string.desk_add_from_library)) }
-                }
-            }
-            if (!state.loading && !state.failed && nextBooks.isEmpty()) deskSection("queue-empty", revealedItems, 4) {
-                Surface(onClick = onLibrary, shape = Radii.cardShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Row(Modifier.fillMaxWidth().padding(Paddings.card), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                        Icon(Icons.Outlined.PlaylistAdd, null, tint = MaterialTheme.colorScheme.primary)
-                        Text(stringResource(R.string.desk_read_next_empty), style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (showReadNext) {
+                deskSection("queue-heading", revealedItems, 4) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        Text(stringResource(R.string.desk_read_next), style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterVertically))
+                        if (readNext.isNotEmpty()) TextButton(onClick = { queueDialog = true }) { Text(stringResource(R.string.desk_view_all)) }
+                        else TextButton(onClick = onLibrary) { Text(stringResource(R.string.desk_add_from_library)) }
                     }
                 }
-            }
-            if (suggestions.isNotEmpty()) deskSection("queue-suggestions", revealedItems, 4) {
-                Text(stringResource(R.string.desk_from_library), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            items(nextBooks.take(3), key = { "queue-${it.syncId}" }) { b ->
-                Surface(modifier = deskItemMotion().deskReveal("queue-${b.syncId}", revealedItems, 4),
-                    shape = RoundedCornerShape(Radii.largeIncreased), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.clickable { onBook(b.id) },
-                        headlineContent = { Text(b.title, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                        supportingContent = { Text(b.author.orEmpty(), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                        leadingContent = { BookCover(b, Modifier.width(Sizes.coverWidthMin * .6f)) })
+                if (!state.loading && !state.failed && nextBooks.isEmpty()) deskSection("queue-empty", revealedItems, 4) {
+                    Surface(onClick = onLibrary, shape = Radii.cardShape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Row(Modifier.fillMaxWidth().padding(Paddings.card), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                            Icon(Icons.Outlined.PlaylistAdd, null, tint = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(R.string.desk_read_next_empty), style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (suggestions.isNotEmpty()) deskSection("queue-suggestions", revealedItems, 4) {
+                    Text(stringResource(R.string.desk_from_library), style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(nextBooks.take(readNextCount), key = { "queue-${it.syncId}" }) { b ->
+                    Surface(modifier = deskItemMotion().deskReveal("queue-${b.syncId}", revealedItems, 4),
+                        shape = RoundedCornerShape(Radii.largeIncreased), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        ListItem(colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), modifier = Modifier.clickable { onBook(b.id) },
+                            headlineContent = { Text(b.title, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                            supportingContent = { Text(b.author.orEmpty(), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                            leadingContent = { BookCover(b, Modifier.width(Sizes.coverWidthMin * .6f)) })
+                    }
                 }
             }
             if (vm.error) deskSection("save-error", revealedItems, 4) { Text(stringResource(R.string.desk_failed), color = MaterialTheme.colorScheme.error) }

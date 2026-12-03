@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,12 +98,16 @@ fun StatisticsRoute(
     val period by viewModel.period.collectAsStateWithLifecycle()
     val periodStats by viewModel.periodStats.collectAsStateWithLifecycle()
     val lineChart by viewModel.lineChart.collectAsStateWithLifecycle()
+    val yearCardPreferences by viewModel.yearCardPreferences.collectAsStateWithLifecycle()
+    var editingYearCard by rememberSaveable { mutableStateOf(false) }
     val vocabularyCardCount by viewModel.vocabularyCardCount.collectAsStateWithLifecycle()
     val vocabularyDueCount by viewModel.vocabularyDueCount.collectAsStateWithLifecycle()
     val highlightsDue by viewModel.highlightsDue.collectAsStateWithLifecycle()
     val libraryStorage by viewModel.libraryStorage.collectAsStateWithLifecycle()
     val deviceStorage by viewModel.deviceStorage.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) { viewModel.refreshHighlightDue() }
+    if (editingYearCard) YearBooksCardEditor(yearCardPreferences, summary.yearlyGoalBooks,
+        onDismiss = { editingYearCard = false }, onSave = viewModel::saveYearCardPreferences)
 
     Scaffold(
         modifier = modifier,
@@ -130,6 +135,8 @@ fun StatisticsRoute(
                 periodStats = periodStats,
                 lineChart = lineChart,
                 onLineChartChange = viewModel::setLineChart,
+                yearCardPreferences = yearCardPreferences,
+                onCustomizeYearCard = { editingYearCard = true },
                 vocabularyCardCount = vocabularyCardCount,
                 vocabularyDueCount = vocabularyDueCount,
                 highlightsDue = highlightsDue,
@@ -151,6 +158,8 @@ private fun StatisticsDashboard(
     periodStats: PeriodStats,
     lineChart: Boolean,
     onLineChartChange: (Boolean) -> Unit,
+    yearCardPreferences: YearBooksCardPreferences,
+    onCustomizeYearCard: () -> Unit,
     vocabularyCardCount: Int,
     vocabularyDueCount: Int,
     highlightsDue: List<Annotation>,
@@ -200,8 +209,9 @@ private fun StatisticsDashboard(
         summary.readingPace?.let { pace -> item(key = "pace") { ReadingPaceCard(pace = pace) } }
 
         section(R.string.statistics_section_books)
-        summary.yearInBooks?.takeIf { it.finishedCount > 0 || summary.yearlyGoalBooks > 0 }?.let { year ->
-            item(key = "year") { YearInBooksCard(year, onOpenReview = summary.yearReview?.let { { showYearReview = true } }) }
+        summary.yearInBooks?.let { year ->
+            item(key = "year") { YearInBooksCard(year, yearCardPreferences, onCustomizeYearCard, onOpenBook,
+                onOpenReview = summary.yearReview?.let { { showYearReview = true } }) }
         }
         if (summary.readingRecords.isNotEmpty()) {
             item(key = "records") { ReadingRecordsCard(summary.readingRecords, onOpenBook) }

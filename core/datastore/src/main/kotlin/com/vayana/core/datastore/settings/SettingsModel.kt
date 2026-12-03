@@ -124,6 +124,8 @@ data class SettingsSnapshot(
     /** Hide the clock, page and progress indicators a few seconds after they appear. */
     val readerAutoHideIndicators: Boolean = true,
     val todayCardEnabled: Boolean = true,
+    val readNextEnabled: Boolean = true,
+    val readNextRecommendationCount: Int = 3,
     val todayCardShowWeek: Boolean = true,
     val todayCardVerticalGapDp: Int = 4,
     val readerAutoMarkSelection: Boolean = false,
@@ -951,6 +953,10 @@ object SettingsRegistry {
 
     /** Also the on-screen order within each [SettingsGroup]. */
     val TodayCardEnabled = BooleanSetting("library.today_card", true, R.string.today_show, null, SettingsGroup.LIBRARY)
+    val ReadNextEnabled = BooleanSetting("library.read_next_enabled", true,
+        R.string.desk_show_read_next, null, SettingsGroup.LIBRARY)
+    val ReadNextRecommendationCount = IntSetting("library.read_next_recommendation_count", 3,
+        R.string.desk_read_next_count, R.string.desk_read_next_count_summary, SettingsGroup.LIBRARY, 1..5, 1)
 
     val all: List<Setting<out Any>> = listOf(
         ThemeMode,
@@ -998,6 +1004,8 @@ object SettingsRegistry {
         ReaderKeepAwake,
         ReaderPersonalPace,
         TodayCardEnabled,
+        ReadNextEnabled,
+        ReadNextRecommendationCount,
         BatteryWidgetSharing,
         DailyReadingGoalMinutes,
         ReadingReminderEnabled,
@@ -1016,6 +1024,8 @@ object SettingsRegistry {
     )
 
     /** Persisted and backed up, but edited only by purpose-built feature UI. */
+    val YearBooksCard = StringSetting("statistics.year_books_card", "{}",
+        R.string.statistics_year_card_customize, null, SettingsGroup.LIBRARY, maxLength = 4096)
     val SmartShelves = StringSetting("library.smart_shelves", "[]", R.string.tools_smart_shelves, null, SettingsGroup.LIBRARY, maxLength = 262_144)
     val ReadingPresets = StringSetting("reader.named_presets", "[]", R.string.tools_presets, null, SettingsGroup.READER_TEXT, maxLength = 262_144)
     val ReadingPlans = StringSetting("goals.finish_by", "{}", R.string.tools_finish_by, null, SettingsGroup.GOALS, maxLength = 262_144)
@@ -1038,6 +1048,7 @@ object SettingsRegistry {
         R.string.desk_hero_margin_right, null, SettingsGroup.LIBRARY, 0..32, 2)
 
     val internal: List<Setting<out Any>> = listOf(
+        YearBooksCard,
         TodayCardMarginTop,
         TodayCardMarginBottom,
         TodayCardMarginLeft,

@@ -4,8 +4,11 @@ import com.vayana.core.datastore.settings.SettingsRegistry
 
 object PortableSettings {
     val allowlist: Set<String> = setOf(
+        SettingsRegistry.YearBooksCard.key,
         SettingsRegistry.TodayCardEnabled.key,
         SettingsRegistry.ReadNextCapacity.key,
+        SettingsRegistry.ReadNextEnabled.key,
+        SettingsRegistry.ReadNextRecommendationCount.key,
         SettingsRegistry.SmartShelves.key,
         SettingsRegistry.ReadingPresets.key,
         SettingsRegistry.ReadingPlans.key,

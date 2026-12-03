@@ -14,4 +14,5 @@ dependencies {
     implementation(project(":core:filesystem"))
     implementation(project(":dictionary:api"))
     testImplementation(kotlin("test"))
+    testImplementation(libs.org.json)
 }

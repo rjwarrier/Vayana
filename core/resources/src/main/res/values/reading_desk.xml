@@ -87,4 +87,7 @@
     <string name="desk_sync_failed">Couldn’t sync reading activity</string>
     <string name="desk_sync_setup">Reading sync needs setup · check sync settings</string>
     <string name="desk_sync_retry">Retry</string>
+    <string name="desk_show_read_next">Show Read next</string>
+    <string name="desk_read_next_count">Read next recommendations</string>
+    <string name="desk_read_next_count_summary">Number of books shown on the reading desk (1–5).</string>
 </resources>
