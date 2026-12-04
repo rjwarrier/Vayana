@@ -6,9 +6,9 @@ This preview adds a small Vayana library and sync panel to KOReader on Kindle. K
 
 Kindle Paperwhite 3, firmware 5.16.2.1.1, with a confirmed jailbreak and KOReader. EPUB position exchange needs KOReader's newer `getEPubCFI` / `getPageEPubCFI` APIs. The installed stable v2026.07.1 lacks these. The user approved installing official nightly `v2026.07.2-362-g98d22cc_2026-11-29_kindlepw2`; its archive checksum and installed files were verified. A complete stable backup remains under ignored `build/kindle/backups/koreader-stable-v2026.07.1/`.
 
-## Focused library interface (0.4.2 preview)
+## Focused library interface (0.4.3 preview)
 
-Open **Tools → Vayana → Open Vayana library** for the book-card grid. The screen includes Continue Reading, All books / Reading / Downloaded views, title/author search, recent/title sorting, grid/list switching, and paged navigation. Tap a book for Download and read / Open book, or Remove download to free space (reading progress is kept). Downloads show their progress and can be cancelled. Cached downloads open offline.
+Open **Tools → Vayana → Open Vayana library** for the book-card grid. The library fills the whole screen: a title bar shows the book count and a close button, and each page holds as many book rows as fit (measured once per layout and screen size). Swipe left or right to change page and swipe down to close; the Close button in the top row becomes **About**. The screen includes Continue Reading, All books / Reading / Downloaded views, title/author search, recent/title sorting, grid/list switching, and paged navigation. Tap a book for Download and read / Open book, or Remove download to free space (reading progress is kept). Downloads show their progress and can be cancelled. Cached downloads open offline.
 
 While a Vayana book is open, its library panel also shows Resume cloud position and Send Kindle position. The existing position actions remain in the tools submenu. Connection setup and diagnostics sit behind Connection rather than filling the library screen. Goodreads, statistics dashboards, discovery and other Android integrations are outside this companion's scope. Book cards show title, author, format, progress, download status and cached cover thumbnails when Android has uploaded a cover asset. Both grid and list layouts retain the book title beside the image.
 
@@ -112,6 +112,13 @@ Host tests cover the slice cache, inline tree publication, race retry, orphan de
 - The startup Check companion prompt waits until KOReader has finished starting.
 - `_meta.lua` no longer sets `name`, which KOReader ignores and warned about at every start.
 
-## About, 0.4.2
+## About, 0.4.2–0.4.3
 
-**Tools → Vayana → About Vayana for Kindle** (also in the Connection panel) shows the companion version, the KOReader version, whether EPUB position sync is supported, whether Check companion has passed, connection state (connected, locked or not set up), device name, automatic sync interval and the background download setting. It never shows the repository name, token or passphrase. **Source code**, **Kindle guide** and **Support development** open QR codes to scan with a phone; closing a QR code returns to About.
+**Tools → Vayana → About Vayana for Kindle** (also in the Connection panel) opens a laid-out panel:
+
+- the Vayana mark (`vayana-icon.svg`, the app icon in black and white) centred above the name, version and credits;
+- a short description of what the companion does;
+- a **Status** table: KOReader version, EPUB position sync support, companion check, connection (connected, locked or not set up), device name, automatic sync interval and background downloads;
+- the licence in a small footer.
+
+It never shows the repository name, token or passphrase. **Source code**, **Kindle guide** and **Support development** show QR codes to scan with a phone; closing a QR code returns to About. If KOReader cannot build the laid-out panel, the same information appears as plain text. The layout lives in `aboutview.lua`; the content in `about.lua`.

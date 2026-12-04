@@ -49,6 +49,8 @@ execute(path.join(plugin, 'autosync.lua'), 'AutoSync');
 execute(path.join(__dirname, 'autosync_test.lua'));
 execute(path.join(plugin, 'about.lua'), 'About');
 execute(path.join(__dirname, 'about_test.lua'));
+code("function LoadAboutView()\n" + fs.readFileSync(path.join(plugin, 'aboutview.lua'), 'utf8') + "\nend");
+execute(path.join(__dirname, 'aboutview_test.lua'));
 execute(path.join(plugin, 'library.lua'), 'Library');
 execute(path.join(__dirname, 'library_test.lua'));
 const connectionSource = fs.readFileSync(path.join(plugin, 'connection.lua'), 'utf8');
@@ -58,6 +60,8 @@ code(`function LoadHome() return require('home_for_test') end`);
 const homeSource = fs.readFileSync(path.join(plugin, 'home.lua'), 'utf8');
 code("package.preload['home_for_test']=function()\n" + homeSource + "\nend");
 execute(path.join(__dirname, 'home_test.lua'));
+code("function LoadFullScreen()" + String.fromCharCode(10) + fs.readFileSync(path.join(plugin, 'fullscreen.lua'), 'utf8') + String.fromCharCode(10) + "end");
+execute(path.join(__dirname, 'fullscreen_test.lua'));
 code("function LoadCoverCard()\n" + fs.readFileSync(path.join(plugin, 'covercard.lua'), 'utf8') + "\nend");
 execute(path.join(__dirname, 'covercard_test.lua'));
 code("function LoadMain() return require('main_for_test') end");
@@ -65,4 +69,9 @@ const mainSource = fs.readFileSync(path.join(plugin, 'main.lua'), 'utf8');
 // Give debug.getinfo a file-shaped source name while loading through the test module.
 code("package.preload['main_for_test']=assert(load(" + JSON.stringify(mainSource) + ", '@plugin/main.lua'))");
 execute(path.join(__dirname, 'autosync_lifecycle_test.lua'));
+const icon = fs.readFileSync(path.join(plugin, 'vayana-icon.svg'), 'utf8');
+if (!/^<\?xml[^>]*>\s*(<!--[\s\S]*?-->\s*)?<svg [^>]*viewBox="14 14 80 80"/.test(icon) || !icon.trim().endsWith('</svg>')) {
+  throw new Error('vayana-icon.svg is missing or malformed');
+}
+console.log('PASS: Vayana icon SVG ships with the plugin');
 console.log('PASS: all companion modules parse as Lua 5.1');

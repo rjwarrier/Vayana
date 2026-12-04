@@ -17,6 +17,7 @@ dofile=function(path)
  if path:match("/zip.lua$")then return {}end
  if path:match("/_meta.lua$")then return {version="test"}end
  if path:match("/about.lua$")then return About end
+ if path:match("/aboutview.lua$")then return {build=function(model,width,icon)return {kind="view",model=model,width=width,icon=icon}end}end
  if path:match("/slicecache.lua$")then return {new=function()return {}end}end
  if path:match("/github.lua$")then return {new=function()return FakeClient end}end
  error("Unexpected file load: "..path)
@@ -369,9 +370,21 @@ about_panel.buttons[1][1].callback()
 assert(prompt.text=="https://github.com/rjwarrier/Vayana" and prompt.dismiss_callback)
 prompt.dismiss_callback()
 assert(prompt.title and prompt.title:find("Vayana for Kindle",1,true),"Closing the QR code did not return to About")
-prompt.buttons[3][1].callback()
+prompt.buttons[2][2].callback()
 assert(not fresh.reading_paused,"Closing About left reading paused")
-print("PASS: about panel status, reading pause and QR links")
+-- With KOReader's dialog widgets, the Vayana mark renders above the status text.
+local added={}
+package.loaded["ui/widget/buttondialog"]={new=function(_,args)
+ args.addWidget=function(self,widget)added[#added+1]=widget end
+ args.getAddedWidgetAvailableWidth=function()return 400 end
+ return args end}
+fresh:about()
+assert(prompt.title==nil and #added==1 and added[1].kind=="view","About did not add the laid-out view")
+assert(added[1].icon:match("/vayana%-icon%.svg$") and added[1].width==400 and added[1].model.title=="Vayana")
+assert(added[1].model.rows[4][2]=="Connected")
+prompt.buttons[2][2].callback()
+assert(not fresh.reading_paused,"Closing the laid-out About left reading paused")
+print("PASS: about panel status, reading pause, QR links and Vayana icon")
 
 dofile=old_dofile
 os.time=original_time

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Vayana app mark from core/resources/.../vayana_app_mark.xml, cropped to its content. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="14 14 80 80">
+  <circle cx="54" cy="31.05" r="12.9859" fill="#000000"/>
+  <path d="M24.93,46.2225 L54,81.4125 L83.07,46.2225" fill="none" stroke="#000000" stroke-width="11.475" stroke-linejoin="miter"/>
+  <path d="M30.4125,51.195 L54,79.6275 L77.5875,51.195" fill="none" stroke="#FFFFFF" stroke-width="1.4025"/>
+</svg>

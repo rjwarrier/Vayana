@@ -3,7 +3,7 @@ local function widget()return {new=function(_,args)return args end}end
 package.loaded["ui/widget/buttondialog"]=widget()
 package.loaded["ui/widget/button"]=widget()
 package.loaded["ui/widget/inputdialog"]=widget()
-package.loaded["device"]={screen={getWidth=function()return 1080 end,scaleBySize=function(_,n)return n*2 end}}
+package.loaded["device"]={screen={getWidth=function()return 1080 end,getHeight=function()return 1440 end,scaleBySize=function(_,n)return n*2 end}}
 package.loaded["ui/uimanager"]={show=function(_,w)shown[#shown+1]=w end,close=function(_,w)closed[#closed+1]=w end}
 package.loaded["ui/font"]={getFace=function(_,face,size)return {face,size}end}
 local home=LoadHome()
@@ -37,3 +37,34 @@ assert(resumed==1 and actions.send,"Library send action left the current page's 
 home.show(controller,books,Library);panel=shown[#shown];panel.buttons[1][1].callback()
 assert(resumed==2,"Library refresh left the reader paused after a cancelled refresh")
 print("PASS: home navigation, book actions, filtering, layout and empty-state integration")
+-- Full-screen page: rows fill the measured height, About replaces Close, swipes page, closing resumes.
+local made
+local FakePage={availableHeight=function()return 1000 end,
+ -- Header and footer rows are 50 high; each card row is its first card's height.
+ measure=function(rows)local h=0;for _,row in ipairs(rows)do h=h+(row[1].height or 50)end;return h end,
+ new=function(_,args)made=args;args.buttontable={button_by_id={}};return args end}
+local many={}
+for i=1,30 do many[i]={syncId="s"..i,title="Book "..i,format="EPUB",readingPercent=0,lastReadAt=0} end
+local full_controller={bindings={},bookPath=function(_,b)return b.syncId end,isDownloaded=function()return false end,
+ currentBinding=function()return nil end,panel_class=FakePage,about=function()actions.about=true end,
+ onReadingResumed=function()actions.resumed=(actions.resumed or 0)+1 end,bookDetails=function()end}
+home.show(full_controller,many,Library)
+local book_rows=0
+for _,row in ipairs(made.buttons)do if row[1].text and row[1].text:find("^Book ") then book_rows=book_rows+1 end end
+-- 3 header rows + footer = 200; grid cards are 244 high (122 scaled by 2): three rows fit in the remaining 800.
+assert(book_rows==3,"Expected three grid rows to fill the screen, got "..book_rows)
+assert(made.title=="Vayana" and made.subtitle=="30 books")
+assert(made.buttons[1][3].text=="About");made.buttons[1][3].callback();assert(actions.about)
+local first_page=full_controller.library_view.page
+made.next_page();assert(full_controller.library_view.page==first_page+1,"Swipe west did not advance")
+made.previous_page();assert(full_controller.library_view.page==first_page,"Swipe east did not go back")
+full_controller.library_view.page=1;home.show(full_controller,many,Library)
+made.previous_page();assert(full_controller.library_view.page==1,"Swipe east went before the first page")
+local resumed_before=actions.resumed or 0
+made.close_callback();assert(actions.resumed==resumed_before+1,"Closing the full-screen library left reading paused")
+full_controller.library_view.layout="list";full_controller.library_view.page=1
+home.show(full_controller,many,Library)
+book_rows=0
+for _,row in ipairs(made.buttons)do if row[1].text and row[1].text:find("^Book ") then book_rows=book_rows+1 end end
+assert(book_rows==6,"Expected six list rows (130 high) in 800, got "..book_rows)
+print("PASS: full-screen library fills the screen height, pages by swipe and resumes reading on close")

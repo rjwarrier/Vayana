@@ -5,6 +5,15 @@ local function coverCard()
     CoverCard=CoverCard or dofile(directory.."/covercard.lua")
     return CoverCard
 end
+-- Full-screen page when available; the centred dialog remains as a fallback.
+local FullScreen
+local function fullScreen()
+    if FullScreen==nil then
+        local ok,loaded=pcall(function()return directory and dofile(directory.."/fullscreen.lua")end)
+        FullScreen=ok and loaded or false
+    end
+    return FullScreen or nil
+end
 local Device = require("device")
 local UIManager = require("ui/uimanager")
 local Font = require("ui/font")
@@ -15,6 +24,7 @@ local H = {}
 function H.show(controller, books, library)
     local state=controller.library_view or {filter="all",sort="recent",query="",page=1,layout="grid"}
     controller.library_view=state
+    local Page=controller.panel_class or fullScreen()
     local downloaded={}
     for _,book in ipairs(books) do
         local path=controller:bookPath(book)
@@ -25,8 +35,6 @@ function H.show(controller, books, library)
             controller.bindings,function(book)return controller:bookPath(book)end)
     end
     local filtered=selected()
-    local visible,page,pages=library.page(filtered,state.page,state.layout=="list" and 5 or 4)
-    state.page=page
     local panel
     local function close(keep_paused)
         if panel then UIManager:close(panel);panel=nil end
@@ -34,22 +42,26 @@ function H.show(controller, books, library)
     end
     local function redraw() close(true);H.show(controller,books,library) end
     local function action(fn,resume) return function()close(not resume);fn()end end
-    local rows={}
     local function button(text,callback,extra)
         local item={text=text,callback=callback,text_font_size=18}
         for k,v in pairs(extra or {}) do item[k]=v end
         item.font_size=item.text_font_size;item.font_bold=item.text_font_bold
         return item
     end
-    rows[#rows+1]={button("Sync library",action(function()controller:refresh()end,true)),
-        button("Connection",action(function()controller:connectionMenu()end)),button("Close",close)}
+
+    -- Rows above the books: actions, the open book's position, Continue Reading, filters and search.
+    local header={}
+    header[#header+1]={button("Sync library",action(function()controller:refresh()end,true)),
+        button("Connection",action(function()controller:connectionMenu()end)),
+        (Page and controller.about) and button("About",action(function()controller:about()end))
+            or button("Close",close)}
     if controller:currentBinding() then
-        rows[#rows+1]={button("Resume cloud position",action(function()controller:pullPosition()end,true)),
+        header[#header+1]={button("Resume cloud position",action(function()controller:pullPosition()end,true)),
             button("Send Kindle position",action(function()controller:sendPosition(false)end,true))}
     end
     local current=library.continueBook(selected("all"))
     if current then
-        rows[#rows+1]={button("CONTINUE READING  ·  "..library.percent(current).."%\n"..current.title,
+        header[#header+1]={button("CONTINUE READING  ·  "..library.percent(current).."%\n"..current.title,
             action(function()controller:openBook(current,controller:bookPath(current))end),
             {height=Screen:scaleBySize(64),text_font_size=21})}
     end
@@ -59,8 +71,8 @@ function H.show(controller, books, library)
         tabs[#tabs+1]=button(label,function()state.filter=key;state.page=1;redraw()end,
             {text_font_bold=state.filter==key,bordersize=state.filter==key and Screen:scaleBySize(2) or 0})
     end
-    rows[#rows+1]=tabs
-    rows[#rows+1]={button(state.query=="" and "Search books" or ("Search: "..state.query),function()
+    header[#header+1]=tabs
+    header[#header+1]={button(state.query=="" and "Search books" or ("Search: "..state.query),function()
         local input
         input=InputDialog:new{title="Search title or author",input=state.query,
             buttons={{{text="Cancel",id="close",callback=function()UIManager:close(input)end},
@@ -71,20 +83,65 @@ function H.show(controller, books, library)
     end),button(state.layout=="grid" and "List view" or "Grid view",function()
         state.layout=state.layout=="grid" and "list" or "grid";state.page=1;redraw()
     end)}
+
     local cards={}
-    local function bookButton(book)
+    local columns=state.layout=="grid" and 2 or 1
+    local function bookButton(book,measuring)
         local ready=downloaded[controller:bookPath(book)]
         local author=type(book.author)=="string" and book.author or ""
         local status=(ready and "OPEN" or "DOWNLOAD").."  ·  "..book.format.."  ·  "..library.percent(book).."%"
         local text=book.title.."\n"..author.."\n"..status
-        local id="vayana-book-"..tostring(#cards+1)
-        cards[#cards+1]={id=id,book=book,text=text}
+        local id
+        if not measuring then
+            id="vayana-book-"..tostring(#cards+1)
+            cards[#cards+1]={id=id,book=book,text=text}
+        end
         return button(text,
             action(function()controller:bookDetails(book)end),
             {id=id,height=Screen:scaleBySize(state.layout=="grid" and 122 or 65),text_font_size=state.layout=="grid" and 21 or 18,
              text_font_bold=false,align=state.layout=="grid" and "center" or "left",padding=Screen:scaleBySize(7),radius=Screen:scaleBySize(7)})
     end
-    local columns=state.layout=="grid" and 2 or 1
+    local function footer(page,pages)
+        return {button("Previous",function()state.page=page-1;redraw()end,{enabled=page>1}),
+            button(page.." / "..pages,function()end,{enabled=false}),
+            button("Next",function()state.page=page+1;redraw()end,{enabled=page<pages})}
+    end
+
+    -- Full screen: as many card rows as fit below the header, measured once per layout and screen size.
+    local function fittedPageSize()
+        local key=state.layout..":"..#header..":"..Screen:getWidth().."x"..Screen:getHeight()
+        state.fit=state.fit or {}
+        if state.fit[key] then return state.fit[key] end
+        local sample=books[1]
+        if not sample then return columns end
+        local available=Page.availableHeight("Vayana","0 books")
+        local function measure(card_rows)
+            local rows={}
+            for _,row in ipairs(header)do rows[#rows+1]=row end
+            for _=1,card_rows do
+                local row={}
+                for c=1,columns do row[c]=bookButton(sample,true) end
+                rows[#rows+1]=row
+            end
+            rows[#rows+1]=footer(1,1)
+            return Page.measure(rows)
+        end
+        local card_rows=1
+        local first=measure(1)
+        if first<available then
+            local step=math.max(1,measure(2)-first)
+            card_rows=1+math.floor((available-first)/step)
+            while card_rows>1 and measure(card_rows)>available do card_rows=card_rows-1 end
+        end
+        state.fit[key]=card_rows*columns
+        return state.fit[key]
+    end
+    local page_size=(Page and Page.measure) and fittedPageSize() or (state.layout=="list" and 5 or 4)
+    local visible,page,pages=library.page(filtered,state.page,page_size)
+    state.page=page
+
+    local rows={}
+    for _,row in ipairs(header)do rows[#rows+1]=row end
     for i=1,#visible,columns do
         local row={}
         for n=i,math.min(i+columns-1,#visible) do row[#row+1]=bookButton(visible[n]) end
@@ -95,12 +152,21 @@ function H.show(controller, books, library)
             state.query="";state.filter="all";state.page=1;redraw()
         end,{height=Screen:scaleBySize(100),text_font_bold=false})}
     end
-    rows[#rows+1]={button("Previous",function()state.page=page-1;redraw()end,{enabled=page>1}),
-        button(page.." / "..pages,function()end,{enabled=false}),
-        button("Next",function()state.page=page+1;redraw()end,{enabled=page<pages})}
-    panel=ButtonDialog:new{title="VAYANA   ·   "..#filtered.." books",title_face=Font:getFace("tfont",26),
-        use_info_style=false,width=Screen:getWidth()-Screen:scaleBySize(12),buttons=rows,
-        tap_close_callback=close}
+    rows[#rows+1]=footer(page,pages)
+
+    if Page then
+        panel=Page:new{title="Vayana",subtitle=#filtered..(#filtered==1 and " book" or " books"),buttons=rows,
+            close_callback=function()
+                panel=nil
+                if controller.onReadingResumed then controller:onReadingResumed()end
+            end,
+            next_page=function()if page<pages then state.page=page+1;redraw()end end,
+            previous_page=function()if page>1 then state.page=page-1;redraw()end end}
+    else
+        panel=ButtonDialog:new{title="VAYANA   ·   "..#filtered.." books",title_face=Font:getFace("tfont",26),
+            use_info_style=false,width=Screen:getWidth()-Screen:scaleBySize(12),buttons=rows,
+            tap_close_callback=close}
+    end
     for _,card in ipairs(cards)do
         local path=controller.coverPath and controller:coverPath(card.book)
         if path and panel.buttontable then

@@ -187,13 +187,21 @@ function Vayana:about()
             UIManager:show(QRMessage:new{ text = url, dismiss_callback = function() self:about() end })
         end }
     end
-    panel = ButtonDialog:new{ title = About.text(self:aboutInfo()), title_align = "left",
-        tap_close_callback = function() self:onReadingResumed() end,
-        buttons = {
-            { qr("Source code (QR)", About.SOURCE), qr("Kindle guide (QR)", About.GUIDE) },
-            { qr("Support development (QR)", About.SUPPORT) },
-            { { text = "Close", callback = function() close(); self:onReadingResumed() end } },
-        } }
+    local info = self:aboutInfo()
+    local buttons = {
+        { qr("Source code", About.SOURCE), qr("Kindle guide", About.GUIDE) },
+        { qr("Support development", About.SUPPORT), { text = "Close", callback = function() close(); self:onReadingResumed() end } },
+    }
+    -- Laid-out panel with the Vayana mark; if KOReader cannot build it, fall back to plain text.
+    local ok = pcall(function()
+        panel = ButtonDialog:new{ tap_close_callback = function() self:onReadingResumed() end, buttons = buttons }
+        local AboutView = dofile(directory .. "/aboutview.lua")
+        panel:addWidget(AboutView.build(About.model(info), panel:getAddedWidgetAvailableWidth(), directory .. "/vayana-icon.svg"))
+    end)
+    if not ok then
+        panel = ButtonDialog:new{ title = About.text(info), title_align = "left",
+            tap_close_callback = function() self:onReadingResumed() end, buttons = buttons }
+    end
     UIManager:show(panel)
 end
 
