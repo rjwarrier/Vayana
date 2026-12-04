@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import com.vayana.core.datastore.settings.SettingsRepository
@@ -116,6 +117,13 @@ class SearchViewModel @Inject constructor(
     ) { books, shelves -> books to shelves }.flowOn(dispatchers.default)
     private val filter = MutableStateFlow(SearchFilter.ALL)
 
+    // Keep the full-library lookup across query/filter switches. Only library changes rebuild it;
+    // the stop timeout bridges flatMapLatest's collectors without retaining an idle search forever.
+    private val booksById = resolvedBooks.all
+        .map { books -> books.associateBy { it.id } }
+        .flowOn(dispatchers.default)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), replay = 1)
+
     // Matching runs in SQLite FTS; only the capped result rows are joined with books and checked here.
     private val results = combine(query, scope, filter) { text, scope, filter -> Triple(text.trim(), scope, filter) }
         .debounce { (text, _, _) -> if (text.isEmpty()) 0L else SearchDebounceMillis }
@@ -132,12 +140,11 @@ class SearchViewModel @Inject constructor(
                     filter.searchFlow(SearchFilter.NOTES) {
                         annotationRepository.observeSearch(text, MaxAnnotationResults, scope.bookId, scope.shelfId)
                     },
-                    resolvedBooks.all,
+                    booksById,
                     filter.searchFlow(SearchFilter.CONTENTS) {
                         passages.search(requireNotNull(com.vayana.core.database.search.ftsSearchMatch(text)), 60, scope.bookId, scope.shelfId)
                     },
-                ) { bookIds, annotations, books, content ->
-                    val byId = books.associateBy { it.id }
+                ) { bookIds, annotations, byId, content ->
                     val chapters = chapterTexts(content.map { it.chapterId })
                     searchResults(text, bookIds, annotations, byId, tokens).copy(scope = scope, filter = filter, passages = content.mapNotNull { passage ->
                         val book = byId[passage.bookId] ?: return@mapNotNull null

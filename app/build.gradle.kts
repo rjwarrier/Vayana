@@ -35,8 +35,8 @@ android {
 
     defaultConfig {
         applicationId = "com.vayana.app"
-        versionCode = 6
-        versionName = "0.95"
+        versionCode = 7
+        versionName = "0.96"
     }
 
     // One APK per CPU type, so a phone downloads only its own native code (text recognition's engine is ~7.5 MB of

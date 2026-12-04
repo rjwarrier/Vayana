@@ -13,8 +13,8 @@ android {
         // Data Layer requires the phone package identity and signing key.
         applicationId = "com.vayana.app"
         minSdk = 30
-        versionCode = 6
-        versionName = "0.95"
+        versionCode = 7
+        versionName = "0.96"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
