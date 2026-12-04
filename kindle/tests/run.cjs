@@ -1,0 +1,66 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '../..');
+const dependencies = path.join(root, 'build/kindle/js-test/node_modules');
+const parse = require(path.join(dependencies, 'luaparse'));
+const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require(path.join(dependencies, 'fengari'));
+const plugin = path.join(root, 'kindle/vayana.koplugin');
+for (const name of fs.readdirSync(plugin).filter(n => n.endsWith('.lua'))) {
+  parse.parse(fs.readFileSync(path.join(plugin, name), 'utf8'), { luaVersion: '5.1' });
+}
+const L = lauxlib.luaL_newstate(); lualib.luaL_openlibs(L);
+function execute(file, resultName) {
+  const source = fs.readFileSync(file, 'utf8');
+  let status = lauxlib.luaL_loadbuffer(L, to_luastring(source), null, to_luastring("@" + file));
+  if (status === lua.LUA_OK) status = lua.lua_pcall(L, 0, resultName ? 1 : 0, 0);
+  if (status !== lua.LUA_OK) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+  if (resultName) lua.lua_setglobal(L, to_luastring(resultName));
+}
+function code(source) {
+  let status = lauxlib.luaL_loadstring(L, to_luastring(source));
+  if (status === lua.LUA_OK) status = lua.lua_pcall(L, 0, 0, 0);
+  if (status !== lua.LUA_OK) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+}
+execute(path.join(plugin, 'protocol.lua'), 'Protocol');
+execute(path.join(plugin, 'cfi.lua'), 'CFI');
+execute(path.join(__dirname, 'protocol_test.lua'));
+code(`
+package.preload['json']=function()return {encode=function()return 'encoded' end,decode=function()return {} end}end
+package.preload['mime']=function()return {b64=function(s)return s end}end
+package.preload['ltn12']=function()return {source={string=function(s)return function()return s end end}}end
+package.preload['socketutil']=function()return {set_timeout=function()end,reset_timeout=function()end}end
+package.preload['ssl.https']=function()return {request=function(request)
+ LastRequest=request
+ local ok,reason=request.sink(MockResponseBody)
+ if not ok then return nil,reason end
+ return 1,MockResponseCode,{}
+end}end
+`);
+execute(path.join(plugin, 'github.lua'), 'GitHub');
+execute(path.join(__dirname, 'github_test.lua'));
+execute(path.join(plugin, 'selftest.lua'), 'RunSelfTest');
+execute(path.join(__dirname, 'selftest_contract_test.lua'));
+execute(path.join(plugin, 'readingtime.lua'), 'ReadingTime');
+execute(path.join(__dirname, 'readingtime_test.lua'));
+execute(path.join(__dirname, 'github_time_test.lua'));
+execute(path.join(plugin, 'covers.lua'), 'Covers');
+execute(path.join(__dirname, 'covers_test.lua'));
+execute(path.join(plugin, 'autosync.lua'), 'AutoSync');
+execute(path.join(__dirname, 'autosync_test.lua'));
+execute(path.join(plugin, 'library.lua'), 'Library');
+execute(path.join(__dirname, 'library_test.lua'));
+const connectionSource = fs.readFileSync(path.join(plugin, 'connection.lua'), 'utf8');
+code("function LoadConnection()\n" + connectionSource + "\nend");
+execute(path.join(__dirname, 'connection_test.lua'));
+code(`function LoadHome() return require('home_for_test') end`);
+const homeSource = fs.readFileSync(path.join(plugin, 'home.lua'), 'utf8');
+code("package.preload['home_for_test']=function()\n" + homeSource + "\nend");
+execute(path.join(__dirname, 'home_test.lua'));
+code("function LoadCoverCard()\n" + fs.readFileSync(path.join(plugin, 'covercard.lua'), 'utf8') + "\nend");
+execute(path.join(__dirname, 'covercard_test.lua'));
+code("function LoadMain() return require('main_for_test') end");
+const mainSource = fs.readFileSync(path.join(plugin, 'main.lua'), 'utf8');
+// Give debug.getinfo a file-shaped source name while loading through the test module.
+code("package.preload['main_for_test']=assert(load(" + JSON.stringify(mainSource) + ", '@plugin/main.lua'))");
+execute(path.join(__dirname, 'autosync_lifecycle_test.lua'));
+console.log('PASS: all companion modules parse as Lua 5.1');

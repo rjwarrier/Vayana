@@ -1,0 +1,851 @@
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local UIManager = require("ui/uimanager")
+local InfoMessage = require("ui/widget/infomessage")
+local InputDialog = require("ui/widget/inputdialog")
+local ConfirmBox = require("ui/widget/confirmbox")
+local Menu = require("ui/widget/menu")
+local PathChooser = require("ui/widget/pathchooser")
+local DataStorage = require("datastorage")
+local LuaSettings = require("luasettings")
+local NetworkMgr = require("ui/network/manager")
+local Trapper = require("ui/trapper")
+local Event = require("ui/event")
+local json = require("json")
+local lfs = require("libs/libkoreader-lfs")
+
+local directory = debug.getinfo(1, "S").source:match("^@(.+)/[^/]+$")
+local Protocol = dofile(directory .. "/protocol.lua")
+local CFI = dofile(directory .. "/cfi.lua")
+local VERSION = "0.3.5-preview"
+local SELFTEST_VERSION = "0.1.0-preview"
+local Library = dofile(directory .. "/library.lua")
+local Home = dofile(directory .. "/home.lua")
+local AutoSync = dofile(directory .. "/autosync.lua")
+local ReadingTime = dofile(directory .. "/readingtime.lua")
+local Connection = dofile(directory .. "/connection.lua")
+local Covers = dofile(directory .. "/covers.lua")
+local shared_settings, shared_bindings, position_queue, time_queue
+local auto_task, auto_worker, active_jobs, last_auto_attempt = nil, nil, 0, 0
+local AUTO_INTERVAL = 60
+-- Shared in process by the file manager and reader plugin instances; never serialized.
+local session, pending_open
+local connection_loaded=false
+local suspended = false
+local position_prompt = false
+local crypto, unzip, GitHub
+local function modules()
+    crypto = crypto or dofile(directory .. "/crypto.lua")
+    unzip = unzip or dofile(directory .. "/zip.lua")
+    GitHub = GitHub or dofile(directory .. "/github.lua")
+end
+local function read(path, maximum)
+    local file = assert(io.open(path, "rb"), "Could not open the selected file")
+    local content = file:read(maximum + 1)
+    file:close()
+    assert(content and #content <= maximum, "The selected file exceeds the size limit")
+    return content
+end
+local function mkdir(path)
+    if lfs.attributes(path, "mode") ~= "directory" then assert(lfs.mkdir(path), "Could not create the Vayana folder") end
+end
+
+local Vayana = WidgetContainer:extend{ name = "vayana", is_doc_only = false }
+
+function Vayana:init()
+    shared_settings = shared_settings or LuaSettings:open(DataStorage:getSettingsDir() .. "/vayana-companion.lua")
+    self.settings = shared_settings
+    shared_bindings = shared_bindings or self.settings:readSetting("bindings", {})
+    position_queue = position_queue or self.settings:readSetting("position_queue", {})
+    time_queue = time_queue or self.settings:readSetting("reading_time_queue", {})
+    self.bindings = shared_bindings
+    self.connection_path=DataStorage:getSettingsDir().."/vayana-connection.json"
+    if not connection_loaded then
+        connection_loaded=true
+        self:restoreConnection()
+    end
+    self.cache_dir = DataStorage:getSettingsDir() .. "/vayana-cache"
+    self.cover_dir=self.cache_dir.."/covers"
+    self.cover_failures={}
+    self.book_dir = "/mnt/us/documents/Vayana"
+    self.ui.menu:registerToMainMenu(self)
+    if not self.ui.document then self:scheduleAutoSync(false) end
+end
+
+function Vayana:message(text)
+    UIManager:show(InfoMessage:new{ text = text })
+end
+
+function Vayana:save()
+    self.settings:saveSetting("bindings", self.bindings)
+    self.settings:saveSetting("position_queue", position_queue)
+    self.settings:saveSetting("reading_time_queue", time_queue)
+    self.settings:flush()
+end
+
+function Vayana:currentBinding()
+    return self.ui.document and self.bindings[self.ui.document.file]
+end
+
+function Vayana:addToMainMenu(items)
+    items.vayana = { text = "Vayana", sorting_hint = "tools", sub_item_table = {
+        { text = "Open Vayana library", callback = function() self:browse() end },
+        { text = "Sync library", callback = function() self:refresh() end },
+        { text = "Resume cloud position", enabled_func = function() return self:currentBinding() ~= nil end,
+            callback = function() self:pullPosition() end },
+        { text = "Send Kindle position", enabled_func = function() return self:currentBinding() ~= nil end,
+            callback = function() self:sendPosition(false) end },
+        { text = "Automatic reading sync", checked_func=function()return self:autoEnabled()end,
+            callback=function()self:toggleAutoSync()end },
+        { text = "Sync status / pending positions", callback=function()self:syncStatus()end },
+        { text = "Device name", callback = function() self:editDeviceName() end },
+        { text = "Connection and checks", callback = function() self:connectionMenu() end },
+    } }
+end
+
+function Vayana:connectionMenu()
+    self:onReadingPaused()
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local panel
+    local function action(run) return function() UIManager:close(panel);self:onReadingResumed();run() end end
+    panel=ButtonDialog:new{title="Vayana connection\n" .. self:deviceName(),tap_close_callback=function()self:onReadingResumed()end,buttons={
+        {{text=self:autoEnabled() and "Automatic reading sync: ON" or "Automatic reading sync: OFF",callback=action(function()self:toggleAutoSync()end)}},
+        {{text="Sync status / pending positions",callback=action(function()self:syncStatus()end)}},
+        {{text="Device name",callback=action(function()self:editDeviceName()end)}},
+        {{text="Import Android sync setup",callback=action(function()self:chooseSetup(function()self:browse()end)end)}},
+        {{text="Check companion",callback=action(function()self:selfTest()end)}},
+        {{text="Lock connection for this session",callback=action(function()self:lockConnection()end)}},
+        {{text="Forget saved connection",callback=action(function()self:forgetConnection()end)}},
+        {{text="Back to library",callback=action(function()self:browse()end)}},
+    }}
+    UIManager:show(panel)
+end
+
+function Vayana:restoreConnection()
+    local ok,config=pcall(Connection.load,self.connection_path,Protocol)
+    if not ok or not config then return false end
+    session=config
+    self.settings:saveSetting("repository_key",AutoSync.repository(config))
+    return true
+end
+
+function Vayana:rememberConnection(config,path)
+    self:stopAutomaticWorker()
+    session=config
+    self.settings:saveSetting("repository_key",AutoSync.repository(config))
+    self.settings:saveSetting("setup_path",path)
+    self.settings:flush()
+    local saved=pcall(Connection.save,self.connection_path,config,Protocol)
+    self:scheduleAutoSync(false)
+    if not saved then self:message("Connected for this session, but the connection could not be saved. Check Kindle storage.")end
+    return saved
+end
+
+function Vayana:forgetConnection()
+    session=nil
+    self:stopAutomaticWorker()
+    local removed=pcall(Connection.forget,self.connection_path)
+    self:message(removed and "Saved connection forgotten. Enter your password next time you sync. Downloaded books are kept."
+        or "Connection locked, but its saved file could not be removed. Check Kindle storage and try Forget saved connection again.")
+end
+
+function Vayana:lockConnection()
+    session=nil
+    self:stopAutomaticWorker()
+    self:message("Connection locked for this session. Restart KOReader to use the saved connection, or unlock it now.")
+end
+
+function Vayana:deviceName()
+    local ok,name=pcall(Protocol.deviceName,self.settings:readSetting("device_name"))
+    return ok and name or Protocol.deviceName(nil)
+end
+
+function Vayana:editDeviceName()
+    local dialog
+    dialog=InputDialog:new{
+        title="Device name",input=self:deviceName(),
+        description="Name this Kindle for sync, for example Paperwhite. Use a different name for each device.",
+        buttons={{{text="Cancel",id="close",callback=function()UIManager:close(dialog)end},
+            {text="Save",callback=function()
+                local ok,name=pcall(Protocol.deviceName,dialog:getInputText())
+                if not ok then self:message(tostring(name));return end
+                self.settings:saveSetting("device_name",name)
+                self.settings:flush()
+                UIManager:close(dialog)
+                self:message("Sync device name saved: "..name)
+            end}}},
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+function Vayana:bookPath(book)
+    return self.book_dir .. "/" .. book.fileAsset.sha256 .. (book.format == "PDF" and ".pdf" or ".epub")
+end
+
+function Vayana:isDownloaded(path)
+    return lfs.attributes(path,"mode") == "file"
+end
+
+function Vayana:coverPath(book)
+    local path=Covers.path(self.cover_dir,book,Protocol)
+    if path and lfs.attributes(path,"mode")=="file" then return path end
+end
+
+function Vayana:loadCovers(books,done)
+    if suspended or not session or self.loading_covers or not NetworkMgr:isOnline() then return end
+    local wanted,seen={},{}
+    for _,book in ipairs(books)do
+        local asset=Covers.reference(book,Protocol)
+        if #wanted<5 and asset and not seen[asset.sha256] and not self:coverPath(book)
+            and os.time()-(self.cover_failures[asset.sha256] or 0)>=900 then wanted[#wanted+1]=book;seen[asset.sha256]=true end
+    end
+    if #wanted==0 then return end
+    self.loading_covers=true
+    self:job("Loading book covers…\nTap to cancel.",function()
+        modules();mkdir(self.cache_dir);mkdir(self.cover_dir)
+        local client=self:client()
+        local commit=(self.state or client:snapshot()).commit
+        local result={loaded=0,failed={}}
+        for _,book in ipairs(wanted)do
+            if Covers.fetch(book,commit,self.cover_dir,client,crypto,Protocol) then result.loaded=result.loaded+1
+            else result.failed[#result.failed+1]=book.coverAsset.sha256 end
+        end
+        return result
+    end,function(result)
+        for _,sha in ipairs(result.failed)do self.cover_failures[sha]=os.time()end
+        if result.loaded>0 and done then done()end
+    end,function()self.loading_covers=false end)
+end
+
+function Vayana:bookDetails(book)
+    self:onReadingPaused()
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local path=self:bookPath(book)
+    local panel
+    local function action(run)return function()UIManager:close(panel);self:onReadingResumed();run()end end
+    panel=ButtonDialog:new{tap_close_callback=function()self:onReadingResumed()end,title=book.title.."\n"..(book.author or "").."\n\n"..book.format.."  ·  "..Library.percent(book).."% read",
+        buttons={
+            {{text=self:isDownloaded(path) and "Open book" or "Download and read",callback=action(function()self:openBook(book,path)end)}},
+            {{text="Back to library",callback=action(function()self:browse()end)}},
+        }}
+    UIManager:show(panel)
+end
+
+function Vayana:chooseSetup(after)
+    UIManager:show(PathChooser:new{
+        title = "Long-press the Android Vayana sync-settings export",
+        path = "/mnt/us", select_file = true, select_directory = false,
+        show_unsupported = true,
+        onConfirm = function(path) self:unlock(path, after) end,
+    })
+end
+
+function Vayana:unlock(path, after)
+    local dialog
+    dialog = InputDialog:new{
+        title = "Unlock Vayana sync setup", input = "", text_type = "password",
+        description = "Enter the Android Vayana sync password once. Vayana remembers this connection on this Kindle. Use Forget saved connection to remove it.",
+        buttons = {{
+            { text = "Cancel", id = "close", callback = function() UIManager:close(dialog) end },
+            { text = "Unlock", callback = function()
+                local passphrase = dialog:getInputText()
+                UIManager:close(dialog)
+                local ok, result = pcall(function()
+                    modules()
+                    local plaintext = crypto.decrypt(read(path, 128 * 1024), passphrase,
+                        "vayana.github-sync-settings.v1", 128 * 1024)
+                    return Protocol.setup(json.decode(plaintext), passphrase)
+                end)
+                if not ok then self:message(tostring(result)); return end
+                self:rememberConnection(result,path)
+                if after then after() else self:message("Connected setup: " .. result.owner .. "/" .. result.repository .. "\nChoose Refresh Vayana library.") end
+            end },
+        }},
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+function Vayana:connected(action)
+    if not session then
+        local path = self.settings:readSetting("setup_path")
+        if not path and lfs.attributes("/mnt/us/vayana-sync-settings.vayana-ghsync", "mode") == "file" then
+            path = "/mnt/us/vayana-sync-settings.vayana-ghsync"
+        end
+        if path and lfs.attributes(path, "mode") == "file" then self:unlock(path, function() self:connected(action) end)
+        else self:chooseSetup(function() self:connected(action) end) end
+        return
+    end
+    if NetworkMgr:willRerunWhenOnline(function() self:connected(action) end) then return end
+    local ok, reason = pcall(modules)
+    if not ok then self:message("Could not load KOReader's required crypto libraries.\n" .. tostring(reason)); return end
+    action()
+end
+
+-- KOReader's cancellable child process keeps long HTTPS transfers off the UI event loop.
+function Vayana:job(title, task, done, cleanup)
+    local resume_reading=self.reader_ready and not self.reading_paused and not self.awaiting_resume
+    if resume_reading then self:checkpointReadingTime(false,true);self.reading_timer=nil end
+    active_jobs=active_jobs+1
+    Trapper:wrap(function()
+        local ran, completed, encoded = pcall(Trapper.dismissableRunInSubprocess,Trapper,function()
+            local ok, result = pcall(task)
+            return json.encode({ ok = ok, result = result })
+        end, title, true)
+        active_jobs=math.max(0,active_jobs-1)
+        if cleanup then pcall(cleanup) end
+        if resume_reading then self:onReadingResumed()end
+        self:scheduleAutoSync(false)
+        if not ran then self:message("The operation could not finish. Your reading state is kept; please retry.");return end
+        if not completed or not encoded or encoded == "" then return end
+        local decoded_ok, envelope = pcall(json.decode, encoded)
+        if not decoded_ok or type(envelope) ~= "table" then self:message("The operation did not return a valid result. Please retry."); return end
+        if not envelope.ok then
+            local reason = tostring(envelope.result)
+            if reason:find("SYNC_RACE", 1, true) then reason = "Another device synced at the same time. Refresh and retry; its changes were preserved." end
+            self:message(reason)
+            return
+        end
+        done(envelope.result)
+    end)
+end
+
+function Vayana:client()
+    return GitHub.new(session, Protocol, unzip.unpack)
+end
+
+function Vayana:refresh()
+    self:connected(function()
+        self:job("Refreshing Vayana library…\nTap to cancel.", function()
+            return self:client():snapshot()
+        end, function(state)
+            self.state = state
+            mkdir(self.cache_dir)
+            local file = assert(io.open(self.cache_dir .. "/library.json", "wb"))
+            file:write(json.encode(state.library)); file:close()
+            self:browse()
+        end)
+    end)
+end
+
+function Vayana:browse()
+    self:onReadingPaused()
+    local books = self.state and self.state.library
+    if not books and lfs.attributes(self.cache_dir .. "/library.json", "mode") == "file" then
+        local ok, cached = pcall(function() return json.decode(read(self.cache_dir .. "/library.json", Protocol.MAX_JSON)) end)
+        if ok and type(cached) == "table" then books = cached end
+    end
+    if not books then self:refresh(); return end
+    Home.show(self, books, Library)
+end
+
+function Vayana:openBook(book, path)
+    self:queueCurrentPosition()
+    self:stopAutomaticWorker()
+    local function show(local_book)
+        local old = self.bindings[path]
+        local repository=(session and AutoSync.repository(session)) or self.settings:readSetting("repository_key")
+        if old and (old.syncId~=local_book.syncId or old.fileHash~=local_book.fileHash
+            or old.sha256~=local_book.fileAsset.sha256 or (old.repository and old.repository~=repository)) then old=nil end
+        self.bindings[path] = { syncId = local_book.syncId, fileHash = local_book.fileHash,
+            sha256 = local_book.fileAsset.sha256, format = local_book.format,
+            baseline = old and old.baseline or Protocol.progressStamp(local_book),
+            local_fraction = old and old.local_fraction, local_read_at = old and old.local_read_at,
+            repository = repository }
+        self:save()
+        pending_open = { path = path, book = local_book,
+            offer = not old or Protocol.progressStamp(local_book) > (old.baseline or 0) }
+        local ReaderUI = require("apps/reader/readerui")
+        if ReaderUI.instance and ReaderUI.instance.document and ReaderUI.instance.document.file==path then
+            local reader=ReaderUI.instance.vayana or self
+            reader:onReaderReady()
+        elseif ReaderUI.instance then ReaderUI.instance:switchDocument(path)
+        else ReaderUI:showReader(path) end
+    end
+    if lfs.attributes(path, "mode") == "file" then
+        self:job("Verifying the downloaded book…", function()
+            modules()
+            assert(crypto.fileHash(path) == book.fileAsset.sha256, "Downloaded book verification failed. Remove this companion download and try again.")
+            if session and NetworkMgr:isOnline() then
+                local ok,state=pcall(function()return self:client():snapshot()end)
+                if ok then
+                    for _,fresh in ipairs(state.library)do
+                        if fresh.syncId==book.syncId and fresh.fileHash==book.fileHash
+                            and fresh.fileAsset.sha256==book.fileAsset.sha256 then return fresh end
+                    end
+                end
+            end
+            return book
+        end, show)
+        return
+    end
+    self:connected(function()
+        local encrypted = self.cache_dir .. "/" .. book.fileAsset.sha256 .. ".encrypted.part"
+        local partial = self.cache_dir .. "/" .. book.fileAsset.sha256 .. ".plain.part"
+        self:job("Opening " .. book.title .. "…\nTap to cancel.", function()
+            mkdir(self.cache_dir); mkdir(self.book_dir)
+            local state = self:client():snapshot()
+            local fresh
+            for _, entry in ipairs(state.library) do if entry.syncId == book.syncId then fresh = entry; break end end
+            assert(fresh and fresh.fileAsset.sha256 == book.fileAsset.sha256 and fresh.format == book.format,
+                "This book changed. Refresh the library before downloading it.")
+            self:client():download(fresh.fileAsset, state.commit, encrypted)
+            local _, aad = Protocol.asset(fresh.fileAsset)
+            crypto.decryptFile(encrypted, partial, session.passphrase, aad, fresh.fileAsset.sizeBytes, fresh.fileAsset.sha256)
+            assert(os.rename(partial, path), "Could not save the verified book")
+            return fresh
+        end, show, function() os.remove(encrypted); os.remove(partial) end)
+    end)
+end
+
+function Vayana:onReaderReady()
+    self.reader_ready=true
+    self.reading_paused=false
+    self.last_observed_page=nil
+    self:startReadingTimer()
+    self:rememberObservedPosition()
+    self:scheduleAutoSync(false)
+    if pending_open and self.ui.document and pending_open.path == self.ui.document.file then
+        local book, offer = pending_open.book, pending_open.offer
+        pending_open = nil
+        if offer and type(book.lastLocator) == "string" and book.lastLocator ~= "" then
+            self.awaiting_resume=true
+            position_prompt=true
+            self:stopAutomaticWorker()
+            self:onReadingPaused()
+            UIManager:show(ConfirmBox:new{
+                text = "Resume Vayana's saved reading position?",
+                ok_text = "Resume", cancel_text = "Keep Kindle position",
+                ok_callback = function() self.awaiting_resume=false;position_prompt=false;self:resume(book);self:rememberObservedPosition();self:onReadingResumed();self:scheduleAutoSync(false) end,
+                cancel_callback = function()self:keepKindlePosition(book)end,
+            })
+        end
+    end
+end
+
+function Vayana:keepKindlePosition(book)
+    self.awaiting_resume=false;position_prompt=false
+    local binding=self:currentBinding()
+    if binding then
+        binding.baseline=math.max(binding.baseline or 0,Protocol.progressStamp(book))
+        local queued=position_queue[self.ui.document.file]
+        if queued and queued.syncId==binding.syncId and queued.sha256==binding.sha256 then
+            queued.baseline=binding.baseline;queued.blocked=nil
+        end
+        self:save()
+    end
+    self:rememberObservedPosition();self:onReadingResumed();self:scheduleAutoSync(false)
+end
+
+function Vayana:resume(book)
+    self:stopAutomaticWorker()
+    self.suppress_capture=true
+    UIManager:nextTick(function()self.suppress_capture=false;self:rememberObservedPosition()end)
+    local document, binding = self.ui.document, self:currentBinding()
+    if not document or not binding then return end
+    if book.format == "PDF" then
+        local page, reason = CFI.pdfPage(book.lastLocator, document:getPageCount())
+        if not page then self:message(reason); return end
+        self.ui:handleEvent(Event:new("GotoPage", page))
+        binding.baseline, binding.last_synced_cfi = Protocol.progressStamp(book), CFI.pdfLocator(page)
+        binding.local_fraction,binding.local_read_at=book.readingPercent,Protocol.progressStamp(book)
+        position_queue[document.file]=nil
+        self:save()
+        return
+    end
+    if book.format ~= "EPUB" or not document.getPageEPubCFI then
+        self:message("This preview requires a CFI-capable KOReader build for EPUB position sync."); return
+    end
+    local ok, page, reason = pcall(CFI.pageFor, book.lastLocator, document:getPageCount(),
+        function(number) return document:getPageEPubCFI(number) end)
+    if not ok or not page then self:message(reason or tostring(page)); return end
+    local xpointer = document:getPageXPointer(page)
+    if not xpointer then self:message("KOReader could not resolve that reading position."); return end
+    self.ui:handleEvent(Event:new("GotoXPointer", xpointer))
+    binding.baseline, binding.last_synced_cfi = Protocol.progressStamp(book), document:getEPubCFI()
+    binding.local_fraction,binding.local_read_at=book.readingPercent,Protocol.progressStamp(book)
+    position_queue[document.file]=nil
+    self:save()
+end
+
+function Vayana:startReadingTimer()
+    local binding=self:currentBinding()
+    if suspended or active_jobs>0 or not binding or self.reading_timer then return end
+    local ok,id=pcall(function()modules();return crypto.randomId()end)
+    if not ok or type(id)~="string" then return end
+    self.reading_timer=ReadingTime.start(binding,id,os.time(),self:deviceName())
+    self:scheduleReadingCheckpoint()
+end
+
+function Vayana:scheduleReadingCheckpoint()
+    if self.reading_checkpoint_task or not self.reader_ready or not self.reading_timer or self.reading_timer.paused
+        or os.time()>self.reading_timer.last_activity+ReadingTime.IDLE_SECONDS then return end
+    self.reading_checkpoint_task=function()
+        self.reading_checkpoint_task=nil
+        self:checkpointReadingTime(false,false)
+        self:scheduleAutoSync(false)
+        self:scheduleReadingCheckpoint()
+    end
+    UIManager:scheduleIn(60,self.reading_checkpoint_task)
+end
+
+function Vayana:checkpointReadingTime(activity,pause)
+    local session_record=ReadingTime.checkpoint(self.reading_timer,os.time(),activity,pause)
+    local binding=self:currentBinding()
+    if session_record and binding and self.reading_timer.last_queued_seconds~=session_record.durationSeconds then
+        local repository=binding.repository or self.settings:readSetting("repository_key")
+        if repository then
+            self.reading_timer.last_queued_seconds=session_record.durationSeconds
+            time_queue[session_record.syncId]={repository=repository,session=session_record}
+            self:save()
+        end
+    end
+    if not pause and self.reading_timer and #self.reading_timer.intervals>=900 then
+        self.reading_timer=nil
+        self:startReadingTimer()
+    end
+    if pause and self.reading_checkpoint_task then
+        UIManager:unschedule(self.reading_checkpoint_task);self.reading_checkpoint_task=nil
+    end
+end
+
+function Vayana:capturePosition()
+    local document,binding=self.ui.document,self:currentBinding()
+    if not document or not binding then return end
+    local locator
+    if binding.format=="PDF" then
+        locator=self.ui.paging and CFI.pdfLocator(tonumber(self.ui.paging:getLastProgress()))
+    elseif binding.format=="EPUB" and document.getEPubCFI then
+        locator=document:getEPubCFI()
+        if not CFI.steps(locator) then return end
+    end
+    local fraction=document.info.has_pages and self.ui.paging:getLastPercent() or self.ui.rolling:getLastPercent()
+    if not locator or type(fraction)~="number" or fraction~=fraction or fraction<0 or fraction>1 then return end
+    return locator,fraction,document.file,binding
+end
+
+function Vayana:rememberObservedPosition()
+    local ok,locator=pcall(self.capturePosition,self)
+    if ok then self.observed_position=locator end
+end
+
+function Vayana:queueCurrentPosition()
+    if not self.reader_ready or self.awaiting_resume or self.suppress_capture then return end
+    local ok,locator,fraction,path,binding=pcall(self.capturePosition,self)
+    if not ok or not locator or locator==self.observed_position then return end
+    self.observed_position=locator
+    local now=os.time()*1000
+    binding.local_fraction,binding.local_read_at=fraction,now
+    if self:autoEnabled() then
+        local repository=binding.repository or self.settings:readSetting("repository_key")
+        AutoSync.enqueue(position_queue,path,binding,locator,fraction,now,repository)
+    end
+    self:save()
+    return true
+end
+
+function Vayana:autoEnabled()
+    return self.settings:readSetting("auto_position_sync",true)==true
+end
+
+function Vayana:toggleAutoSync()
+    local enabled=not self:autoEnabled()
+    self.settings:saveSetting("auto_position_sync",enabled)
+    self.settings:flush()
+    if enabled then self:scheduleAutoSync(true) else self:stopAutomaticWorker() end
+    self:message(enabled and "Automatic reading sync is ON. Reading position and time are batched to at most one upload per minute while online. Offline changes stay queued."
+        or "Automatic reading sync is OFF. Manual Send Kindle position also sends reading time.")
+end
+
+function Vayana:syncStatus()
+    local count,blocked=AutoSync.count(position_queue)
+    local text=(self:autoEnabled() and "Automatic sync: ON" or "Automatic sync: OFF")
+        .."\nDevice: "..self:deviceName().."\nQueued positions: "..count
+    local time_count=0;for _ in pairs(time_queue)do time_count=time_count+1 end
+    text=text.."\nPending reading-time sessions: "..time_count
+    if blocked>0 then text=text.."\nNeeds review: "..blocked..". Open the book and choose Resume cloud position or Send Kindle position to resolve it." end
+    if not session then text=text.."\nUnlock your Android sync setup to send queued positions." end
+    if self.settings:readSetting("last_auto_sync") then
+        text=text.."\nLast reading sync: "..os.date("%d %b %H:%M",self.settings:readSetting("last_auto_sync"))
+    end
+    local error_text=self.settings:readSetting("auto_sync_error")
+    if error_text then text=text.."\n"..error_text end
+    self:message(text)
+end
+
+function Vayana:scheduleAutoSync(final)
+    if suspended or position_prompt or not session or not self:autoEnabled() or auto_worker then return end
+    local repository=AutoSync.repository(session)
+    if not AutoSync.next(position_queue,repository) and #ReadingTime.pending(time_queue,repository)==0 then return end
+    if auto_task then
+        if not final then return end
+        UIManager:unschedule(auto_task);auto_task=nil
+    end
+    auto_task=function()auto_task=nil;self:flushAutoSync()end
+    UIManager:scheduleIn(final and 1 or math.max(2,AUTO_INTERVAL-(os.time()-last_auto_attempt)),auto_task)
+end
+
+function Vayana:stopAutomaticWorker()
+    if auto_task then UIManager:unschedule(auto_task);auto_task=nil end
+    if auto_worker then
+        local worker=auto_worker
+        if worker.cancelled then return end
+        worker.cancelled=true
+        if worker.poll then UIManager:unschedule(worker.poll) end
+        local ffiutil=require("ffi/util")
+        ffiutil.terminateSubProcess(worker.pid)
+        local collect
+        collect=function()
+            if ffiutil.isSubProcessDone(worker.pid) then
+                if worker.fd then ffiutil.readAllFromFD(worker.fd);worker.fd=nil end
+                if auto_worker==worker then auto_worker=nil;self:scheduleAutoSync(false) end
+            else UIManager:scheduleIn(1,collect) end
+        end
+        UIManager:scheduleIn(1,collect)
+    end
+end
+
+function Vayana:flushAutoSync()
+    if suspended or position_prompt or not self:autoEnabled() or auto_worker or not session or not NetworkMgr:isOnline()
+        or self.settings:readSetting("selftest_version")~=SELFTEST_VERSION then return end
+    if active_jobs>0 then self:scheduleAutoSync(false);return end
+    local repository=AutoSync.repository(session)
+    local path,entry=AutoSync.next(position_queue,repository)
+    local sessions=ReadingTime.pending(time_queue,repository)
+    if not entry and #sessions==0 then return end
+    local ok=pcall(modules)
+    if not ok then return end
+    local ffiutil=require("ffi/util")
+    local name=self:deviceName()
+    last_auto_attempt=os.time()
+    local spawned,pid,fd=pcall(ffiutil.runInSubProcess,function(_,output_fd)
+        local succeeded,result=pcall(function()
+            local state=self:client():snapshot()
+            local book,decision
+            if entry then
+                if crypto.fileHash(path)~=entry.sha256 then decision="source_changed"
+                else book,decision=AutoSync.prepare(state,entry,Protocol) end
+            end
+            if decision=="send" then
+                local timestamp=self:client():publishPosition(state,book,entry.locator,entry.fraction,entry.baseline,name,sessions,ReadingTime)
+                return {timestamp=timestamp,time_sent=#sessions>0}
+            end
+            local result={}
+            if #sessions>0 then self:client():publishTime(state,sessions,name,ReadingTime);result.time_sent=true end
+            if decision=="already_synced" then result.timestamp=Protocol.progressStamp(book)
+            elseif decision then result.blocked=decision end
+            return result
+        end)
+        -- Never serialize server bodies or credentials back into logs/status.
+        if not succeeded then
+            local reason=tostring(result)
+            if reason:find("REMOTE_POSITION_CHANGED",1,true) then result={blocked="conflict"}
+            else result={retry=true} end
+        end
+        ffiutil.writeToFD(output_fd,json.encode(result),true)
+    end,true)
+    if not spawned or not pid then
+        self.settings:saveSetting("auto_sync_error","Reading state queued: could not start background sync.")
+        self:save();self:scheduleAutoSync(false);return
+    end
+    local worker={pid=pid,fd=fd,path=path,entry=entry,started=os.time()}
+    auto_worker=worker
+    worker.poll=function()
+        if worker.cancelled then return end
+        if os.time()-worker.started>180 then
+            self:stopAutomaticWorker()
+            self.settings:saveSetting("auto_sync_error","Position queued: sync timed out. It will retry while online.")
+            self:save();return
+        end
+        local done=ffiutil.isSubProcessDone(pid)
+        if not done then UIManager:scheduleIn(1,worker.poll);return end
+        local output=ffiutil.readAllFromFD(fd);worker.fd=nil;auto_worker=nil
+        local parsed,result=pcall(json.decode,output or "")
+        if parsed and type(result)=="table" then
+            if result.time_sent then ReadingTime.ack(time_queue,sessions) end
+            if type(result.timestamp)=="number" and entry then
+                AutoSync.ack(position_queue,path,entry,result.timestamp)
+                local binding=self.bindings[path]
+                if binding and (binding.repository or self.settings:readSetting("repository_key"))==entry.repository then
+                    binding.baseline=math.max(binding.baseline or 0,result.timestamp)
+                    binding.last_synced_cfi=entry.locator
+                end
+            end
+            if result.blocked then
+                if path and position_queue[path] then position_queue[path].blocked=result.blocked end
+                self.settings:saveSetting("auto_sync_error",result.blocked=="conflict" and
+                    "A newer cloud position needs your review; it was not overwritten." or "The synced book changed; refresh its download before sending progress.")
+            elseif result.timestamp or result.time_sent then
+                self.settings:saveSetting("auto_sync_error",nil)
+            else
+                self.settings:saveSetting("auto_sync_error","Reading state queued: sync failed. It will retry while online.")
+            end
+            if result.timestamp or result.time_sent then self.settings:saveSetting("last_auto_sync",os.time())end
+        else
+            self.settings:saveSetting("auto_sync_error","Reading state queued: sync failed. It will retry while online.")
+        end
+        self:save();self:scheduleAutoSync(false)
+    end
+    UIManager:scheduleIn(1,worker.poll)
+end
+
+function Vayana:onPageUpdate(page)
+    if suspended or page==nil or self.last_observed_page==page then return end
+    self.last_observed_page=page
+    if self.reader_ready and not self.awaiting_resume and not self.suppress_capture then
+        self.reading_paused=false
+        self:startReadingTimer();self:checkpointReadingTime(true,false);self:scheduleReadingCheckpoint()
+    end
+    if self.capture_task then return end
+    self.capture_task=function()
+        self.capture_task=nil
+        self:queueCurrentPosition()
+        self:scheduleAutoSync(false)
+    end
+    UIManager:scheduleIn(2,self.capture_task)
+end
+
+function Vayana:onCloseDocument()
+    position_prompt=false;self.awaiting_resume=false
+    self:checkpointReadingTime(false,true)
+    self.reading_timer=nil
+    if self.capture_task then UIManager:unschedule(self.capture_task);self.capture_task=nil end
+    self:queueCurrentPosition()
+    self.reader_ready=false
+    self:scheduleAutoSync(true)
+end
+
+function Vayana:onNetworkConnected()self:scheduleAutoSync(true)end
+function Vayana:onResume()
+    suspended=false
+    if self.reader_ready and not self.reading_paused and not self.awaiting_resume then
+        self:startReadingTimer();self:checkpointReadingTime(true,false);self:scheduleReadingCheckpoint()
+    end
+    self:scheduleAutoSync(false)
+end
+function Vayana:onReadingPaused()self.reading_paused=true;self:checkpointReadingTime(false,true);self.reading_timer=nil end
+function Vayana:onReadingResumed()
+    self.reading_paused=false
+    if self.reader_ready then self:startReadingTimer();self:checkpointReadingTime(true,false);self:scheduleReadingCheckpoint()end
+end
+function Vayana:onSuspend()
+    suspended=true
+    self:checkpointReadingTime(false,true)
+    self.reading_timer=nil
+    if self.capture_task then UIManager:unschedule(self.capture_task);self.capture_task=nil end
+    self:queueCurrentPosition()
+    self:stopAutomaticWorker()
+end
+function Vayana:onExit()self:onSuspend();self:save()end
+
+function Vayana:fetchCurrent(title, done)
+    local document, binding = self.ui.document, self:currentBinding()
+    if not document or not binding then self:message("Open a book from the Vayana library first."); return end
+    local file = document.file
+    self:connected(function()
+        self:job(title, function()
+            assert(crypto.fileHash(file) == binding.sha256, "The local book file changed. Download it again from Vayana.")
+            local state = self:client():snapshot()
+            for _, book in ipairs(state.library) do
+                if book.syncId == binding.syncId then
+                    assert(book.fileHash == binding.fileHash and book.fileAsset.sha256 == binding.sha256,
+                        "This book's source changed. Refresh and download the current version.")
+                    return { state = state, book = book }
+                end
+            end
+            error("This book is no longer in the synced library", 0)
+        end, function(result)
+            if self.ui.document and self.ui.document.file == file then done(result.state, result.book) end
+        end)
+    end)
+end
+
+function Vayana:pullPosition()
+    self:stopAutomaticWorker()
+    self:fetchCurrent("Checking Vayana reading position…", function(_, book)
+        position_prompt=true;self.awaiting_resume=true;self:onReadingPaused()
+        local function finish()
+            position_prompt=false;self.awaiting_resume=false
+            self:onReadingResumed();self:scheduleAutoSync(false)
+        end
+        UIManager:show(ConfirmBox:new{ text = "Resume Vayana's current saved position?",
+            ok_text = "Resume", ok_callback = function() self:resume(book);finish()end,
+            cancel_callback=finish })
+    end)
+end
+
+function Vayana:sendPosition(replace)
+    if auto_worker then self:message("An automatic position sync is running. Try again in a moment.");return end
+    local document, binding = self.ui.document, self:currentBinding()
+    if not document or not binding then self:message("Open a Vayana book first."); return end
+    self:checkpointReadingTime(false,false)
+    self:queueCurrentPosition()
+    if self.settings:readSetting("selftest_version") ~= SELFTEST_VERSION then
+        self:message("Run Vayana → Check companion before sending your first reading position."); return
+    end
+    if binding.format ~= "PDF" and (binding.format ~= "EPUB" or not document.getEPubCFI) then
+        self:message("This preview sends EPUB positions from a CFI-capable KOReader build."); return
+    end
+    local send_entry
+    if position_queue[document.file] then
+        send_entry={}
+        for key,value in pairs(position_queue[document.file])do send_entry[key]=value end
+    end
+    local locator
+    if binding.format == "PDF" then
+        locator = self.ui.paging and CFI.pdfLocator(tonumber(self.ui.paging:getLastProgress()))
+    else
+        locator = document:getEPubCFI()
+    end
+    if not locator or (binding.format == "EPUB" and not CFI.steps(locator)) then
+        self:message("KOReader could not export a valid reading position."); return
+    end
+    local fraction = document.info.has_pages and self.ui.paging:getLastPercent() or self.ui.rolling:getLastPercent()
+    if type(fraction) ~= "number" then self:message("Reading progress is not ready yet."); return end
+    self:fetchCurrent("Checking for changes from other devices…", function(state, book)
+        local stamp = Protocol.progressStamp(book)
+        if stamp > (binding.baseline or 0) and not replace then
+            UIManager:show(ConfirmBox:new{
+                text = "Another device has saved a newer position. Replace it with the current Kindle position?",
+                ok_text = "Send Kindle position", cancel_text = "Cancel",
+                ok_callback = function() self:sendPosition(true) end,
+            })
+            return
+        end
+        local baseline = replace and stamp or (binding.baseline or 0)
+        local sessions=ReadingTime.pending(time_queue,AutoSync.repository(session))
+        self:job("Sending Kindle reading position…", function()
+            return self:client():publishPosition(state, book, locator, fraction, baseline, self:deviceName(), sessions, ReadingTime)
+        end, function(timestamp)
+            binding.baseline, binding.last_synced_cfi = timestamp, locator
+            ReadingTime.ack(time_queue,sessions)
+            if send_entry then
+                AutoSync.ack(position_queue,document.file,send_entry,timestamp)
+                local current=position_queue[document.file]
+                if current and current.repository==send_entry.repository and current.sha256==send_entry.sha256 then current.blocked=nil end
+            end
+            self.settings:saveSetting("last_auto_sync",os.time())
+            self.settings:saveSetting("auto_sync_error",nil)
+            self:save()
+            self:message("Kindle position sent. Sync in Android Vayana to resume there.")
+        end)
+    end)
+end
+
+function Vayana:selfTest()
+    self:job("Checking Vayana companion…", function()
+        modules()
+        local run = dofile(directory .. "/selftest.lua")
+        mkdir(self.cache_dir)
+        return run(directory, self.cache_dir, crypto, unzip, Protocol, CFI)
+    end, function(report)
+        local path = DataStorage:getDataDir() .. "/vayana-self-test.txt"
+        local output = io.open(path, "wb")
+        if output then output:write(report); output:close() end
+        self.settings:saveSetting("selftest_version", SELFTEST_VERSION)
+        self.settings:flush()
+        self:message(report)
+    end)
+end
+
+return Vayana

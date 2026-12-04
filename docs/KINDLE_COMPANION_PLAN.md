@@ -1,0 +1,73 @@
+# Kindle companion for Vayana
+
+Read the same books on Android Vayana and a Kindle, using the existing private GitHub sync repository: sync before switching devices and resume at the corresponding location. The Android APK cannot run on a Kindle, so the companion is a KOReader plugin. Code lives in `kindle/vayana.koplugin/`; user-facing install and behaviour notes are in `kindle/README.md`.
+
+Target device: Kindle Paperwhite 3 (2015, Wi-Fi), firmware 5.16.2.1.1, jailbroken, running KOReader.
+
+Never put the sync passphrase, GitHub token, sync repository name or any decrypted setup in source, logs, docs or GitHub. Credentials stay on the device (`koreader/settings/vayana-connection.json`, gitignored).
+
+## Current status (0.3.5 preview)
+
+Done and confirmed on the Kindle (with 0.1):
+
+- Native crypto/ZIP self-check (**Check companion**) passes.
+- The live Vayana library lists on the Kindle.
+
+Implemented and host-tested, not yet confirmed on the Kindle:
+
+- Focused library: book-card grid/list, Continue Reading, All/Reading/Downloaded filters, title/author search, sorting, paging, cached cover thumbnails.
+- Verified book download and offline opening; EPUB CFI and PDF page position mapping.
+- Manual and automatic position sync, with conflict prompts and non-forced Git ref updates.
+- Active reading-time sessions in Android's existing session format.
+- Remembered connection across restarts, plus session lock and permanent forget.
+- Configurable device name used as `deviceLabel`.
+- Uploads (manual and automatic) are held until Check companion passes for the current self-check version. Sync status and the automatic-sync toggle now say so, and a passing check releases anything queued.
+
+Host checks: `node kindle/tests/run.cjs` (see `kindle/README.md`). All suites pass.
+
+Not implemented: highlight/annotation exchange; deleting local files for books removed from the library.
+
+## Next steps
+
+1. Deploy the current `vayana.koplugin/` to `koreader/plugins/` and rerun **Check companion** on the Kindle (the extended check also exercises random session IDs).
+2. Download and open one EPUB and one PDF from the library; confirm the new screens and cover thumbnails look right.
+3. Round trip Android → Kindle → Android positions at a chapter boundary, inside a paragraph and with non-ASCII text. Confirm Kindle reading time appears in Android statistics.
+4. Exercise offline reading, a failed upload and retry, a concurrent phone sync, a deliberate move backwards, and a reread.
+5. Only then consider annotation exchange.
+
+## Version history
+
+- **0.3.5: reading-flow debug pass.** Opening a cached book checks the latest cloud position when online. Continue Reading returns to the open document without re-rendering. Keep Kindle position accepts the reviewed cloud revision. Network waits are excluded from reading time.
+- **0.3.4: book covers.** Up to five covers fetched per visible page, verified, cached as 160×240 PNG thumbnails.
+- **0.3.3: remembered connection.** Unlock once; the validated connection is saved atomically and restored at startup.
+- **0.3.2: debug pass.** Fixed manual-send queue acknowledgement and loss of independent Android status/read-next fields during progress overlay. Background launch failures and timeouts retry. Locking cancels the worker. Queue identity checks isolate repositories and books.
+- **0.3.1: reading sync.** Durable automatic position queue (at most one upload per minute, in a subprocess), active reading sessions with a two-minute idle cutoff, tombstone/reset handling.
+- **0.2.1: device name.** Device-local name editor; import never inherits the Android exporter's identity.
+- **0.2: library home.** Stripped interface on request: view books, read, sync position. Goodreads and other Android extras are out of scope.
+- **0.1: first companion.** Encrypted setup import, TLS-verified GitHub access pinned to a commit, bounded single-entry ZIP parsing, streamed authenticated downloads, CFI/PDF mapping, manual progress publishing. The first on-device self-check failed (`selftest.lua:35`, LuaSocket MIME's second nil result passed to `write`); fixed and covered by a contract test.
+
+## Device setup history
+
+- **Backup.** All USB-visible Kindle files were copied to ignored `build/kindle/backups/2026-12-04-before-jailbreak/` (3,412 files, 450,075,782 bytes, verified). This is a file backup, not a firmware image.
+- **Jailbreak.** WinterBreak2 v1.1.0 (`wb2.zip` SHA-256 `9e85970902a1f2af6b4c3243755d80595dd36404b85083f8be8c65a69d04cfdf`) first stopped at the installer's `/var/local` space check. A read-only Store-based diagnostic then showed 31,837 KiB free, enough for the installer; no cleanup was done. The jailbreak was completed through the Store/Mesquito route with WinterBreak v2.1.0 (archive SHA-256 `dc04fff5fcb685834cba9f9e95d4818b473d4100b2d40b8bb7c598ad09eb850d`), and the **JAILBROKEN** marker appeared. Store-cache files overwritten along the way were backed up under ignored `build/kindle/backups/`. No filler files remain; no books or internal files were deleted.
+- **KOReader.** Installed through KPM and confirmed to open. EPUB position exchange needs `getEPubCFI` / `getPageEPubCFI`, which stable v2026.07.1 lacks. The official nightly `v2026.07.2-362-g98d22cc_2026-11-29_kindlepw2` (SHA-256 `452f816a35a730566f0cf4a1aeead1423ba1962e81e78540ae1b2a615319f645`) was installed with approval and its files verified. The complete stable install is backed up under ignored `build/kindle/backups/koreader-stable-v2026.07.1/` (1,051 files, 82.71 MiB).
+- **Sync setup.** An existing encrypted Android sync-settings export was validated in memory and its token tested. Only the encrypted file was copied to the Kindle (`/mnt/us/vayana-sync-settings.vayana-ghsync`); no plaintext credentials were written. Read-only checks of the live repository confirmed snapshot format 1 / slice version 2, ZIP book slices and successful decryption of an uploaded EPUB.
+- **Deployment.** The plugin is deployed to `F:/koreader/plugins/vayana.koplugin/` when the Kindle is mounted over USB. Verified file hashes are recorded in ignored `build/kindle/companion-deployment.json`.
+
+References: [WinterBreak2 guide](https://kindlemodding.org/jailbreaking/WinterBreak2/), [post-jailbreak setup](https://kindlemodding.org/jailbreaking/whats-next/), [KOReader installation](https://kindlemodding.org/jailbreaking/whats-next/getting-koreader/).
+
+## Protocol details to preserve
+
+- `core/backup/.../PortableSnapshotJson.kt`: latest manifest and versioned slices (`CurrentPortableSnapshotSliceVersion = 2`), including the separate reading-progress and community-quote slices. The companion accepts slice versions up to 2; update it if Android raises this.
+- `core/backup/.../PortableSnapshot.kt`: book sync ID, original file hash, file asset reference and reading state.
+- `core/sync/.../asset/CloudAssetLayout.kt`: `vayana/assets/<prefix>/<prefix>/<asset-id>.bin`.
+- `core/sync/.../asset/CloudAssetCipher.kt`: `VAYANAA1` magic, envelope version 1, 16-byte salt, 12-byte nonce, AES-256-GCM with a 128-bit tag and associated data; PBKDF2-HMAC-SHA256 with 210,000 iterations.
+- Reproduce asset associated data and setup-transfer encryption from their implementations, not from this summary.
+- Kindle writes add a fresh `vayana/snapshot-slices/<timestamp>/` slice and an updated manifest in one commit. They never overwrite the whole snapshot with partial Kindle state, and they preserve unrelated library data, annotations, settings and deletion markers.
+
+## Required verification before calling it done
+
+- Wrong passphrase or tampered data fails without opening or attaching a partial book (covered by cross-language fixtures from `kindle/tests/GenerateCryptoFixtures.java`).
+- Same EPUB identity across both readers, and the position round trips listed under Next steps.
+- Offline reading, failed uploads, retries, concurrent updates, rereading and a deliberate move backwards.
+- A full on-device test before relying on writes to the live sync repository.

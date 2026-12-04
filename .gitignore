@@ -19,6 +19,8 @@ CLAUDE.local.md
 /docs/READ_ALOUD_PLAN.md
 local.properties
 keystore.properties
+*.vayana-ghsync
+/signing/
 *.jks
 *.keystore
 *.p12
@@ -29,3 +31,10 @@ captures/
 .cxx/
 *.apk
 *.aab
+
+# Kindle device-local sync credentials
+vayana-connection.json
+vayana-connection.json.tmp
+
+# Local Claude design and work files
+/Claude outputs/

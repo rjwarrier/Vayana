@@ -1,0 +1,220 @@
+-- Run actual plugin lifecycle hooks with a deterministic scheduler and fake network subprocess.
+local old_dofile=dofile
+local random_counter=0
+local remembered
+local memory_connection={load=function()return remembered end,save=function(_,config)remembered=config end,forget=function()remembered=nil end}
+local actual={Protocol=Protocol,CFI=CFI,Library=Library,AutoSync=AutoSync,ReadingTime=ReadingTime}
+dofile=function(path)
+ if path:match("/protocol.lua$")then return actual.Protocol end
+ if path:match("/cfi.lua$")then return actual.CFI end
+ if path:match("/library.lua$")then return actual.Library end
+ if path:match("/autosync.lua$")then return actual.AutoSync end
+ if path:match("/covers.lua$")then return {}end
+ if path:match("/connection.lua$")then return memory_connection end
+ if path:match("/readingtime.lua$")then return actual.ReadingTime end
+ if path:match("/home.lua$")then return {}end
+ if path:match("/crypto.lua$")then return {fileHash=function()return "sha"end,randomId=function()random_counter=random_counter+1;return "fixture-session-"..random_counter end}end
+ if path:match("/zip.lua$")then return {}end
+ if path:match("/github.lua$")then return {new=function()return FakeClient end}end
+ error("Unexpected file load: "..path)
+end
+local scheduled,published,processes={},0,{}
+local function schedule(_,delay,fn)scheduled[fn]=delay end
+local function unschedule(_,fn)scheduled[fn]=nil end
+local ui={scheduleIn=schedule,unschedule=unschedule,nextTick=function(_,fn)fn()end,show=function()end,close=function()end}
+local function widget()return {new=function(_,args)return args end,extend=function(_,args)return args end}end
+for _,name in ipairs({"ui/widget/container/widgetcontainer","ui/widget/infomessage","ui/widget/inputdialog",
+ "ui/widget/confirmbox","ui/widget/menu","ui/widget/pathchooser"})do package.loaded[name]=widget()end
+package.loaded["ui/uimanager"]=ui
+package.loaded["datastorage"]={getSettingsDir=function()return "settings"end}
+local data={bindings={},position_queue={},selftest_version="0.1.0-preview",repository_key="reader/library/main"}
+local flushes=0
+local settings={readSetting=function(_,key,default)if data[key]==nil then return default end;return data[key]end,
+ saveSetting=function(_,key,value)data[key]=value end,flush=function()flushes=flushes+1 end}
+package.loaded["luasettings"]={open=function()return settings end}
+local online=true
+package.loaded["ui/network/manager"]={isOnline=function()return online end,willRerunWhenOnline=function()return false end}
+package.loaded["ui/trapper"]={}
+package.loaded["ui/event"]={new=function(_,...)return {...}end}
+package.loaded["libs/libkoreader-lfs"]={attributes=function()return "file"end}
+local values,serial={},0
+package.loaded.json={encode=function(value)serial=serial+1;values[tostring(serial)]=value;return tostring(serial)end,
+ decode=function(text)assert(values[text],"Unknown result");return values[text]end}
+local output,pid_counter
+pid_counter=0
+package.loaded["ffi/util"]={runInSubProcess=function(fn)
+ pid_counter=pid_counter+1;processes[pid_counter]={fn=fn};return pid_counter,pid_counter
+ end,
+ writeToFD=function(fd,text)processes[fd].output=text end,
+ readAllFromFD=function(fd)return processes[fd].output end,
+ isSubProcessDone=function(pid)return processes[pid].done==true end,
+ terminateSubProcess=function(pid)processes[pid].done=true end}
+local original_time=os.time
+local now=2000
+os.time=function()return now end
+local synced_time=0
+local remote_stamp=10
+FakeClient={snapshot=function()return {library={{syncId="book",fileHash="hash",fileAsset={sha256="sha"},
+ lastReadAt=remote_stamp,lastLocator="remote",readingPercent=.1}}}end,
+ publishTime=function(_,state,sessions)for _,s in ipairs(sessions)do synced_time=math.max(synced_time,s.durationSeconds)end;return 50 end,
+ publishPosition=function(_,state,book,locator,fraction,baseline,name,sessions)
+  for _,s in ipairs(sessions or {})do synced_time=math.max(synced_time,s.durationSeconds)end
+  assert(remote_stamp<=baseline);assert(name=="Paperwhite");published=published+1;return 50+published
+ end}
+local plugin=LoadMain()
+local function setSession(value)
+ for i=1,30 do local name=debug.getupvalue(plugin.flushAutoSync,i);if name=="session"then debug.setupvalue(plugin.flushAutoSync,i,value);return end end
+ error("Session upvalue not found")
+end
+setSession({owner="reader",repository="library",branch="main",token="fixture"})
+package.loaded.random={uuid=function()return "fixture-session-id"end}
+local page=1
+local doc={file="book.epub",info={has_pages=false},getEPubCFI=function()return "epubcfi(/6/2!/4/"..(page*2).."/1:0)"end}
+local reader={ui={document=doc,rolling={getLastPercent=function()return page/100 end},menu={registerToMainMenu=function()end}}}
+setmetatable(reader,{__index=plugin})
+reader:init()
+reader.bindings[doc.file]={syncId="book",fileHash="hash",sha256="sha",format="EPUB",baseline=10,repository="reader/library/main"}
+data.device_name="Paperwhite"
+reader:onReaderReady()
+local function runDelay(delay)
+ local ready={};for fn,d in pairs(scheduled)do if d==delay then ready[#ready+1]=fn end end
+ for _,fn in ipairs(ready)do if scheduled[fn]then scheduled[fn]=nil;fn()end end
+end
+now=2030;page=2;reader:onPageUpdate(2);assert(next(data.position_queue)==nil)
+runDelay(2)
+assert(data.position_queue[doc.file].locator==doc:getEPubCFI())
+assert(published==0 and pid_counter==0)
+-- Offline attempt neither powers up Wi-Fi nor invokes network tasks.
+online=false;reader:flushAutoSync();assert(pid_counter==0 and next(data.position_queue))
+online=true;reader:flushAutoSync();assert(pid_counter==1 and published==0)
+-- Another page turn arrives while the first upload is in flight.
+now=2040;page=3;reader:checkpointReadingTime(true,false);reader:queueCurrentPosition()
+processes[1].fn(1,1);processes[1].done=true
+runDelay(1)
+assert(published==1 and data.position_queue[doc.file].locator==doc:getEPubCFI())
+assert(data.position_queue[doc.file].baseline==51)
+-- Final close captures and queues the current location; no document access needed after closing.
+now=2050;page=4;reader:onCloseDocument();reader.ui.document=nil
+assert(data.position_queue["book.epub"].locator=="epubcfi(/6/2!/4/8/1:0)")
+runDelay(1);assert(pid_counter==2)
+processes[2].fn(2,2);processes[2].done=true;runDelay(1)
+assert(published==2 and next(data.position_queue)==nil)
+assert(synced_time==50 and next(data.reading_time_queue)==nil)
+-- User choice survives recreation and disables publication without deleting pending state.
+reader:toggleAutoSync();assert(data.auto_position_sync==false)
+local manager={ui={menu={registerToMainMenu=function()end}}};setmetatable(manager,{__index=plugin});manager:init()
+assert(manager:autoEnabled()==false and manager.bindings==reader.bindings)
+assert(flushes>0)
+-- Manual sends acknowledge the exact queued revision, including conflict resolution.
+reader.ui.document=doc;reader.reader_ready=true
+page=5;reader:queueCurrentPosition()
+data.position_queue[doc.file]={repository="reader/library/main",syncId="book",fileHash="hash",sha256="sha",
+ locator=doc:getEPubCFI(),fraction=.05,capturedAt=2060000,baseline=52,sequence=1,blocked="conflict"}
+reader.bindings[doc.file].baseline=52
+function reader:fetchCurrent(_,done)done({},FakeClient:snapshot().library[1])end
+local completion
+function reader:job(_,task,done)completion=done end
+reader:sendPosition(false)
+assert(completion,"Manual send did not reach publisher")
+completion(60)
+assert(data.position_queue[doc.file]==nil,"Manual send left an acknowledged conflict queued")
+-- A newer page must survive completion of an older manual send.
+page=6;reader.observed_position=nil;data.auto_position_sync=true;reader:queueCurrentPosition()
+reader:sendPosition(false)
+page=7;reader:queueCurrentPosition()
+completion(61)
+assert(data.position_queue[doc.file] and data.position_queue[doc.file].baseline==61,
+ "Manual send did not advance a newer queued page's baseline")
+-- Failed process launch and timeout must retry without another page turn.
+local ffiutil=package.loaded["ffi/util"]
+local normal_spawn=ffiutil.runInSubProcess
+ffiutil.runInSubProcess=function()return false,"fixture failure"end
+scheduled={};reader:flushAutoSync()
+assert(next(scheduled),"A failed worker launch stranded queued state")
+ffiutil.runInSubProcess=function()error("fixture fork exception")end
+reader:stopAutomaticWorker();scheduled={};assert(pcall(reader.flushAutoSync,reader) and next(scheduled),"A fork exception interrupted the reader")
+ffiutil.runInSubProcess=normal_spawn
+scheduled={};reader:flushAutoSync();local timed_pid=pid_counter
+now=now+181;runDelay(1);runDelay(1)
+assert(processes[timed_pid].done and next(scheduled),"A timed-out worker stranded queued state")
+-- Locking cancels an in-flight sender, and suspension prevents late events restarting it.
+scheduled={};reader:flushAutoSync();local locked_pid=pid_counter
+reader:lockConnection();runDelay(1)
+assert(processes[locked_pid].done,"Lock connection left an authenticated sender running")
+setSession({owner="reader",repository="library",branch="main",token="fixture"})
+reader:onSuspend();reader:onNetworkConnected();scheduled={};local before=pid_counter
+reader:flushAutoSync();reader:onPageUpdate(99)
+assert(pid_counter==before and reader.reading_timer==nil,"Suspended reader restarted background work")
+
+-- Restart restores the connection without opening the password UI or needing the export.
+reader:rememberConnection({owner="reader",repository="library",branch="main",token="dummy-token",passphrase="dummy-password"},"fixture-export")
+assert(remembered and remembered.passphrase=="dummy-password")
+local restarted_plugin=package.preload["main_for_test"]()
+local restarted={ui={menu={registerToMainMenu=function()end}}}
+setmetatable(restarted,{__index=restarted_plugin});restarted:init()
+local connected_calls=0
+restarted:connected(function()connected_calls=connected_calls+1 end)
+assert(connected_calls==1,"Restart asked for password instead of restoring saved connection")
+restarted:lockConnection()
+local other={ui={menu={registerToMainMenu=function()end}}};setmetatable(other,{__index=restarted_plugin});other:init()
+assert(not other:flushAutoSync(),"Locked connection was reloaded by another plugin instance")
+restarted:forgetConnection();assert(remembered==nil)
+local fresh_plugin=package.preload["main_for_test"]()
+local fresh={ui={menu={registerToMainMenu=function()end}}};setmetatable(fresh,{__index=fresh_plugin});fresh:init()
+assert(not fresh:restoreConnection(),"Forgotten credentials returned after restart")
+print("PASS: remembered connection across restart, same-session lock and permanent forget lifecycle")
+-- Foreground operations must not count network wait as reading, even if the wrapper fails.
+fresh.ui.document=doc;fresh.ui.rolling=reader.ui.rolling;fresh:onReaderReady()
+local trapper=package.loaded["ui/trapper"]
+trapper.wrap=function(_,fn)fn()end
+trapper.dismissableRunInSubprocess=function()now=now+500;error("fixture subprocess failure")end
+now=now+30;fresh:job("fixture",function()return true end,function()error("Unexpected success")end)
+assert(fresh.reading_timer and not fresh.reading_paused,"Foreground failure left reading paused")
+now=now+20;local record=ReadingTime.checkpoint(fresh.reading_timer,now,true,false)
+assert(record.durationSeconds==20,"Network wait was counted as reading time")
+trapper.dismissableRunInSubprocess=function(_,task)return true,task()end
+local finished=false
+fresh:job("fixture",function()return true end,function(result)finished=result end)
+assert(finished and fresh.reading_timer,"A prior foreground failure left operations stuck")
+-- Opening a cached book checks a newer cloud position; network errors still allow local reading.
+fresh:rememberConnection({owner="reader",repository="library",branch="main",token="dummy-token",passphrase="dummy-password"},"fixture-export")
+local cached={syncId="book",fileHash="hash",fileAsset={sha256="sha"},format="EPUB",lastReadAt=10}
+local cloud={syncId="book",fileHash="hash",fileAsset={sha256="sha"},format="EPUB",lastReadAt=900,lastLocator="remote"}
+local switching=0;local offered
+package.loaded["apps/reader/readerui"]={instance={document=doc,vayana={onReaderReady=function()offered=true end},
+ switchDocument=function()switching=switching+1 end}}
+FakeClient.snapshot=function()return {library={cloud}}end
+function fresh:job(_,task,done)done(task())end
+fresh:openBook(cached,doc.file)
+assert(offered and switching==0,"Continue Reading restarted the same document")
+local pending
+for i=1,40 do local name,value=debug.getupvalue(fresh_plugin.onReaderReady,i);if name=="pending_open"then pending=value end end
+assert(pending and pending.book.lastReadAt==900,"Cached book ignored a newer cloud position")
+FakeClient.snapshot=function()error("fixture offline")end
+fresh:openBook(cached,doc.file)
+assert(switching==0,"Network failure prevented cached book opening")
+-- Explicitly keeping Kindle's position accepts the seen cloud revision, without uploading immediately.
+fresh.awaiting_resume=true
+fresh:keepKindlePosition(cloud)
+assert(fresh.bindings[doc.file].baseline==900 and not fresh.awaiting_resume and not fresh.reading_paused)
+-- Sleep does not restart a timer while the library is still visible.
+fresh:onReadingPaused();fresh:onSuspend();now=now+3600;fresh:onResume()
+assert(fresh.reading_timer==nil,"Waking while browsing counted library time as reading")
+fresh:onReadingResumed();now=now+20
+local wake_record=ReadingTime.checkpoint(fresh.reading_timer,now,true,false)
+assert(wake_record.durationSeconds==20,"Sleep time entered the reading session")
+-- The cloud-resume prompt holds position uploads and excludes time until a choice.
+local prompt
+ui.show=function(_,widget)prompt=widget end
+function fresh:fetchCurrent(_,done)done({},cloud)end
+fresh:pullPosition();local old_pid=pid_counter
+fresh:flushAutoSync()
+assert(pid_counter==old_pid and fresh.awaiting_resume and not fresh.reading_timer,
+ "Resume prompt allowed uploads or continued counting")
+assert(prompt.cancel_callback);prompt.cancel_callback()
+assert(not fresh.awaiting_resume and fresh.reading_timer,"Dismissing cloud resume left the reader paused")
+print("PASS: reading recovery after worker errors, network-wait exclusion, cached/cloud opening and keep-Kindle resolution")
+
+dofile=old_dofile
+os.time=original_time
+print("PASS: actual plugin page-turn/close hooks, offline queue, background completion and shared state")

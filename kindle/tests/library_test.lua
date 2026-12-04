@@ -1,0 +1,30 @@
+local count=0
+local function test(name,fn)
+    local ok,reason=pcall(fn);assert(ok,name..": "..tostring(reason));count=count+1
+end
+local function book(id,title,percent,stamp)
+    return {syncId=id,title=title,author="Author",readingPercent=percent,lastReadAt=stamp}
+end
+local books={book("a","Zulu",.4,100),book("b","Alpha",0,0),book("c","Finished",1,200)}
+local function path(b)return b.syncId end
+local function select(state,bindings)return Library.select(books,state,{a=true},bindings or {},path)end
+test("title order",function()local s=select{sort="title"};assert(s[1].syncId=="b" and s[3].syncId=="a")end)
+test("recent order",function()assert(select{sort="recent"}[1].syncId=="c")end)
+test("reading filter",function()local s=select{filter="reading"};assert(#s==1 and s[1].syncId=="a")end)
+test("downloaded filter",function()local s=select{filter="downloaded"};assert(#s==1 and s[1].syncId=="a")end)
+test("case insensitive search",function()assert(select{query="ALP"}[1].syncId=="b")end)
+test("author search",function()assert(#select{query="AUTHOR"}==3)end)
+test("literal search",function()assert(#select{query=".*"}==0)end)
+test("search and filter",function()assert(#select{query="alpha",filter="downloaded"}==0)end)
+test("continue skips finished",function()assert(Library.continueBook(select{}) .syncId=="a")end)
+test("local progress",function()
+    local s=select({sort="recent"},{a={local_read_at=300,local_fraction=.7}})
+    assert(s[1].syncId=="a" and Library.percent(s[1])==70)
+    assert(books[1].readingPercent==.4 and books[1].lastReadAt==100)
+end)
+test("newer cloud progress wins",function()assert(select({}, {a={local_read_at=50,local_fraction=.7}})[3].readingPercent==.4)end)
+test("clamped progress",function()assert(Library.percent{readingPercent=2}==100 and Library.percent{readingPercent=-1}==0 and Library.percent{readingPercent=0/0}==0)end)
+test("paging",function()local items,page,pages=Library.page(books,2,2);assert(#items==1 and page==2 and pages==2)end)
+test("paging boundary",function()local items,page,pages=Library.page(books,99,2);assert(page==2 and pages==2 and #items==1)end)
+test("empty library",function()local items,page,pages=Library.page({},-5,4);assert(#items==0 and page==1 and pages==1)end)
+print("PASS: "..count.." library presentation tests")
