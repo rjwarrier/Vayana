@@ -501,7 +501,7 @@ private fun BookDetailScreen(
                     startedSnackbar.cancel()
                     snackbarHostState.currentSnackbarData?.dismiss()
                     val message = when {
-                        result.pullFailed || !result.metadataSynced -> syncProgressOnlyFailedMessage.format(result.failureMessage?.resolve(context.resources).orEmpty())
+                        result.pullFailed || !result.metadataSynced -> syncProgressOnlyFailedMessage.format(result.failureMessage?.syncFailureHeadline()?.resolve(context.resources).orEmpty())
                         result.conflicts > 0 -> syncProgressOnlyConflictsMessage.format(
                             result.progressUpdated,
                             result.progressUploaded,

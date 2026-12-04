@@ -183,6 +183,7 @@
     <string name="library_book_file_missing">This book file is not available on this device.</string>
     <string name="library_book_upload_pending">This book needs to upload before other devices can download it.</string>
     <string name="library_sync_now_content_description">Sync now</string>
+    <string name="library_sync_show_progress_content_description">Show sync progress</string>
     <string name="library_full_sync_recommended_content_description">Full sync recommended: library changes are waiting</string>
     <string name="library_more_content_description">More library actions</string>
     <string name="library_stats_share_action">Share your year in books</string>
@@ -293,6 +294,8 @@
     <string name="library_sync_progress_running">Running</string>
     <string name="library_sync_progress_done">Done</string>
     <string name="library_sync_progress_failed">Failed</string>
+    <string name="library_sync_progress_hide">Hide</string>
+    <string name="library_sync_progress_hide_hint">Sync keeps going. Tap the Sync button to see it again.</string>
     <string name="library_download_progress_title">Downloading book</string>
     <string name="library_download_progress_percent">%1$d%% complete</string>
     <string name="library_settings_content_description">Open settings</string>
@@ -1754,6 +1757,67 @@
     <string name="sync_error_concurrent_save">Another device saved changes while this sync was uploading. Your uploads are safe - sync again to finish.</string>
     <string name="sync_error_request_failed">GitHub request failed</string>
     <string name="sync_error_failed">GitHub sync failed</string>
+    <string name="sync_failure_explained">%1$s\n%2$s</string>
+    <string name="sync_failure_details">Details</string>
+    <string name="sync_failure_details_hint">GitHub\'s own message, for troubleshooting</string>
+    <string name="sync_error_offline">Couldn\'t reach GitHub. Check your internet connection and sync again.</string>
+    <string name="sync_error_timeout">GitHub took too long to answer, so the connection may be slow. Sync again, ideally on a faster network.</string>
+    <string name="sync_error_connection_lost">The connection to GitHub dropped partway through. Sync again.</string>
+    <string name="sync_error_secure_connection">Couldn\'t open a secure connection to GitHub. Some public Wi-Fi networks block it; try another network.</string>
+    <string name="sync_error_upload_cut_off">GitHub couldn\'t read the upload, even after retrying. A slow connection usually cuts it short; sync again on a faster network.</string>
+    <string name="sync_error_token_rejected">GitHub didn\'t accept your access token. It may have expired: create a new one and enter it in Sync settings.</string>
+    <string name="sync_error_no_permission">Your access token can\'t write to the sync repository. Give it Contents read and write access.</string>
+    <string name="sync_error_rate_limited">GitHub\'s request limit was reached. Wait a few minutes, then sync again.</string>
+    <string name="sync_error_repository_not_found">The sync repository wasn\'t found, or your token can\'t see it. Check the repository name in Sync settings.</string>
+    <string name="sync_error_github_rejected">GitHub rejected this change. Sync again; if it keeps happening, check Diagnostics.</string>
+    <string name="sync_error_github_unavailable">GitHub is having trouble right now. Try again in a few minutes.</string>
+    <string name="sync_retry_upload">Upload interrupted (%1$s). Trying again, attempt %2$d of %3$d…</string>
+    <string name="sync_retry_download">Download interrupted (%1$s). Trying again, attempt %2$d of %3$d…</string>
+    <string name="sync_retry_cause_cut_short">upload cut short</string>
+    <string name="sync_retry_cause_refused">GitHub refused it</string>
+    <string name="sync_retry_cause_rate_limited">rate limited</string>
+    <string name="sync_retry_cause_github_busy">GitHub busy</string>
+    <string name="sync_retry_cause_offline">no connection</string>
+    <string name="sync_retry_cause_timed_out">timed out</string>
+    <string name="sync_retry_cause_dropped">connection dropped</string>
+    <string name="sync_stat_none_yet">No changes yet</string>
+    <string name="sync_stat_none">Nothing needed syncing</string>
+    <plurals name="sync_detail_books_failed_upload">
+        <item quantity="one">%d book couldn\'t be uploaded</item>
+        <item quantity="other">%d books couldn\'t be uploaded</item>
+    </plurals>
+    <plurals name="sync_stat_cloud_added">
+        <item quantity="one">%d book added from cloud</item>
+        <item quantity="other">%d books added from cloud</item>
+    </plurals>
+    <plurals name="sync_stat_cloud_updated">
+        <item quantity="one">%d book updated from cloud</item>
+        <item quantity="other">%d books updated from cloud</item>
+    </plurals>
+    <plurals name="sync_stat_uploaded">
+        <item quantity="one">%d book uploaded</item>
+        <item quantity="other">%d books uploaded</item>
+    </plurals>
+    <plurals name="sync_stat_upload_failed">
+        <item quantity="one">%d upload failed</item>
+        <item quantity="other">%d uploads failed</item>
+    </plurals>
+    <plurals name="sync_stat_progress">
+        <item quantity="one">%d reading position updated</item>
+        <item quantity="other">%d reading positions updated</item>
+    </plurals>
+    <plurals name="sync_stat_covers_up">
+        <item quantity="one">%d cover uploaded</item>
+        <item quantity="other">%d covers uploaded</item>
+    </plurals>
+    <plurals name="sync_stat_covers_down">
+        <item quantity="one">%d cover downloaded</item>
+        <item quantity="other">%d covers downloaded</item>
+    </plurals>
+    <plurals name="sync_stat_retries">
+        <item quantity="one">%d retry</item>
+        <item quantity="other">%d retries</item>
+    </plurals>
     <string name="sync_slice_community_quotes">Goodreads quotes</string>
     <string name="sync_slice_annotations">annotations</string>
     <string name="sync_slice_shelves">shelves</string>

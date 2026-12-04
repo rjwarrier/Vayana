@@ -2,7 +2,18 @@ package com.vayana.feature.library
 
 import com.vayana.core.designsystem.component.asString
 import com.vayana.core.resources.UiText
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -41,6 +52,7 @@ import com.vayana.core.designsystem.dialog.ExpressiveDialogSurface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.vayana.core.designsystem.theme.VayanaCircularProgressIndicator
 import com.vayana.core.designsystem.theme.VayanaLinearProgressIndicator
@@ -152,7 +164,9 @@ internal fun GitHubSyncProgressSheet(progress: GitHubSyncProgressState, onDismis
 
     ModalBottomSheet(
         sheetState = sheetState,
-        onDismissRequest = { if (!progress.isRunning) onDismissRequest() },
+        // Always honoured: the caller decides whether that hides a running sync or closes a finished one. Ignoring it
+        // let the sheet slide away anyway and left it stuck hidden, with no way back.
+        onDismissRequest = onDismissRequest,
         shape = Radii.sheetShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
@@ -198,10 +212,13 @@ internal fun GitHubSyncProgressSheet(progress: GitHubSyncProgressState, onDismis
                                 text = stringResource(R.string.library_sync_progress_title),
                                 style = MaterialTheme.typography.titleLarge,
                             )
+                            // While a request is being retried, say so; when it failed, the plain reason (GitHub's
+                            // own words go under Details below).
+                            val failed = progress.step == GitHubSyncProgressStep.FAILED
                             Text(
-                                text = progress.detail.asString(),
+                                text = (progress.retryNotice.takeIf { progress.isRunning } ?: progress.detail.syncFailureHeadline()).asString(),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -220,21 +237,7 @@ internal fun GitHubSyncProgressSheet(progress: GitHubSyncProgressState, onDismis
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(Strokes.outline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
             ) {
-                Text(
-                    text = stringResource(
-                        R.string.library_sync_progress_summary,
-                        progress.cloudBooksCreated,
-                        progress.cloudBooksUpdated,
-                        progress.uploadedBooks,
-                        progress.failedBooks,
-                        progress.progressUpdated,
-                        progress.uploadedCovers,
-                        progress.downloadedCovers,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(Spacing.md),
-                )
+                GitHubSyncSummary(progress, modifier = Modifier.padding(Spacing.md))
             }
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -248,7 +251,25 @@ internal fun GitHubSyncProgressSheet(progress: GitHubSyncProgressState, onDismis
                     )
                 }
             }
-            if (!progress.isRunning) {
+            progress.detail.syncFailureTechnicalDetail()
+                ?.takeIf { progress.step == GitHubSyncProgressStep.FAILED && !progress.isRunning }
+                ?.let { GitHubSyncFailureDetails(it) }
+            if (progress.isRunning) {
+                FilledTonalButton(
+                    onClick = onDismissRequest,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = Radii.buttonShape,
+                ) {
+                    Text(stringResource(R.string.library_sync_progress_hide))
+                }
+                Text(
+                    text = stringResource(R.string.library_sync_progress_hide_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            } else {
                 Button(
                     onClick = onDismissRequest,
                     modifier = Modifier.fillMaxWidth(),
@@ -295,7 +316,7 @@ private fun GitHubSyncProgressRow(label: String, status: GitHubSyncStepStatus, d
                     text = detail ?: status.label(),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.second.copy(alpha = 0.74f),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -450,12 +471,102 @@ private fun GitHubSyncProgressState.statusFor(step: GitHubSyncProgressStep): Git
     }
 }
 
-private fun GitHubSyncProgressState.detailFor(step: GitHubSyncProgressStep, status: GitHubSyncStepStatus): UiText? =
-    detail.takeIf {
-        step == GitHubSyncProgressStep.SAVING_SNAPSHOT &&
-            this.step == step &&
-            status == GitHubSyncStepStatus.RUNNING
+private fun GitHubSyncProgressState.detailFor(step: GitHubSyncProgressStep, status: GitHubSyncStepStatus): UiText? = when {
+    // A retry belongs on the step that's waiting for it, whichever step that is.
+    status == GitHubSyncStepStatus.RUNNING && retryNotice != null -> retryNotice
+    status == GitHubSyncStepStatus.RUNNING && step == GitHubSyncProgressStep.SAVING_SNAPSHOT && this.step == step -> detail
+    status == GitHubSyncStepStatus.FAILED -> detail.syncFailureHeadline()
+    else -> null
+}
+
+/** What this sync has done so far, as short counts: only the ones that aren't zero, plus any retries. */
+@Composable
+private fun GitHubSyncSummary(progress: GitHubSyncProgressState, modifier: Modifier = Modifier) {
+    val stats = listOf(
+        R.plurals.sync_stat_cloud_added to progress.cloudBooksCreated,
+        R.plurals.sync_stat_cloud_updated to progress.cloudBooksUpdated,
+        R.plurals.sync_stat_uploaded to progress.uploadedBooks,
+        R.plurals.sync_stat_upload_failed to progress.failedBooks,
+        R.plurals.sync_stat_progress to progress.progressUpdated,
+        R.plurals.sync_stat_covers_up to progress.uploadedCovers,
+        R.plurals.sync_stat_covers_down to progress.downloadedCovers,
+        R.plurals.sync_stat_retries to progress.retries,
+    ).filter { it.second > 0 }
+    if (stats.isEmpty()) {
+        Text(
+            text = stringResource(if (progress.isRunning) R.string.sync_stat_none_yet else R.string.sync_stat_none),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier,
+        )
+        return
     }
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        stats.forEach { (plural, count) ->
+            val warning = plural == R.plurals.sync_stat_upload_failed || plural == R.plurals.sync_stat_retries
+            Surface(
+                shape = RoundedCornerShape(Radii.small),
+                color = if (warning) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = if (warning) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                Text(
+                    text = pluralStringResource(plural, count, count),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                )
+            }
+        }
+    }
+}
+
+/** GitHub's or the system's exact words for a failed sync, folded away until asked for; selectable to copy. */
+@Composable
+private fun GitHubSyncFailureDetails(technical: String) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(Radii.medium),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(Strokes.outline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+    ) {
+        Column(Modifier.animateContentSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.sync_failure_details), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        stringResource(R.string.sync_failure_details_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                )
+            }
+            if (expanded) {
+                SelectionContainer {
+                    Text(
+                        text = technical,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = Spacing.md, end = Spacing.md, bottom = Spacing.md),
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ReadingProgressSyncDialog(

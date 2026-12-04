@@ -48,6 +48,12 @@ class GitHubContentsAssetStore(
         require(committerEmail.isNotBlank()) { "GitHub committer email is required" }
     }
 
+    /**
+     * Told about every request this store is about to try again, before it waits: so a sync screen can say what's
+     * happening instead of sitting on one step. Called on the store's own (IO) thread.
+     */
+    @Volatile var onRetry: ((GitHubRetry) -> Unit)? = null
+
     private val requestCount = java.util.concurrent.atomic.AtomicInteger()
     private val bytesDown = java.util.concurrent.atomic.AtomicLong()
     private val bytesUp = java.util.concurrent.atomic.AtomicLong()
@@ -261,7 +267,11 @@ class GitHubContentsAssetStore(
         val bytes = body.toByteArray(Charsets.UTF_8)
         var lastFailure: IOException? = null
         for (attempt in 0 until MaxGitObjectWriteAttempts) {
-            if (attempt > 0) delay(gitObjectWriteRetryDelay(attempt))
+            if (attempt > 0) {
+                val waitMillis = gitObjectWriteRetryDelay(attempt)
+                onRetry?.invoke(GitHubRetry(GitHubRetry.Kind.UPLOAD, endpoint, attempt + 1, MaxGitObjectWriteAttempts, waitMillis, checkNotNull(lastFailure)))
+                delay(waitMillis)
+            }
             val response = try {
                 execute(GitHubHttpRequest(method = "POST", url = gitUrl(endpoint), headers = jsonHeaders(), body = bytes))
             } catch (failure: IOException) {
@@ -679,13 +689,23 @@ class GitHubContentsAssetStore(
                 if (response.statusCode !in RetryableReadStatusCodes || attempt == MaxReadAttempts - 1) {
                     return response
                 }
-                delay(response.retryDelayMillis(attempt))
+                val waitMillis = response.retryDelayMillis(attempt)
+                notifyReadRetry(request, attempt, waitMillis,
+                    GitHubAssetStoreException("GitHub read failed", response.statusCode, response.safeBodyText()))
+                delay(waitMillis)
             } catch (exception: IOException) {
                 if (attempt == MaxReadAttempts - 1) throw exception
-                delay(readRetryDelayMillis(attempt))
+                val waitMillis = readRetryDelayMillis(attempt)
+                notifyReadRetry(request, attempt, waitMillis, exception)
+                delay(waitMillis)
             }
         }
         error("Unreachable")
+    }
+
+    private fun notifyReadRetry(request: GitHubHttpRequest, attempt: Int, waitMillis: Long, cause: IOException) {
+        val target = request.url.substringAfter("/repos/").substringAfter('/').substringAfter('/').substringBefore('?')
+        onRetry?.invoke(GitHubRetry(GitHubRetry.Kind.DOWNLOAD, target, attempt + 2, MaxReadAttempts, waitMillis, cause))
     }
 
     private fun contentsUrl(path: String, includeRef: Boolean = false): String {
@@ -833,6 +853,21 @@ data class GitHubHttpResponse(
 
 interface GitHubHttpClient {
     fun execute(request: GitHubHttpRequest): GitHubHttpResponse
+}
+
+/**
+ * A GitHub request about to be tried again: try number [attempt] of [maxAttempts], after waiting [waitMillis],
+ * because the last one ended in [cause]. [target] is the API path (for logs), e.g. `git/blobs`.
+ */
+data class GitHubRetry(
+    val kind: Kind,
+    val target: String,
+    val attempt: Int,
+    val maxAttempts: Int,
+    val waitMillis: Long,
+    val cause: IOException,
+) {
+    enum class Kind { UPLOAD, DOWNLOAD }
 }
 
 class GitHubAssetStoreException(

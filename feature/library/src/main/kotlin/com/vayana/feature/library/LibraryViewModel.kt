@@ -336,6 +336,10 @@ data class GitHubSyncProgressState(
     val progressUpdated: Int = 0,
     val stepProgress: Float? = null,
     val isRunning: Boolean = true,
+    /** GitHub requests this sync had to try again (each is one more try of something that failed). */
+    val retries: Int = 0,
+    /** What is being retried right now, while it is; cleared by the next step. */
+    val retryNotice: UiText? = null,
 ) {
     val fraction: Float = (
         (completedSteps.toFloat() + (stepProgress ?: 0f).coerceIn(0f, 1f)) /
@@ -1470,6 +1474,15 @@ class LibraryViewModel @Inject constructor(
                 return@withContext GitHubSyncNowResult.ConfigIncomplete
             }
         fullSyncLog?.requestStats = store::requestStats
+        store.onRetry = { retry ->
+            fullSyncLog?.note(
+                "Retry ${retry.target}: try ${retry.attempt}/${retry.maxAttempts} in ${retry.waitMillis} ms after " +
+                    (retry.cause.syncFailureTechnical() ?: retry.cause.javaClass.simpleName),
+            )
+            if (showProgress) {
+                _syncProgress.update { current -> current?.copy(retries = current.retries + 1, retryNotice = retry.notice()) }
+            }
+        }
         try {
             updateSyncProgress(
                 showProgress = showProgress,
@@ -1841,7 +1854,14 @@ class LibraryViewModel @Inject constructor(
                 } else {
                     GitHubSyncProgressStep.FAILED
                 },
-                detail = if (metadataSave.synced) UiText.Res(R.string.sync_detail_finished) else UiText.Res(R.string.sync_detail_snapshot_save_failed),
+                // The sheet shows why, not just that it failed: the save's own reason, else the first pull that failed.
+                detail = when {
+                    !metadataSave.synced -> metadataSave.failureMessage ?: UiText.Res(R.string.sync_detail_snapshot_save_failed)
+                    anyPullFailed -> progressMerge.failureMessage ?: entityMerges.firstFailureMessage()
+                        ?: UiText.Res(R.string.sync_detail_finished)
+                    failed > 0 -> UiText.Plural(R.plurals.sync_detail_books_failed_upload, failed)
+                    else -> UiText.Res(R.string.sync_detail_finished)
+                },
                 uploadedBooks = uploaded,
                 failedBooks = failed,
                 uploadedCovers = uploadedCovers,
@@ -2541,6 +2561,8 @@ class LibraryViewModel @Inject constructor(
             cloudBooksCreated = cloudBooksCreated,
             cloudBooksUpdated = cloudBooksUpdated,
             progressUpdated = progressUpdated,
+            retries = _syncProgress.value?.retries ?: 0,
+            retryNotice = _syncProgress.value?.takeIf { it.step == step }?.retryNotice,
             stepProgress = stepProgress?.coerceIn(0f, 1f),
         )
     }
@@ -2570,6 +2592,7 @@ class LibraryViewModel @Inject constructor(
             cloudBooksUpdated = cloudBooksUpdated,
             progressUpdated = progressUpdated,
             isRunning = false,
+            retries = _syncProgress.value?.retries ?: 0,
         )
     }
 
@@ -3435,18 +3458,6 @@ private fun GitHubSyncConfig.canBuildRepository(): Boolean =
         )
     }.isSuccess
 
-/** What went wrong, for the reader: GitHub's or the system's own words when there are any (not translatable). */
-private fun Throwable.syncFailureMessage(): UiText {
-    val technical = when (this) {
-        is GitHubAssetStoreException -> message?.let { status ->
-            responseBody.takeIf { it.isNotBlank() }?.let { body -> "$status: ${body.take(MaxSyncFailureBodyChars)}" } ?: status
-        }
-        else -> message
-    }
-    return technical?.takeIf { it.isNotBlank() }?.let { UiText.Raw(it.take(MaxSyncFailureMessageChars)) }
-        ?: UiText.Res(if (this is GitHubAssetStoreException) R.string.sync_error_request_failed else R.string.sync_error_failed)
-}
-
 private fun Throwable.isMissingRemoteSnapshot(): Boolean =
     this is GitHubAssetStoreException &&
         (statusCode == 404 || (statusCode == 409 && responseBody.contains("Git Repository is empty", ignoreCase = true)))
@@ -3561,8 +3572,6 @@ internal class LibrarySelection {
 
 /** Only for spotting a synced status change worth a prompt; library filters use the user's finished percent. */
 private const val FinishedThreshold = 0.98f
-private const val MaxSyncFailureBodyChars = 400
-private const val MaxSyncFailureMessageChars = 600
 private const val MaxProgressOnlyPushAttempts = 2
 private const val MaxSnapshotMetadataSaveAttempts = 2
 private const val MaxConcurrentCoverDownloads = 4

@@ -10,6 +10,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -50,8 +52,13 @@ internal fun LibrarySyncAction(
     var syncExpanded by remember { mutableStateOf(false) }
     var syncRunning by remember { mutableStateOf(false) }
     var syncBadge by remember { mutableStateOf<LibrarySyncBadge?>(null) }
+    // The progress sheet can be put away while a sync runs; the Sync button brings it back.
+    var progressSheetHidden by remember { mutableStateOf(false) }
+    // A sync started from Library still shows as running on Desk, and the other way round.
+    val syncInProgress = syncRunning || syncProgress?.isRunning == true
     var initialSyncConfirmationMessage by remember { mutableStateOf<String?>(null) }
     val syncStartedMessage = stringResource(R.string.library_sync_started)
+    val showProgressDescription = stringResource(R.string.library_sync_show_progress_content_description)
     val syncProgressOnlyCompleteMessage = stringResource(R.string.library_sync_progress_only_complete)
     val syncProgressOnlyConflictsMessage = stringResource(R.string.library_sync_progress_only_conflicts)
     val syncProgressOnlyFailedMessage = stringResource(R.string.library_sync_progress_only_failed)
@@ -100,7 +107,7 @@ internal fun LibrarySyncAction(
                 snackbarHostState.currentSnackbarData?.dismiss()
                 val message = if (mode == GitHubSyncMode.READING_PROGRESS_ONLY) {
                     when {
-                        result.pullFailed || !result.metadataSynced -> syncProgressOnlyFailedMessage.format(result.failureMessage?.resolve(context.resources).orEmpty())
+                        result.pullFailed || !result.metadataSynced -> syncProgressOnlyFailedMessage.format(result.failureMessage?.syncFailureHeadline()?.resolve(context.resources).orEmpty())
                         result.conflicts > 0 -> syncProgressOnlyConflictsMessage.format(
                             result.progressUpdated,
                             result.progressUploaded,
@@ -110,11 +117,11 @@ internal fun LibrarySyncAction(
                     }
                 } else {
                     when {
-                        result.pullFailed -> syncPullFailedMessage.format(result.failureMessage?.resolve(context.resources).orEmpty())
+                        result.pullFailed -> syncPullFailedMessage.format(result.failureMessage?.syncFailureHeadline()?.resolve(context.resources).orEmpty())
                         !result.metadataSynced -> syncMetadataFailedMessage.format(
                             result.uploaded,
                             result.failed,
-                            result.failureMessage?.resolve(context.resources).orEmpty(),
+                            result.failureMessage?.syncFailureHeadline()?.resolve(context.resources).orEmpty(),
                         )
                         result.conflicts > 0 -> syncConflictMessage.format(result.uploaded, result.progressUpdated, result.conflicts)
                         result.failed == 0 && (result.cloudBooksCreated > 0 || result.cloudBooksUpdated > 0) -> syncCompleteWithCloudMessage.format(
@@ -159,6 +166,7 @@ internal fun LibrarySyncAction(
         if (syncRunning) return
         coroutineScope.launch {
             syncRunning = true
+            progressSheetHidden = false
             try {
                 runSyncNow(allowInitialSync, mode)
             } finally {
@@ -169,15 +177,23 @@ internal fun LibrarySyncAction(
 
     Box(modifier = modifier, propagateMinConstraints = true) {
         LibrarySyncTopBarIconButton(
-            onClick = { syncExpanded = true },
-            enabled = !syncRunning,
-            badge = displayedSyncBadge.takeUnless { syncRunning },
+            // While syncing, the button shows the progress sheet again instead of offering another sync.
+            onClick = { if (syncInProgress) progressSheetHidden = false else syncExpanded = true },
+            enabled = true,
+            badge = displayedSyncBadge.takeUnless { syncInProgress },
             embedded = embedded,
-            hint = stringResource(if (displayedSyncBadge == LibrarySyncBadge.RECOMMENDED)
-                R.string.library_full_sync_recommended_content_description else R.string.library_sync_now_content_description),
+            hint = stringResource(when {
+                syncInProgress -> R.string.library_sync_show_progress_content_description
+                displayedSyncBadge == LibrarySyncBadge.RECOMMENDED -> R.string.library_full_sync_recommended_content_description
+                else -> R.string.library_sync_now_content_description
+            }),
         ) {
-            if (syncRunning) {
-                VayanaCircularProgressIndicator(modifier = Modifier.size(Sizes.icon))
+            if (syncInProgress) {
+                VayanaCircularProgressIndicator(
+                    modifier = Modifier
+                        .size(Sizes.icon)
+                        .semantics { contentDescription = showProgressDescription },
+                )
             } else {
                 Icon(
                     imageVector = Icons.Outlined.Sync,
@@ -213,10 +229,21 @@ internal fun LibrarySyncAction(
             ),
         )
     }
-    if (syncProgress != null) {
+    // A sync that ends while its sheet is put away: a failure brings the sheet back so its reason can be read; a
+    // success just clears it (the snackbar already says so).
+    val finishedWhileHidden = syncProgress?.takeIf { progressSheetHidden && !it.isRunning }
+    LaunchedEffect(finishedWhileHidden) {
+        val finished = finishedWhileHidden ?: return@LaunchedEffect
+        if (finished.step == GitHubSyncProgressStep.FAILED) progressSheetHidden = false else onSyncProgressDismissed()
+    }
+    if (syncProgress != null && !progressSheetHidden) {
         GitHubSyncProgressSheet(
             progress = syncProgress,
-            onDismissRequest = onSyncProgressDismissed,
+            // Tapping outside, swiping down or Back only puts a running sync's sheet away; once it has finished,
+            // closing clears it.
+            onDismissRequest = {
+                if (syncProgress.isRunning) progressSheetHidden = true else onSyncProgressDismissed()
+            },
         )
     }
 
