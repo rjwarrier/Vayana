@@ -227,7 +227,41 @@ private const val MaxSnapshotFileHashChars = 256
 private const val MaxSnapshotDeviceNameChars = 200
 private const val MaxSnapshotPathChars = 240
 const val PortableSnapshotLatestPath = "vayana/snapshot-latest.json"
-const val CurrentPortableSnapshotSliceVersion = 1
+/** 2: community quotes split into [PortableCommunityQuoteShardKeys], and progress pushes write [ReadingProgressSliceKey]. */
+const val CurrentPortableSnapshotSliceVersion = 2
+
+/**
+ * The key of the single community-quotes slice that snapshots before quote shards wrote, and the change counter
+ * (see SyncSliceVersions) every quote shard shares.
+ */
+const val LegacyCommunityQuotesKey = "communityQuotes"
+
+/**
+ * The reading-progress slice: positions, read-next and disposition fields of the books whose progress moved since
+ * the books slice was written. Progress pushes rewrite only this small file instead of every book; readers apply it
+ * on top of the books slice ([applyPortableReadingProgressSlice]) and the next full publish folds it back into books.
+ * Builds that predate it ignore it and read the books slice, whose positions are older but never newer than these.
+ */
+const val ReadingProgressSliceKey = "readingProgress"
+
+private const val CommunityQuoteShardCount = 16
+
+/**
+ * Community quotes travel in this many slices, each holding the quotes of the books that hash to it, so fetching
+ * one book's quotes re-sends a sixteenth of them rather than all (about 5 MB zipped for 12k quotes).
+ */
+val PortableCommunityQuoteShardKeys: List<String> get() = PortableSnapshotSlice.CommunityQuoteShards.map { it.key }
+
+/** Every key that can hold community quotes: the legacy single slice and the shards. */
+fun isCommunityQuoteSliceKey(sliceKey: String): Boolean =
+    sliceKey == LegacyCommunityQuotesKey || sliceKey.startsWith("$LegacyCommunityQuotesKey.")
+
+/** The change counter that tracks [sliceKey]: every quote shard shares the community quotes one. */
+fun portableSnapshotSliceVersionKey(sliceKey: String): String =
+    if (isCommunityQuoteSliceKey(sliceKey)) LegacyCommunityQuotesKey else sliceKey
+
+/** Which quote shard holds a book's quotes. String.hashCode is specified, so every device agrees. */
+internal fun communityQuoteShard(bookSyncId: String): Int = Math.floorMod(bookSyncId.hashCode(), CommunityQuoteShardCount)
 
 /** Which snapshot format this device writes. Readers understand both. */
 object PortableSnapshotFormat {
@@ -241,7 +275,7 @@ object PortableSnapshotFormat {
 
 /** Whether a slice is published zipped. Community quotes always are; the rest in the compact format. */
 fun isCompressedPortableSnapshotSlice(sliceKey: String): Boolean =
-    sliceKey == PortableSnapshotSlice.CommunityQuotes.key || PortableSnapshotFormat.compact
+    isCommunityQuoteSliceKey(sliceKey) || PortableSnapshotFormat.compact
 
 fun PortableSnapshot.toJsonString(): String =
     JSONObject()
@@ -274,7 +308,7 @@ class PortableSnapshotDocument(
 }
 
 fun PortableSnapshot.toSlicedJsonDocuments(compact: Boolean = PortableSnapshotFormat.compact): List<PortableSnapshotDocument> {
-    val exported = PortableSnapshotSlice.entries.filter { compact || it != PortableSnapshotSlice.Books }
+    val exported = PortableSnapshotSlice.published.filter { compact || it !== PortableSnapshotSlice.Books }
     val slices = exported.filter { it.key !in unchangedSliceKeys }.map { slice ->
         val records = sliceRecords(slice)
         PortableSnapshotDocument(
@@ -342,6 +376,7 @@ fun mergePortableSnapshotSlices(baseJson: String, sliceJsonByKey: Map<String, St
     // Several slices can share one array (personal annotations and community quotes both fill "annotations").
     val arrays = LinkedHashMap<String, JSONArray>()
     PortableSnapshotSlice.entries.forEach { slice ->
+        if (slice === PortableSnapshotSlice.ReadingProgress) return@forEach
         val sliceJson = sliceJsonByKey[slice.key] ?: return@forEach
         require(sliceJson.length <= MaxPortableSnapshotJsonChars) { "Portable snapshot slice is too large" }
         val records = JSONObject(sliceJson).optJSONArray(slice.jsonArrayName) ?: JSONArray()
@@ -349,7 +384,8 @@ fun mergePortableSnapshotSlices(baseJson: String, sliceJsonByKey: Map<String, St
         for (index in 0 until records.length()) merged.put(records.get(index))
     }
     arrays.forEach { (name, records) -> root.put(name, records) }
-    return root.toString()
+    val progress = sliceJsonByKey[ReadingProgressSliceKey] ?: return root.toString()
+    return applyPortableReadingProgressSlice(root.toString(), progress)
 }
 
 fun portableSnapshotHasSlices(jsonText: String): Boolean = portableSnapshotSlicePaths(jsonText).isNotEmpty()
@@ -360,7 +396,7 @@ fun portableSnapshotHasSlices(jsonText: String): Boolean = portableSnapshotSlice
  * "different" (an extra upload). Null when the document can't be read.
  */
 fun portableSnapshotSliceDataHash(sliceKey: String, jsonText: String): String? {
-    val slice = PortableSnapshotSlice.entries.firstOrNull { it.key == sliceKey } ?: return null
+    val slice = PortableSnapshotSlice.of(sliceKey) ?: return null
     return runCatching {
         // Every document comes from the same toJson() writers, so equal records serialize identically.
         sha256Hex((JSONObject(jsonText).optJSONArray(slice.jsonArrayName) ?: JSONArray()).toString())
@@ -428,8 +464,14 @@ fun patchSlicedPortableReadingProgress(
 ): SlicedPortableReadingProgressPatchResult {
     val sliceWrites = linkedMapOf<String, String>()
     val booksSlice = sliceJsonByKey[PortableSnapshotSlice.Books.key]
-    val bookPatch = patchPortableReadingProgressOnly(jsonText = booksSlice ?: manifestJson, patches = patches, exportedAt = exportedAt)
-    if (booksSlice != null && bookPatch.patched > 0) sliceWrites[PortableSnapshotSlice.Books.publishPath(exportedAt)] = bookPatch.jsonText
+    val progressSlice = sliceJsonByKey[ReadingProgressSliceKey]
+    // Positions already pushed since books was written count as the cloud's: only newer ones join the progress slice.
+    val currentBooks = booksSlice?.let { books -> progressSlice?.let { applyPortableReadingProgressSlice(books, it) } ?: books }
+    val bookPatch = patchPortableReadingProgressOnly(jsonText = currentBooks ?: manifestJson, patches = patches, exportedAt = exportedAt)
+    if (currentBooks != null && bookPatch.patched > 0) {
+        sliceWrites[PortableSnapshotSlice.ReadingProgress.publishPath(exportedAt)] =
+            readingProgressSliceJson(progressSlice, before = currentBooks, after = bookPatch.jsonText, exportedAt = exportedAt)
+    }
     fun patchSlice(slice: PortableSnapshotSlice, patch: (String) -> PortableReadingProgressPatchResult): PortableReadingProgressPatchResult {
         val base = sliceJsonByKey[slice.key] ?: JSONObject().put(slice.jsonArrayName, JSONArray()).toString()
         val result = patch(base)
@@ -478,12 +520,16 @@ private fun PortableSnapshot.sliceJson(slice: PortableSnapshotSlice, records: JS
         .put("deviceLabel", deviceLabel)
         .put(slice.jsonArrayName, records)
 
-private fun PortableSnapshot.sliceRecords(slice: PortableSnapshotSlice): JSONArray =
-    when (slice) {
-        PortableSnapshotSlice.Annotations ->
-            annotations.filterNot { isCommunityQuoteLocator(it.locator) }.toJsonArray { it.toJson() }
-        PortableSnapshotSlice.CommunityQuotes ->
-            annotations.filter { isCommunityQuoteLocator(it.locator) }.toJsonArray { it.toJson() }
+private fun PortableSnapshot.sliceRecords(slice: PortableSnapshotSlice): JSONArray {
+    val quoteShard = PortableSnapshotSlice.CommunityQuoteShards.indexOf(slice)
+    if (quoteShard >= 0) {
+        return annotations
+            .filter { isCommunityQuoteLocator(it.locator) && communityQuoteShard(it.bookSyncId) == quoteShard }
+            .toJsonArray { it.toJson() }
+    }
+    return when (slice) {
+        PortableSnapshotSlice.Annotations -> annotations.filterNot { isCommunityQuoteLocator(it.locator) }.toJsonArray { it.toJson() }
+        PortableSnapshotSlice.CommunityQuotes -> annotations.filter { isCommunityQuoteLocator(it.locator) }.toJsonArray { it.toJson() }
         PortableSnapshotSlice.Shelves -> shelves.toJsonArray { it.toJson() }
         PortableSnapshotSlice.ShelfMemberships -> shelfMemberships.toJsonArray { it.toJson() }
         PortableSnapshotSlice.ReadingSessions -> readingSessions.toJsonArray { it.toJson() }
@@ -492,7 +538,9 @@ private fun PortableSnapshot.sliceRecords(slice: PortableSnapshotSlice): JSONArr
         PortableSnapshotSlice.BookAliases -> bookAliases.toJsonArray { it.toJson() }
         PortableSnapshotSlice.Tombstones -> tombstones.toJsonArray { it.toJson() }
         PortableSnapshotSlice.Books -> books.toJsonArray { it.toJson() }
+        else -> error("Slice ${slice.key} is not exported")
     }
+}
 
 /**
  * One file of a sliced snapshot. Community (Goodreads) quotes travel apart from personal annotations, in the same
@@ -500,17 +548,37 @@ private fun PortableSnapshot.sliceRecords(slice: PortableSnapshotSlice): JSONArr
  * longer re-sends thousands of quotes. Older snapshots keep quotes inside [Annotations], which still reads fine.
  * [Books] is only written in the compact format ([PortableSnapshotFormat]); otherwise books stay in the manifest.
  */
-private enum class PortableSnapshotSlice(val key: String, val jsonArrayName: String, private val fileName: String) {
-    Annotations("annotations", "annotations", "annotations.json"),
-    CommunityQuotes("communityQuotes", "annotations", "community-quotes.json"),
-    Shelves("shelves", "shelves", "shelves.json"),
-    ShelfMemberships("shelfMemberships", "shelfMemberships", "shelf-memberships.json"),
-    ReadingSessions("readingSessions", "readingSessions", "reading-sessions.json"),
-    VocabularyCards("vocabularyCards", "vocabularyCards", "vocabulary-cards.json"),
-    WordLookupCounters("wordLookupCounters", "wordLookupCounters", "word-lookup-counters.json"),
-    BookAliases("bookAliases", "bookAliases", "book-aliases.json"),
-    Tombstones("tombstones", "tombstones", "tombstones.json"),
-    Books("books", "books", "books.json");
+private class PortableSnapshotSlice(val key: String, val jsonArrayName: String, private val fileName: String) {
+    companion object {
+        val Annotations = PortableSnapshotSlice("annotations", "annotations", "annotations.json")
+        /** Every community quote in one file: what snapshots before quote shards wrote. Read, never written. */
+        val CommunityQuotes = PortableSnapshotSlice(LegacyCommunityQuotesKey, "annotations", "community-quotes.json")
+        val CommunityQuoteShards = (0 until CommunityQuoteShardCount).map { shard ->
+            val suffix = shard.toString(16)
+            PortableSnapshotSlice("$LegacyCommunityQuotesKey.$suffix", "annotations", "community-quotes-$suffix.json")
+        }
+        val Shelves = PortableSnapshotSlice("shelves", "shelves", "shelves.json")
+        val ShelfMemberships = PortableSnapshotSlice("shelfMemberships", "shelfMemberships", "shelf-memberships.json")
+        val ReadingSessions = PortableSnapshotSlice("readingSessions", "readingSessions", "reading-sessions.json")
+        val VocabularyCards = PortableSnapshotSlice("vocabularyCards", "vocabularyCards", "vocabulary-cards.json")
+        val WordLookupCounters = PortableSnapshotSlice("wordLookupCounters", "wordLookupCounters", "word-lookup-counters.json")
+        val BookAliases = PortableSnapshotSlice("bookAliases", "bookAliases", "book-aliases.json")
+        val Tombstones = PortableSnapshotSlice("tombstones", "tombstones", "tombstones.json")
+        val Books = PortableSnapshotSlice("books", "books", "books.json")
+        /** Positions pushed since [Books] was last written, applied on top of it; see [ReadingProgressSliceKey]. */
+        val ReadingProgress = PortableSnapshotSlice(ReadingProgressSliceKey, "books", "reading-progress.json")
+
+        /** Every slice a manifest may name. */
+        val entries: List<PortableSnapshotSlice> = listOf(Annotations, CommunityQuotes) + CommunityQuoteShards + listOf(
+            Shelves, ShelfMemberships, ReadingSessions, VocabularyCards, WordLookupCounters, BookAliases, Tombstones, Books,
+            ReadingProgress,
+        )
+
+        /** The slices a full publish writes: quotes in shards, and positions inside [Books]. */
+        val published: List<PortableSnapshotSlice> = entries.filter { it !== CommunityQuotes && it !== ReadingProgress }
+
+        fun of(key: String): PortableSnapshotSlice? = entries.firstOrNull { it.key == key }
+    }
 
     fun path(exportedAt: Long): String = "vayana/snapshot-slices/$exportedAt/$fileName"
 

@@ -590,6 +590,81 @@ private fun JSONObject.toPortableAssetOrNull(): PortableAsset? {
     }.getOrNull()
 }
 
+/**
+ * [booksJson] (the books slice, or a manifest holding books) with a reading-progress slice ([ReadingProgressSliceKey])
+ * applied on top. Every entry goes through the same newer-wins rules as a progress push, so an entry older than what
+ * books already says (a build without the progress slice may have patched books since) changes nothing.
+ */
+fun applyPortableReadingProgressSlice(booksJson: String, progressJson: String): String {
+    require(progressJson.length <= MaxPortableProgressJsonChars) { "Reading progress slice is too large" }
+    val progress = JSONObject(progressJson)
+    val entries = progress.optJSONArray("books") ?: return booksJson
+    require(entries.length() <= MaxPortableProgressBooks) { "Reading progress slice has too many books" }
+    val patches = (0 until entries.length()).mapNotNull { index -> entries.optJSONObject(index)?.toReadingProgressPatchOrNull() }
+    if (patches.isEmpty()) return booksJson
+    val exportedAt = progress.optPositiveLongOrNull("exportedAt") ?: JSONObject(booksJson).optPositiveLongOrNull("exportedAt") ?: 1L
+    return patchPortableReadingProgressOnly(booksJson, patches, exportedAt).jsonText
+}
+
+/**
+ * The reading-progress slice after a progress push: [previous]'s entries, replaced or joined by the books whose
+ * progress fields differ between [before] and [after] (the books document before and after the push's patches).
+ */
+internal fun readingProgressSliceJson(previous: String?, before: String, after: String, exportedAt: Long): String {
+    val entries = sortedMapOf<String, JSONObject>()
+    previous?.let { JSONObject(it).optJSONArray("books") }?.let { array ->
+        for (index in 0 until array.length()) {
+            val entry = array.optJSONObject(index) ?: continue
+            entry.optBoundedString("fileHash", MaxFileHashChars)?.let { entries[it] = entry }
+        }
+    }
+    val beforeByHash = readingProgressEntries(before)
+    readingProgressEntries(after).forEach { (fileHash, entry) ->
+        if (beforeByHash[fileHash]?.toString() != entry.toString()) entries[fileHash] = entry
+    }
+    return JSONObject().put("exportedAt", exportedAt).put("books", JSONArray(entries.values)).toString()
+}
+
+/** Each live book's identity and progress fields, by file hash: what a progress push patches. */
+private fun readingProgressEntries(booksJson: String): Map<String, JSONObject> {
+    val books = JSONObject(booksJson).optJSONArray("books") ?: return emptyMap()
+    return buildMap {
+        for (index in 0 until books.length()) {
+            val book = books.optJSONObject(index) ?: continue
+            if (book.optBoolean("isDeleted", false)) continue
+            val fileHash = book.optBoundedString("fileHash", MaxFileHashChars) ?: continue
+            val entry = JSONObject()
+            ReadingProgressEntryFields.forEach { name -> if (book.has(name) && !book.isNull(name)) entry.put(name, book.get(name)) }
+            put(fileHash, entry)
+        }
+    }
+}
+
+private fun JSONObject.toReadingProgressPatchOrNull(): PortableReadingProgressPatch? {
+    val fileHash = optBoundedString("fileHash", MaxFileHashChars) ?: return null
+    return PortableReadingProgressPatch(
+        fileHash = fileHash,
+        lastLocator = optBoundedString("lastLocator", MaxLocatorChars),
+        readingPercent = optDouble("readingPercent", 0.0).toFloat(),
+        lastReadAt = optPositiveLongOrNull("lastReadAt"),
+        startedReadingAt = optPositiveLongOrNull("startedReadingAt"),
+        finishedReadingAt = optPositiveLongOrNull("finishedReadingAt"),
+        totalReadingSeconds = optLong("totalReadingSeconds", 0L).coerceAtLeast(0L),
+        readNextAddedAt = optPositiveLongOrNull("readNextAddedAt"),
+        readNextUpdatedAt = optPositiveLongOrNull("readNextUpdatedAt"),
+        readNextPinned = optBoolean("readNextPinned", false),
+        readingDisposition = optString("readingDisposition", "ACTIVE"),
+        dispositionReason = optBoundedString("dispositionReason", 2000),
+        dispositionUpdatedAt = optPositiveLongOrNull("dispositionUpdatedAt"),
+    )
+}
+
+private val ReadingProgressEntryFields = listOf(
+    "syncId", "fileHash", "lastLocator", "readingPercent", "lastReadAt", "startedReadingAt", "finishedReadingAt",
+    "totalReadingSeconds", "readNextAddedAt", "readNextUpdatedAt", "readNextPinned", "readingDisposition",
+    "dispositionReason", "dispositionUpdatedAt", "updatedAt",
+)
+
 private const val MaxPortableProgressJsonChars = 16 * 1024 * 1024
 private const val MaxPortableProgressBooks = 20_000
 private const val MaxPortableProgressReadingSessions = 200_000

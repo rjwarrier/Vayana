@@ -1030,13 +1030,17 @@ class PortableReadingProgressJsonTest {
         val manifest = JSONObject(manifestDocument.jsonText)
         val slices = manifest.getJSONObject("slices")
 
-        // Nine record slices, books (compact format) and the manifest.
-        assertEquals(11, documents.size)
+        // Eight record slices, sixteen community quote shards, books (compact format) and the manifest.
+        assertEquals(26, documents.size)
         assertEquals(PortableSnapshotLatestPath, manifestDocument.path)
         assertEquals(CurrentPortableSnapshotSliceVersion, manifest.getInt("sliceVersion"))
         assertEquals("vayana/snapshot-slices/12345/annotations.json", slices.getString("annotations"))
         assertEquals("vayana/snapshot-slices/12345/reading-sessions.json", slices.getString("readingSessions"))
-        assertEquals("vayana/snapshot-slices/12345/community-quotes.json", slices.getString("communityQuotes"))
+        assertEquals("vayana/snapshot-slices/12345/community-quotes-0.json", slices.getString("communityQuotes.0"))
+        assertEquals("vayana/snapshot-slices/12345/community-quotes-f.json", slices.getString("communityQuotes.f"))
+        // Neither the single quotes file older builds wrote nor positions apart from books: a full publish holds them all.
+        assertEquals(false, slices.has("communityQuotes"))
+        assertEquals(false, slices.has("readingProgress"))
         assertEquals(false, manifest.has("annotations"))
         assertEquals(false, manifest.has("readingSessions"))
         assertEquals(false, manifest.has("books"))
@@ -1055,15 +1059,33 @@ class PortableReadingProgressJsonTest {
 
         val documents = snapshot.toSlicedJsonDocuments()
         val annotationsJson = documents.single { it.sliceKey == "annotations" }.jsonText
-        val quotesJson = documents.single { it.sliceKey == "communityQuotes" }.jsonText
+        val quoteShards = documents.filter { isCommunityQuoteSliceKey(it.sliceKey.orEmpty()) }
+            .associate { requireNotNull(it.sliceKey) to it.jsonText }
 
         assertEquals(listOf(personal.syncId), parsePortableAnnotations(annotationsJson).map { it.syncId })
-        assertEquals(listOf("quote-1"), parsePortableAnnotations(quotesJson).map { it.syncId })
-        val merged = mergePortableSnapshotSlices(
-            documents.last().jsonText,
-            mapOf("annotations" to annotationsJson, "communityQuotes" to quotesJson),
-        )
+        assertEquals(PortableCommunityQuoteShardKeys.toSet(), quoteShards.keys)
+        val holding = quoteShards.filterValues { parsePortableAnnotations(it).isNotEmpty() }
+        assertEquals(setOf("communityQuotes.${communityQuoteShard("book-a").toString(16)}"), holding.keys)
+        assertEquals(listOf("quote-1"), parsePortableAnnotations(holding.values.single()).map { it.syncId })
+        val merged = mergePortableSnapshotSlices(documents.last().jsonText, quoteShards + ("annotations" to annotationsJson))
         assertEquals(listOf(personal.syncId, "quote-1"), parsePortableAnnotations(merged).map { it.syncId })
+    }
+
+    @Test
+    fun quotesSpreadAcrossShardsByBookAndEveryQuoteOfABookSharesOne() {
+        val quote = PortableAnnotation(
+            syncId = "q", bookSyncId = "book", type = "UNDERLINE", colorKey = "popular", locator = "quote:1",
+            chapterTitle = null, chapterHref = null, selectedText = "Q", readerNote = null,
+            createdAt = 1, updatedAt = 1, isDeleted = false,
+        )
+        val quotes = (1..200).flatMap { book -> (1..3).map { n -> quote.copy(syncId = "q-$book-$n", bookSyncId = "book-$book") } }
+        val shards = testPortableSnapshot().copy(annotations = quotes).toSlicedJsonDocuments()
+            .filter { isCommunityQuoteSliceKey(it.sliceKey.orEmpty()) }
+            .map { parsePortableAnnotations(it.jsonText) }
+        assertEquals(600, shards.sumOf { it.size })
+        assertTrue(shards.all { it.isNotEmpty() }, "200 books fill every shard")
+        shards.forEach { shard -> assertEquals(1, shard.map { communityQuoteShard(it.bookSyncId) }.distinct().size) }
+        assertEquals(200, shards.flatMap { shard -> shard.map { it.bookSyncId }.distinct() }.size, "no book split across shards")
     }
 
     @Test

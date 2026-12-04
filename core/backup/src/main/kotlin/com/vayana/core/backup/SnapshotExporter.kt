@@ -64,7 +64,8 @@ class SnapshotExporter @Inject constructor(
             // Community quotes are most of the annotations and rarely change; they are read only when they did.
             annotations = (
                 unlessUnchanged("annotations") { annotationDao.getPersonalForSync() } +
-                    unlessUnchanged("communityQuotes") { annotationDao.getCommunityQuotesForSync() }
+                    // Quotes are read for every shard or none: one change counter covers them all.
+                    (if (PortableCommunityQuoteShardKeys.all { it in unchangedSlices }) emptyList() else annotationDao.getCommunityQuotesForSync())
                 )
                 .mapNotNull { it.toPortable(bookSyncIdsByLocalId) }
                 .sortedBy { it.syncId },

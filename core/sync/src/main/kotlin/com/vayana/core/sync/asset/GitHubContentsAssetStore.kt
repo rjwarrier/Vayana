@@ -1218,7 +1218,7 @@ private const val HeaderLineOverhead = 4
 private val RepositoryPrivateRegex = Regex("""^\s*\{.*?"private"\s*:\s*(true|false)""", RegexOption.DOT_MATCHES_ALL)
 private val SyncDocumentPathRegex = Regex("^[A-Za-z0-9._/-]{1,240}$")
 // Any slice may be zipped (the compact snapshot format); which names are slices is checked when a manifest is read.
-private val CompressedSlicePathRegex = Regex("^vayana/snapshot-slices/[1-9][0-9]*/[a-z-]+\\.zip$")
+private val CompressedSlicePathRegex = Regex("^vayana/snapshot-slices/[1-9][0-9]*/[a-z0-9-]+\\.zip$")
 private val BranchTreeShaRegex = Regex(""""tree"\s*:\s*\{\s*"sha"\s*:\s*"([a-f0-9]{40,64})"""")
 private val SnapshotSliceDirectoryPathRegex = Regex("^vayana/snapshot-slices/[1-9][0-9]*$")
 private val AuthorizationTokenRegex = Regex(""""token"\s*:\s*"[^"]+"""")

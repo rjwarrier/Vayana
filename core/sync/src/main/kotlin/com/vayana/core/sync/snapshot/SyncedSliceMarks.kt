@@ -1,5 +1,6 @@
 package com.vayana.core.sync.snapshot
 
+import com.vayana.core.backup.portableSnapshotSliceVersionKey
 import com.vayana.core.database.dao.SyncedSnapshotSliceDao
 
 /** The slice files this device last published, for [RemotePortableSnapshotDocument.skipAlreadySynced]. */
@@ -14,6 +15,6 @@ suspend fun SyncedSnapshotSliceDao.markedSlices(): List<SyncedSnapshotSlice> =
 suspend fun SyncedSnapshotSliceDao.locallyUnchangedSliceKeys(versions: Map<String, Long>? = null): Set<String> {
     val current = versions ?: getSliceVersions().associate { it.sliceKey to it.version }
     return getAll()
-        .filter { mark -> mark.localVersion >= 0 && current[mark.sliceKey] == mark.localVersion }
+        .filter { mark -> mark.localVersion >= 0 && current[portableSnapshotSliceVersionKey(mark.sliceKey)] == mark.localVersion }
         .mapTo(mutableSetOf()) { it.sliceKey }
 }

@@ -37,6 +37,7 @@ import com.vayana.core.backup.PortableVocabularyCard
 import com.vayana.core.backup.PortableAppBuild
 import com.vayana.core.backup.parsePortableAnnotations
 import com.vayana.core.backup.parsePortableAppBuild
+import com.vayana.core.backup.portableSnapshotSliceVersionKey
 import com.vayana.core.backup.parsePortableBookAliases
 import com.vayana.core.backup.parsePortableCloudBooks
 import com.vayana.core.backup.parsePortableReadingSessions
@@ -2300,7 +2301,7 @@ class LibraryViewModel @Inject constructor(
                 // Only an optimization for the next sync: losing it just means exporting or downloading those slices again.
                 runCatchingCancellable {
                     syncedSnapshotSliceDao.upsertAll(
-                        published.map { SyncedSnapshotSliceEntity(it.key, it.path, it.dataHash, versions[it.key] ?: -1) },
+                        published.map { SyncedSnapshotSliceEntity(it.key, it.path, it.dataHash, versions[portableSnapshotSliceVersionKey(it.key)] ?: -1) },
                     )
                 }
                 return result(synced = true)

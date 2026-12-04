@@ -3,7 +3,13 @@ package com.vayana.core.sync.snapshot
 import com.vayana.core.backup.PortableReadingProgressPatch
 import com.vayana.core.backup.PortableReadingSession
 import com.vayana.core.backup.PortableSnapshot
+import com.vayana.core.backup.LegacyCommunityQuotesKey
+import com.vayana.core.backup.PortableCommunityQuoteShardKeys
 import com.vayana.core.backup.PortableSnapshotLatestPath
+import com.vayana.core.backup.ReadingProgressSliceKey
+import com.vayana.core.backup.applyPortableReadingProgressSlice
+import com.vayana.core.backup.isCommunityQuoteSliceKey
+import com.vayana.core.backup.mergePortableSnapshotSlices
 import com.vayana.core.backup.isCompressedPortableSnapshotSlice
 import com.vayana.core.backup.PortableTombstone
 import com.vayana.core.backup.PortableWordLookupCounter
@@ -68,9 +74,54 @@ class RemotePortableSnapshotDocument internal constructor(
     /** True when the snapshot still points at the file this device last synced for [key]. */
     fun isAlreadySynced(key: String): Boolean = alreadySyncedHashes.containsKey(key)
 
-    /** The slice's records to merge; the manifest for a slice absent from it or one already synced here. */
-    suspend fun jsonFor(slice: RemotePortableSnapshotSlice): String =
-        if (alreadySyncedHashes.containsKey(slice.key)) jsonText else sliceJsonOrNull(slice.key) ?: jsonText
+    /**
+     * The slice's records to merge; the manifest for a slice absent from it or one already synced here. Community
+     * quotes come from every quote file not yet synced here (the shards, or the single file older builds wrote).
+     * Books come with the reading-progress slice applied, so positions pushed since books was written count.
+     */
+    suspend fun jsonFor(slice: RemotePortableSnapshotSlice): String = when (slice) {
+        RemotePortableSnapshotSlice.CommunityQuotes -> communityQuotesJson()
+        RemotePortableSnapshotSlice.Books -> booksJson()
+        else -> storedJson(slice.key)
+    }
+
+    private suspend fun storedJson(key: String): String =
+        if (alreadySyncedHashes.containsKey(key)) jsonText else sliceJsonOrNull(key) ?: jsonText
+
+    private suspend fun communityQuotesJson(): String {
+        val keys = pendingQuoteKeys()
+        if (keys.size <= 1) return keys.singleOrNull()?.let { storedJson(it) } ?: jsonText
+        return mergePortableSnapshotSlices("{}", keys.associateWith { key -> checkNotNull(sliceJsonOrNull(key)) })
+    }
+
+    private fun pendingQuoteKeys(): List<String> =
+        slicePaths.keys.filter { isCommunityQuoteSliceKey(it) && !alreadySyncedHashes.containsKey(it) }.sorted()
+
+    /** Whether the reading-progress slice still has to be applied here: it exists and this device hasn't synced it. */
+    private fun progressPending(): Boolean =
+        ReadingProgressSliceKey in slicePaths && !alreadySyncedHashes.containsKey(ReadingProgressSliceKey)
+
+    @Volatile private var booksWithProgress: String? = null
+
+    private suspend fun booksJson(): String {
+        if (!progressPending()) return storedJson(RemotePortableSnapshotSlice.Books.key)
+        booksWithProgress?.let { return it }
+        // Applied even to a books file synced here: the positions on top of it are news.
+        val books = sliceJsonOrNull(RemotePortableSnapshotSlice.Books.key) ?: jsonText
+        val progress = checkNotNull(sliceJsonOrNull(ReadingProgressSliceKey))
+        return applyPortableReadingProgressSlice(books, progress).also { booksWithProgress = it }
+    }
+
+    /** The files [jsonFor] reads for [slice]. */
+    private fun storedKeys(slice: RemotePortableSnapshotSlice): List<String> = when (slice) {
+        RemotePortableSnapshotSlice.CommunityQuotes -> pendingQuoteKeys()
+        RemotePortableSnapshotSlice.Books -> if (progressPending()) {
+            listOf(RemotePortableSnapshotSlice.Books.key, ReadingProgressSliceKey).filter { it in slicePaths }
+        } else {
+            listOf(slice.key).filter { !alreadySyncedHashes.containsKey(it) }
+        }
+        else -> listOf(slice.key).filter { !alreadySyncedHashes.containsKey(it) }
+    }
 
     /**
      * Downloads the given slices concurrently, for callers about to read most of them, and returns the first
@@ -80,11 +131,11 @@ class RemotePortableSnapshotDocument internal constructor(
      */
     suspend fun prefetch(slices: Collection<RemotePortableSnapshotSlice> = RemotePortableSnapshotSlice.entries): Exception? =
         coroutineScope {
-            slices.filter { it.key in slicePaths && !alreadySyncedHashes.containsKey(it.key) && !loadedSlices.containsKey(it.key) }
-                .map { slice ->
+            slices.flatMap(::storedKeys).distinct().filter { it in slicePaths && !loadedSlices.containsKey(it) }
+                .map { key ->
                     async {
                         try {
-                            sliceJsonOrNull(slice.key)
+                            sliceJsonOrNull(key)
                             null
                         } catch (cancellation: CancellationException) {
                             throw cancellation
@@ -361,7 +412,12 @@ suspend fun GitHubContentsAssetStore.pushPortableReadingProgress(
     remote.prefetch(neededSlices)?.let { throw it }
     val sliceJsonByKey = neededSlices
         .mapNotNull { slice -> remote.sliceJsonOrNull(slice.key)?.let { slice.key to it } }
-        .toMap()
+        .toMap() +
+        // Positions go to the small reading-progress slice, on top of the positions it already holds.
+        listOfNotNull(
+            ReadingProgressSliceKey.takeIf { RemotePortableSnapshotSlice.Books in neededSlices }
+                ?.let { key -> remote.sliceJsonOrNull(key)?.let { key to it } },
+        )
     val result = patchSlicedPortableReadingProgress(
         manifestJson = remote.jsonText,
         sliceJsonByKey = sliceJsonByKey,
@@ -407,11 +463,13 @@ suspend fun GitHubContentsAssetStore.putPortableSnapshotDocuments(
     val latestDocument = documents.last { it.path == PortableSnapshotLatestPath }
     val allSliceDocuments = documents.filter { it.path != PortableSnapshotLatestPath }
     // Slices the exporter skipped as unchanged keep the file the snapshot already points at.
-    val unchangedPathsByKey = snapshot.unchangedSliceKeys.associateWith { key ->
+    // The single quotes file older builds wrote is never republished: quotes now go out in shards.
+    val unchangedSliceKeys = snapshot.unchangedSliceKeys - LegacyCommunityQuotesKey
+    val unchangedPathsByKey = unchangedSliceKeys.associateWith { key ->
         checkNotNull(previous?.takeIf { it.isAlreadySynced(key) }?.slicePathOrNull(key)) { "No published file to reuse for unchanged slice $key" }
     }
     val dataHashByKey = allSliceDocuments.associate { document -> requireNotNull(document.sliceKey) to requireNotNull(document.dataHash) } +
-        snapshot.unchangedSliceKeys.associateWith { key -> checkNotNull(previous?.knownSliceDataHashOrNull(key)) }
+        unchangedSliceKeys.associateWith { key -> checkNotNull(previous?.knownSliceDataHashOrNull(key)) }
     val reusedPathsByKey = allSliceDocuments.mapNotNull { document ->
         val key = document.sliceKey ?: return@mapNotNull null
         val previousHash = previous?.knownSliceDataHashOrNull(key) ?: return@mapNotNull null
@@ -428,8 +486,19 @@ suspend fun GitHubContentsAssetStore.putPortableSnapshotDocuments(
             jsonText = document.jsonText,
         )
     }
-    val publishedPathsByKey = unchangedPathsByKey + reusedPathsByKey + sliceUploads.associate { it.sliceKey to it.path }
-    val published = publishedPathsByKey.map { (key, path) -> SyncedSnapshotSlice(key, path, dataHashByKey.getValue(key)) }
+    val slicePathsByKey = unchangedPathsByKey + reusedPathsByKey + sliceUploads.associate { it.sliceKey to it.path }
+    // Positions pushed on top of books stay while books keeps its file; a freshly written books slice already holds
+    // them (this sync merged them first), so the reading-progress slice is dropped with it.
+    val booksPath = slicePathsByKey[RemotePortableSnapshotSlice.Books.key]
+    val keptProgressPath = previous?.slicePathOrNull(ReadingProgressSliceKey)
+        ?.takeIf { booksPath != null && booksPath == previous.slicePathOrNull(RemotePortableSnapshotSlice.Books.key) }
+    val publishedPathsByKey = slicePathsByKey + listOfNotNull(keptProgressPath?.let { ReadingProgressSliceKey to it })
+    val published = slicePathsByKey.map { (key, path) -> SyncedSnapshotSlice(key, path, dataHashByKey.getValue(key)) } +
+        listOfNotNull(
+            keptProgressPath?.let { path ->
+                previous?.knownSliceDataHashOrNull(ReadingProgressSliceKey)?.let { SyncedSnapshotSlice(ReadingProgressSliceKey, path, it) }
+            },
+        )
     val latestJson = repointPortableSnapshotSlices(latestDocument.jsonText, publishedPathsByKey)
     // Unchanged data still goes out once per newer build, so the snapshot names the newest app that synced it.
     val remoteBuild = previous?.let { parsePortableAppBuild(it.jsonText) }
@@ -578,7 +647,9 @@ private const val MaxUncompressedSliceBytes = 16 * 1024 * 1024
 private const val ZipBufferBytes = 16 * 1024
 private const val MaxInitialZipBufferBytes = 256 * 1024
 /** Every slice file name, plain or zipped: old sets are pruned whichever format wrote them. */
-private val SnapshotSliceFileNames = listOf(
-    "annotations", "community-quotes", "shelves", "shelf-memberships", "reading-sessions", "vocabulary-cards",
-    "word-lookup-counters", "book-aliases", "tombstones", "books",
-).flatMapTo(mutableSetOf()) { name -> listOf("$name.json", "$name.zip") }
+private val SnapshotSliceFileNames = (
+    listOf(
+        "annotations", "community-quotes", "shelves", "shelf-memberships", "reading-sessions", "vocabulary-cards",
+        "word-lookup-counters", "book-aliases", "tombstones", "books", "reading-progress",
+    ) + PortableCommunityQuoteShardKeys.map { key -> "community-quotes-" + key.substringAfter('.') }
+    ).flatMapTo(mutableSetOf()) { name -> listOf("$name.json", "$name.zip") }

@@ -1,6 +1,9 @@
 package com.vayana.core.sync.asset
 
 import com.vayana.core.backup.PortableAnnotation
+import com.vayana.core.backup.PortableCommunityQuoteShardKeys
+import com.vayana.core.backup.ReadingProgressSliceKey
+import com.vayana.core.backup.isCommunityQuoteSliceKey
 import com.vayana.core.backup.PortableAppBuild
 import com.vayana.core.backup.PortableReadingSession
 import com.vayana.core.backup.PortableSnapshot
@@ -77,7 +80,7 @@ class GitHubContentsAssetStoreTest {
         testStore(client).putPortableSnapshotDocuments(emptySnapshot(2000), "vayana/snapshots/phone.json", ExistingSha)
 
         val tree = client.requests.single { it.url.endsWith("/git/trees") }.bodyText()
-        listOf("books", "reading-sessions", "annotations", "community-quotes", "tombstones").forEach { name ->
+        listOf("books", "reading-sessions", "annotations", "community-quotes-0", "community-quotes-f", "tombstones").forEach { name ->
             assertTrue(tree.contains(""""path":"vayana/snapshot-slices/2000/$name.zip","mode":"100644","type":"blob","sha":"$BlobSha""""), name)
         }
         assertTrue(!tree.contains("reading-sessions.json"))
@@ -845,7 +848,7 @@ class GitHubContentsAssetStoreTest {
         )
         val client = RecordingGitHubHttpClient(
             GitHubHttpResponse(200, "[]".toByteArray()), // prune: no slices folder yet
-            *singleCommitResponses(blobs = 2), // the zipped community quotes, the manifest shared by two paths
+            *singleCommitResponses(blobs = 2), // the (identical, empty) zipped quote shards, the manifest shared by two paths
         )
 
         testStore(client).putPortableSnapshotDocuments(emptySnapshot(2000), "vayana/snapshots/phone.json", ExistingSha, previous = previous)
@@ -858,7 +861,8 @@ class GitHubContentsAssetStoreTest {
         assertTrue(tree.contains(""""path":"vayana/snapshots/phone.json""""))
         assertTrue(tree.contains(""""path":"vayana/snapshot-latest.json""""))
         assertTrue(blobTexts(client).any { it.contains("vayana/snapshot-slices/1000/annotations.json") }) // the manifest keeps pointing there
-        assertEquals(2, Regex(""""sha":"$BlobSha"""").findAll(tree).count { true } - 1) // manifest blob at two paths, zip at one
+        // The manifest blob at two paths, the empty quotes zip at sixteen.
+        assertEquals(17, Regex(""""sha":"$BlobSha"""").findAll(tree).count { true } - 1)
         assertTrue(tree.contains(""""base_tree":"$TreeSha""""))
         val commit = client.requests.single { it.url.endsWith("/git/commits") }.bodyText()
         assertTrue(commit.contains(""""parents":["$HeadSha"]"""))
@@ -898,23 +902,57 @@ class GitHubContentsAssetStoreTest {
         assertTrue(!tree.contains(""""path":"vayana/snapshot-slices/2000/annotations.json""""))
         assertEquals(SyncedSnapshotSlice("annotations", annotationsPath, emptyAnnotationsHash), published.single { it.key == "annotations" })
         assertEquals("vayana/snapshot-slices/2000/shelves.json", published.single { it.key == "shelves" }.path)
-        assertEquals("vayana/snapshot-slices/2000/community-quotes.zip", published.single { it.key == "communityQuotes" }.path)
+        assertEquals("vayana/snapshot-slices/2000/community-quotes-0.zip", published.single { it.key == "communityQuotes.0" }.path)
+        assertTrue(published.none { it.key == "communityQuotes" })
     }
 
     @Test
     fun sliceLeftOutOfTheExportKeepsItsPublishedFile() = runBlocking {
-        val quotesPath = "vayana/snapshot-slices/1000/community-quotes.zip"
+        val quotePaths = PortableCommunityQuoteShardKeys.associateWith { key ->
+            "vayana/snapshot-slices/1000/community-quotes-${key.substringAfter('.')}.zip"
+        }
         val previous = RemotePortableSnapshotDocument(
             jsonText = latestManifestReferencing(1000).toString(Charsets.UTF_8),
             sha = ExistingSha,
             sliced = true,
-            slicePaths = mapOf("communityQuotes" to quotesPath),
+            slicePaths = quotePaths,
             loadSlice = { error("an unchanged slice must not be downloaded") },
         )
-        previous.skipAlreadySynced(listOf(SyncedSnapshotSlice("communityQuotes", quotesPath, "quotes-hash")))
+        previous.skipAlreadySynced(quotePaths.map { (key, path) -> SyncedSnapshotSlice(key, path, "hash-$key") })
         val client = RecordingGitHubHttpClient(
             GitHubHttpResponse(200, "[]".toByteArray()), // prune: no slices folder yet
             *singleCommitResponses(blobs = 1), // the manifest, shared by two paths; no quotes zip
+        )
+
+        val published = testStore(client).putPortableSnapshotDocuments(
+            emptySnapshot(2000).copy(unchangedSliceKeys = PortableCommunityQuoteShardKeys.toSet()),
+            "vayana/snapshots/phone.json",
+            ExistingSha,
+            previous = previous,
+        )
+
+        assertEquals(
+            quotePaths.map { (key, path) -> SyncedSnapshotSlice(key, path, "hash-$key") }.toSet(),
+            published.filter { isCommunityQuoteSliceKey(it.key) }.toSet(),
+        )
+        assertTrue(!client.requests.single { it.url.endsWith("/git/trees") }.bodyText().contains("community-quotes"))
+        assertTrue(quotePaths.values.all { blobTexts(client).single().contains(it) })
+    }
+
+    @Test
+    fun theSingleQuotesFileOfAnOlderBuildIsReplacedByShards() = runBlocking {
+        val legacyPath = "vayana/snapshot-slices/1000/community-quotes.zip"
+        val previous = RemotePortableSnapshotDocument(
+            jsonText = latestManifestReferencing(1000).toString(Charsets.UTF_8),
+            sha = ExistingSha,
+            sliced = true,
+            slicePaths = mapOf("communityQuotes" to legacyPath),
+            loadSlice = { error("an unchanged slice must not be downloaded") },
+        )
+        previous.skipAlreadySynced(listOf(SyncedSnapshotSlice("communityQuotes", legacyPath, "quotes-hash")))
+        val client = RecordingGitHubHttpClient(
+            GitHubHttpResponse(200, "[]".toByteArray()), // prune: no slices folder yet
+            *singleCommitResponses(blobs = 2), // the empty quote shards (one blob), the manifest
         )
 
         val published = testStore(client).putPortableSnapshotDocuments(
@@ -924,9 +962,83 @@ class GitHubContentsAssetStoreTest {
             previous = previous,
         )
 
-        assertEquals(SyncedSnapshotSlice("communityQuotes", quotesPath, "quotes-hash"), published.single { it.key == "communityQuotes" })
-        assertTrue(!client.requests.single { it.url.endsWith("/git/trees") }.bodyText().contains("community-quotes"))
-        assertTrue(blobTexts(client).single().contains(quotesPath))
+        assertTrue(published.none { it.key == "communityQuotes" })
+        assertEquals(16, published.count { isCommunityQuoteSliceKey(it.key) })
+        val manifest = blobTexts(client).single { it.contains("\"slices\"") }
+        assertTrue(!manifest.contains(legacyPath))
+    }
+
+    @Test
+    fun quotesAreReadFromEveryShardNotYetSyncedAndBooksWithTheirPushedPositions() = runBlocking {
+        val paths = mapOf(
+            "communityQuotes" to "vayana/snapshot-slices/900/community-quotes.zip",
+            "communityQuotes.0" to "vayana/snapshot-slices/1000/community-quotes-0.zip",
+            "communityQuotes.1" to "vayana/snapshot-slices/1000/community-quotes-1.zip",
+            "communityQuotes.2" to "vayana/snapshot-slices/1000/community-quotes-2.zip",
+            "books" to "vayana/snapshot-slices/1000/books.zip",
+            ReadingProgressSliceKey to "vayana/snapshot-slices/1100/reading-progress.zip",
+        )
+        val loaded = mutableListOf<String>()
+        val remote = remotePortableSnapshotDocumentFrom("""{"slices":{}}""", ExistingSha, paths) { path ->
+            synchronized(loaded) { loaded += path }
+            when (path) {
+                paths["books"] -> """{"books":[{"syncId":"b","fileHash":"h","lastLocator":"old","readingPercent":0.1,"lastReadAt":100,"updatedAt":100}]}"""
+                paths[ReadingProgressSliceKey] -> """{"exportedAt":1100,"books":[{"syncId":"b","fileHash":"h","lastLocator":"new","readingPercent":0.4,"lastReadAt":200,"updatedAt":200}]}"""
+                else -> """{"annotations":[{"syncId":"${path.substringAfterLast('/')}"}]}"""
+            }
+        }
+        // This device already holds shard 2 and the books file, but not the positions pushed on top of it.
+        remote.skipAlreadySynced(
+            listOf(
+                SyncedSnapshotSlice("communityQuotes.2", paths.getValue("communityQuotes.2"), "h2"),
+                SyncedSnapshotSlice("books", paths.getValue("books"), "hb"),
+            ),
+        )
+
+        assertEquals(null, remote.prefetch(RemotePortableSnapshotSlice.entries))
+        assertEquals(paths.values.toSet() - paths.getValue("communityQuotes.2"), loaded.toSet())
+        val quotes = org.json.JSONObject(remote.jsonFor(RemotePortableSnapshotSlice.CommunityQuotes)).getJSONArray("annotations")
+        assertEquals(
+            setOf("community-quotes.zip", "community-quotes-0.zip", "community-quotes-1.zip"),
+            (0 until quotes.length()).map { quotes.getJSONObject(it).getString("syncId") }.toSet(),
+        )
+        val book = org.json.JSONObject(remote.jsonFor(RemotePortableSnapshotSlice.Books)).getJSONArray("books").getJSONObject(0)
+        assertEquals("new", book.getString("lastLocator"))
+    }
+
+    @Test
+    fun aFullPublishKeepsPushedPositionsWhileBooksKeepsItsFileAndDropsThemWithANewOne() = runBlocking {
+        PortableSnapshotFormat.compact = true
+        val booksPath = "vayana/snapshot-slices/1000/books.zip"
+        val progressPath = "vayana/snapshot-slices/1100/reading-progress.zip"
+        val progressJson = """{"exportedAt":1100,"books":[]}"""
+        fun previous() = RemotePortableSnapshotDocument(
+            jsonText = latestManifestReferencing(1000).toString(Charsets.UTF_8),
+            sha = ExistingSha,
+            sliced = true,
+            sliceJsonByKey = mapOf(ReadingProgressSliceKey to progressJson),
+            slicePaths = mapOf("books" to booksPath, ReadingProgressSliceKey to progressPath),
+            loadSlice = { error("not downloaded here") },
+        ).also { it.skipAlreadySynced(listOf(SyncedSnapshotSlice("books", booksPath, "books-hash"))) }
+        fun responsesFor(snapshot: PortableSnapshot) = snapshot.toSlicedJsonDocuments()
+            .filter { it.sliceKey != null && it.sliceKey !in snapshot.unchangedSliceKeys }
+            .map { com.vayana.core.sync.snapshot.zipSnapshotJson(it.jsonText).toList() }
+            .distinct().size + 1
+
+        val keepingBooks = emptySnapshot(2000).copy(unchangedSliceKeys = setOf("books"))
+        val kept = RecordingGitHubHttpClient(GitHubHttpResponse(200, "[]".toByteArray()), *singleCommitResponses(blobs = responsesFor(keepingBooks)))
+        val keptMarks = testStore(kept).putPortableSnapshotDocuments(keepingBooks, "vayana/snapshots/phone.json", ExistingSha, previous = previous())
+        val keptManifest = blobTexts(kept).single { it.contains("\"slices\"") }
+        assertTrue(keptManifest.contains(booksPath) && keptManifest.contains(progressPath))
+        assertEquals(progressPath, keptMarks.single { it.key == ReadingProgressSliceKey }.path)
+
+        val newBooks = emptySnapshot(2000)
+        val dropped = RecordingGitHubHttpClient(GitHubHttpResponse(200, "[]".toByteArray()), *singleCommitResponses(blobs = responsesFor(newBooks)))
+        val droppedMarks = testStore(dropped).putPortableSnapshotDocuments(newBooks, "vayana/snapshots/phone.json", ExistingSha, previous = previous())
+        val droppedManifest = blobTexts(dropped).single { it.contains("\"slices\"") }
+        assertTrue(droppedManifest.contains("vayana/snapshot-slices/2000/books.zip"))
+        assertTrue(!droppedManifest.contains("reading-progress"))
+        assertTrue(droppedMarks.none { it.key == ReadingProgressSliceKey })
     }
 
     @Test
@@ -935,7 +1047,7 @@ class GitHubContentsAssetStoreTest {
         val slices = earlier.toSlicedJsonDocuments().filter { it.sliceKey != null }
         val pathsByKey = slices.associate { document ->
             val key = document.sliceKey!!
-            key to if (key == "communityQuotes") document.path.removeSuffix(".json") + ".zip" else document.path
+            key to if (isCommunityQuoteSliceKey(key)) document.path.removeSuffix(".json") + ".zip" else document.path
         }
         val previous = RemotePortableSnapshotDocument(
             jsonText = repointPortableSnapshotSlices(earlier.toSlicedJsonDocuments().last().jsonText, pathsByKey),
@@ -967,7 +1079,7 @@ class GitHubContentsAssetStoreTest {
         val slices = earlier.toSlicedJsonDocuments().filter { it.sliceKey != null }
         val pathsByKey = slices.associate { document ->
             val key = document.sliceKey!!
-            key to if (key == "communityQuotes") document.path.removeSuffix(".json") + ".zip" else document.path
+            key to if (isCommunityQuoteSliceKey(key)) document.path.removeSuffix(".json") + ".zip" else document.path
         }
         fun previous() = RemotePortableSnapshotDocument(
             jsonText = repointPortableSnapshotSlices(earlier.toSlicedJsonDocuments().last().jsonText, pathsByKey),
@@ -1003,7 +1115,7 @@ class GitHubContentsAssetStoreTest {
         val quote = note.copy(syncId = "quote-1", type = "UNDERLINE", colorKey = "popular", locator = "goodreads-quote:1", selectedText = "Quoted")
         val client = RecordingGitHubHttpClient(
             GitHubHttpResponse(200, "[]".toByteArray()), // prune: no slices folder yet
-            *singleCommitResponses(blobs = 2),
+            *singleCommitResponses(blobs = 3), // the quote's shard, the fifteen empty shards, the manifest
         )
 
         testStore(client).putPortableSnapshotDocuments(
@@ -1014,8 +1126,12 @@ class GitHubContentsAssetStoreTest {
 
         assertTrue(client.requests.filter { it.url.endsWith("/git/blobs") }.all { it.bodyText().contains(""""encoding":"base64"""") })
         val tree = client.requests.single { it.url.endsWith("/git/trees") }.bodyText()
-        assertTrue(tree.contains(""""path":"vayana/snapshot-slices/2000/community-quotes.zip","mode":"100644","type":"blob","sha":"$BlobSha""""))
-        assertTrue(!tree.contains("community-quotes.json"))
+        val shard = emptySnapshot(2000).copy(annotations = listOf(note, quote)).toSlicedJsonDocuments()
+            .single { isCommunityQuoteSliceKey(it.sliceKey.orEmpty()) && it.jsonText.contains("quote-1") }
+            .sliceKey!!.substringAfter('.')
+        assertTrue(tree.contains(""""path":"vayana/snapshot-slices/2000/community-quotes-$shard.zip","mode":"100644","type":"blob","sha":"$BlobSha""""))
+        assertTrue(!tree.contains("community-quotes.zip"))
+        assertTrue(!tree.contains("community-quotes-0.json"))
         assertTrue(tree.contains("note-1"))
         assertTrue(!tree.contains("quote-1")) // only inside the zip
     }

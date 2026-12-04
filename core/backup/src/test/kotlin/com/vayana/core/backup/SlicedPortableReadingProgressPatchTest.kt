@@ -53,14 +53,20 @@ class SlicedPortableReadingProgressPatchTest {
         assertEquals("vayana/snapshot-slices/1000/tombstones.json", slices.getString("tombstones"))
     }
 
-    @Test
-    fun aCompactSnapshotGetsPositionsPatchedInItsBooksSlice() {
-        val booksSlice = JSONObject(manifest).let { root -> JSONObject().put("books", root.getJSONArray("books")).toString() }
-        val compactManifest = JSONObject(manifest).apply {
-            remove("books")
-            getJSONObject("slices").put("books", "vayana/snapshot-slices/1000/books.zip")
-        }.toString()
+    private val booksSlice = """
+        {"books": [
+          {"syncId": "book-a", "title": "A", "fileHash": "hash-a", "lastLocator": "epubcfi(/6/2)", "readingPercent": 0.1, "lastReadAt": 900, "updatedAt": 900},
+          {"syncId": "book-b", "title": "B", "fileHash": "hash-b", "lastLocator": "epubcfi(/6/2)", "readingPercent": 0.3, "lastReadAt": 900, "updatedAt": 900}
+        ]}
+    """.trimIndent()
 
+    private val compactManifest = JSONObject(manifest).apply {
+        remove("books")
+        getJSONObject("slices").put("books", "vayana/snapshot-slices/1000/books.zip")
+    }.toString()
+
+    @Test
+    fun aCompactSnapshotGetsPositionsInItsSmallReadingProgressSliceAndKeepsItsBooksFile() {
         val result = patchSlicedPortableReadingProgress(
             manifestJson = compactManifest,
             sliceJsonByKey = mapOf("books" to booksSlice),
@@ -69,12 +75,53 @@ class SlicedPortableReadingProgressPatchTest {
         )
 
         assertEquals(1, result.patched)
-        val (booksPath, booksJson) = result.sliceWrites.entries.single()
-        assertEquals("vayana/snapshot-slices/3000/books.zip", booksPath)
-        assertEquals("epubcfi(/6/8)", JSONObject(booksJson).getJSONArray("books").getJSONObject(0).getString("lastLocator"))
+        val (progressPath, progressJson) = result.sliceWrites.entries.single()
+        assertEquals("vayana/snapshot-slices/3000/reading-progress.zip", progressPath)
+        val entries = JSONObject(progressJson).getJSONArray("books")
+        assertEquals(1, entries.length(), "only the book that moved")
+        assertEquals("epubcfi(/6/8)", entries.getJSONObject(0).getString("lastLocator"))
+        assertEquals(false, entries.getJSONObject(0).has("title"), "progress fields only")
         val root = JSONObject(result.manifestJson)
         assertEquals(false, root.has("books"))
-        assertEquals(booksPath, root.getJSONObject("slices").getString("books"))
+        assertEquals("vayana/snapshot-slices/1000/books.zip", root.getJSONObject("slices").getString("books"))
+        assertEquals(progressPath, root.getJSONObject("slices").getString(ReadingProgressSliceKey))
+
+        val books = parsePortableReadingProgresses(applyPortableReadingProgressSlice(booksSlice, progressJson)).associateBy { it.syncId }
+        assertEquals("epubcfi(/6/8)", books.getValue("book-a").lastLocator)
+        assertEquals("epubcfi(/6/2)", books.getValue("book-b").lastLocator)
+    }
+
+    @Test
+    fun aLaterPushAddsToTheReadingProgressSliceAndOnlyNewerPositionsCount() {
+        val first = patchSlicedPortableReadingProgress(
+            manifestJson = compactManifest,
+            sliceJsonByKey = mapOf("books" to booksSlice),
+            patches = listOf(patch(lastReadAt = 2000)),
+            exportedAt = 3000,
+        ).sliceWrites.values.single()
+
+        val second = patchSlicedPortableReadingProgress(
+            manifestJson = compactManifest,
+            sliceJsonByKey = mapOf("books" to booksSlice, ReadingProgressSliceKey to first),
+            // book-a's position is older than the one already pushed; book-b's is new.
+            patches = listOf(patch(lastReadAt = 1500).copy(lastLocator = "epubcfi(/6/4)"), patch(lastReadAt = 2500).copy(fileHash = "hash-b")),
+            exportedAt = 4000,
+        )
+
+        assertEquals(1, second.patched)
+        val progress = second.sliceWrites.getValue("vayana/snapshot-slices/4000/reading-progress.zip")
+        val books = parsePortableReadingProgresses(applyPortableReadingProgressSlice(booksSlice, progress)).associateBy { it.syncId }
+        assertEquals("epubcfi(/6/8)", books.getValue("book-a").lastLocator)
+        assertEquals("epubcfi(/6/8)", books.getValue("book-b").lastLocator)
+        assertEquals(2, JSONObject(progress).getJSONArray("books").length())
+    }
+
+    @Test
+    fun aReadingProgressEntryOlderThanTheBooksSliceChangesNothing() {
+        // A build without the progress slice patched books itself after this entry was pushed.
+        val progress = """{"exportedAt": 2000, "books": [{"syncId": "book-a", "fileHash": "hash-a", "lastLocator": "epubcfi(/6/4)", "readingPercent": 0.2, "lastReadAt": 800, "updatedAt": 800}]}"""
+        val books = parsePortableReadingProgresses(applyPortableReadingProgressSlice(booksSlice, progress)).associateBy { it.syncId }
+        assertEquals("epubcfi(/6/2)", books.getValue("book-a").lastLocator)
     }
 
     @Test
