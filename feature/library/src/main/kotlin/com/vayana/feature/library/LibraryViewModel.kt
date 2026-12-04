@@ -551,6 +551,7 @@ class LibraryViewModel @Inject constructor(
     private val diagnosticsLogStore: DiagnosticsLogStore,
     private val launchReadingProgressCoordinator: LaunchReadingProgressCoordinator,
     private val syncOperationCoordinator: SyncOperationCoordinator,
+    private val syncRepositorySize: com.vayana.core.sync.setup.SyncRepositorySize,
     private val bookAliasDao: BookAliasDao,
     private val tombstoneDao: TombstoneDao,
     private val fullSyncStateDao: FullSyncStateDao,
@@ -1343,6 +1344,11 @@ class LibraryViewModel @Inject constructor(
         }
         if (mode == GitHubSyncMode.FULL && result.isCompleteFullSync()) {
             withContext(dispatchers.io) { fullSyncStateDao.markSatisfied() }
+            // At most a lookup every few hours and a warning every few days; never holds up the sync.
+            viewModelScope.launch(dispatchers.io) {
+                runCatchingCancellable { syncRepositorySize.warningAfterSync() }.getOrNull()
+                    ?.let { size -> RepositorySizeNotification.post(appContext, size) }
+            }
         }
         if (result is GitHubSyncNowResult.Complete && (result.pullFailed || !result.metadataSynced)) {
             withContext(dispatchers.io) {
@@ -2213,7 +2219,7 @@ class LibraryViewModel @Inject constructor(
 
     /** Personal annotations and community quotes; one document when the snapshot keeps them together. */
     private suspend fun RemotePortableSnapshotDocument.annotationJsons(): List<String> =
-        listOf(jsonFor(RemotePortableSnapshotSlice.Annotations), jsonFor(RemotePortableSnapshotSlice.CommunityQuotes)).distinct()
+        (listOf(jsonFor(RemotePortableSnapshotSlice.Annotations)) + communityQuoteJsons()).distinct()
 
     private suspend fun mergeCloudAnnotations(snapshotJsons: List<String>): AnnotationMergeSummary =
         runCatchingCancellable {

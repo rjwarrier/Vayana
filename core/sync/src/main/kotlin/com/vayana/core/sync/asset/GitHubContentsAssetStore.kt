@@ -367,6 +367,18 @@ class GitHubContentsAssetStore(
         }.getOrNull()
     }
 
+    /**
+     * The repository's size in KiB as GitHub reports it (history included; GitHub refreshes it lazily, so it can lag
+     * a push or a cleanup by a while). Null when GitHub can't be asked.
+     */
+    suspend fun repositorySizeKiB(): Long? = withContext(dispatcher) {
+        runCatching {
+            val response = executeRead(GitHubHttpRequest(method = "GET", url = gitUrl("").trimEnd('/'), headers = jsonHeaders()))
+            if (response.statusCode != HttpURLConnection.HTTP_OK) return@runCatching null
+            org.json.JSONObject(response.bodyText()).optLong("size", -1L).takeIf { it >= 0L }
+        }.getOrNull()
+    }
+
     private fun gitUrl(endpoint: String): String =
         "${repository.apiBaseUrl.trimEnd('/')}/repos/${repository.owner}/${repository.name}/$endpoint"
 

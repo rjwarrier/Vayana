@@ -940,6 +940,18 @@ class GitHubContentsAssetStoreTest {
     }
 
     @Test
+    fun repositorySizeIsGitHubsTopLevelSizeNotAForkParents() = runBlocking {
+        val client = RecordingGitHubHttpClient(
+            GitHubHttpResponse(200, """{"name":"repo","parent":{"name":"upstream","size":5},"size":760832,"private":true}""".toByteArray()),
+            GitHubHttpResponse(404, """{"message":"Not Found"}""".toByteArray()),
+        )
+        val store = testStore(client)
+
+        assertEquals(760_832L, store.repositorySizeKiB())
+        assertEquals(null, store.repositorySizeKiB())
+    }
+
+    @Test
     fun historyIsReplacedByOneParentlessCommitOfTheCurrentTree() = runBlocking {
         val branch = GitHubHttpResponse(200, """{"name":"main","commit":{"sha":"$HeadSha","commit":{"tree":{"sha":"$TreeSha"}}}}""".toByteArray())
         val client = RecordingGitHubHttpClient(
@@ -1036,6 +1048,8 @@ class GitHubContentsAssetStoreTest {
             setOf("community-quotes.zip", "community-quotes-0.zip", "community-quotes-1.zip"),
             (0 until quotes.length()).map { quotes.getJSONObject(it).getString("syncId") }.toSet(),
         )
+        // Read one document per file, for parsing shard by shard.
+        assertEquals(3, remote.communityQuoteJsons().size)
         val book = org.json.JSONObject(remote.jsonFor(RemotePortableSnapshotSlice.Books)).getJSONArray("books").getJSONObject(0)
         assertEquals("new", book.getString("lastLocator"))
     }

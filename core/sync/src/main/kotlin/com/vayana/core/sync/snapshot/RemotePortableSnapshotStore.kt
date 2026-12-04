@@ -88,6 +88,12 @@ class RemotePortableSnapshotDocument internal constructor(
     private suspend fun storedJson(key: String): String =
         if (alreadySyncedHashes.containsKey(key)) jsonText else sliceJsonOrNull(key) ?: jsonText
 
+    /**
+     * Community quotes as one document per quote file not yet synced here (empty when every file is), so a reader
+     * parses each shard on its own instead of joining twelve thousand quotes into one document first.
+     */
+    suspend fun communityQuoteJsons(): List<String> = pendingQuoteKeys().map { key -> checkNotNull(sliceJsonOrNull(key)) }
+
     private suspend fun communityQuotesJson(): String {
         val keys = pendingQuoteKeys()
         if (keys.size <= 1) return keys.singleOrNull()?.let { storedJson(it) } ?: jsonText

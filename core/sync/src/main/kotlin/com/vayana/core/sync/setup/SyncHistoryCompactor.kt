@@ -1,15 +1,12 @@
 package com.vayana.core.sync.setup
 
 import com.vayana.core.common.DispatcherProvider
-import com.vayana.core.datastore.settings.SettingsRegistry
 import com.vayana.core.datastore.settings.SettingsRepository
 import com.vayana.core.resources.R
 import com.vayana.core.resources.UiText
 import com.vayana.core.resources.uiText
 import com.vayana.core.sync.SyncOperationCoordinator
 import com.vayana.core.sync.asset.GitHubAssetStoreException
-import com.vayana.core.sync.asset.GitHubContentsAssetStore
-import com.vayana.core.sync.asset.GitHubRepository
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
@@ -29,19 +26,7 @@ class SyncHistoryCompactor @Inject constructor(
     private val syncOperationCoordinator: SyncOperationCoordinator,
 ) {
     suspend fun compact(): SyncHistoryCompactionOutcome = withContext(dispatchers.io) {
-        val settings = settingsRepository.exportToMap(includeNonExportable = true)
-        val owner = settings[SettingsRegistry.GithubOwner.key].orEmpty().trim()
-        val repo = settings[SettingsRegistry.GithubRepository.key].orEmpty().trim()
-        val branch = settings[SettingsRegistry.GithubBranch.key].orEmpty().trim().ifBlank { "main" }
-        val token = settings[SettingsRegistry.GithubToken.key].orEmpty().trim()
-        if (owner.isBlank() || repo.isBlank() || token.isBlank()) return@withContext SyncHistoryCompactionOutcome.MissingConfig
-        val store = GitHubContentsAssetStore(
-            repository = GitHubRepository(owner = owner, name = repo, branch = branch),
-            token = token,
-            committerName = "Vayana Sync",
-            committerEmail = "$owner@users.noreply.github.com",
-            dispatcher = dispatchers.io,
-        )
+        val store = settingsRepository.syncAssetStoreOrNull(dispatchers) ?: return@withContext SyncHistoryCompactionOutcome.MissingConfig
         try {
             // Never while this device is syncing: its commit would race the forced update.
             syncOperationCoordinator.run { store.replaceHistoryWithCurrentFiles("Vayana sync history compacted") }

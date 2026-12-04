@@ -13,6 +13,8 @@ internal class FullSyncLog(val label: String = "Full sync", private val nanoCloc
         get() = (nanoClock() - startedAt) / 1_000_000
 
     /** Ends the phase that started when the previous one ended, noting how long it took. */
+    // Parallel uploads report retries from several threads.
+    @Synchronized
     fun phase(name: String, details: String = "") {
         val now = nanoClock()
         lines += buildString {
@@ -22,9 +24,11 @@ internal class FullSyncLog(val label: String = "Full sync", private val nanoCloc
         phaseStartedAt = now
     }
 
+    @Synchronized
     fun note(line: String) {
         lines += line
     }
 
+    @Synchronized
     fun text(): String = (lines + listOfNotNull(requestStats?.invoke())).joinToString("\n")
 }

@@ -23,7 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import android.text.format.Formatter
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,6 +42,8 @@ import com.vayana.core.designsystem.tokens.Spacing
 import com.vayana.core.resources.R
 import com.vayana.core.sync.setup.SyncHistoryCompactionOutcome
 import com.vayana.core.sync.setup.SyncHistoryCompactor
+import com.vayana.core.sync.setup.SyncRepositorySize
+import com.vayana.core.sync.setup.SyncRepositorySizeInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,15 +54,35 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 internal class SyncHistoryViewModel @Inject constructor(
     private val compactor: SyncHistoryCompactor,
+    private val repositorySize: SyncRepositorySize,
 ) : ViewModel() {
     private val _state = MutableStateFlow<SyncHistoryState>(SyncHistoryState.Idle)
     val state: StateFlow<SyncHistoryState> = _state.asStateFlow()
+
+    /** Last size seen first, so the card isn't blank while GitHub answers. */
+    private val _size = MutableStateFlow(repositorySize.lastKnown())
+    val size: StateFlow<SyncRepositorySizeInfo?> = _size.asStateFlow()
+    private val _sizeLoading = MutableStateFlow(true)
+    val sizeLoading: StateFlow<Boolean> = _sizeLoading.asStateFlow()
+
+    init {
+        refreshSize()
+    }
+
+    fun refreshSize() {
+        viewModelScope.launch {
+            _sizeLoading.value = true
+            repositorySize.current()?.let { _size.value = it }
+            _sizeLoading.value = false
+        }
+    }
 
     fun compact() {
         if (_state.value == SyncHistoryState.Working) return
         viewModelScope.launch {
             _state.value = SyncHistoryState.Working
             _state.value = SyncHistoryState.Finished(compactor.compact())
+            refreshSize()
         }
     }
 
@@ -76,6 +101,9 @@ internal sealed interface SyncHistoryState {
 @Composable
 internal fun SyncHistoryCard(viewModel: SyncHistoryViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val size by viewModel.size.collectAsStateWithLifecycle()
+    val sizeLoading by viewModel.sizeLoading.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var confirming by remember { mutableStateOf(false) }
     val working = state == SyncHistoryState.Working
     Surface(
@@ -100,6 +128,30 @@ internal fun SyncHistoryCard(viewModel: SyncHistoryViewModel = hiltViewModel()) 
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                val current = size
+                Text(
+                    text = if (current == null) {
+                        stringResource(if (sizeLoading) R.string.settings_sync_history_size_loading else R.string.settings_sync_history_size_unknown)
+                    } else {
+                        stringResource(R.string.settings_sync_history_size, Formatter.formatShortFileSize(context, current.bytes))
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (current?.nearlyTooBig == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (sizeLoading && current != null) VayanaCircularProgressIndicator(modifier = Modifier.size(Sizes.iconSmall))
+            }
+            size?.takeIf { it.nearlyTooBig }?.let { current ->
+                Text(
+                    text = stringResource(
+                        if (current.tooBig) R.string.settings_sync_history_size_too_big else R.string.settings_sync_history_size_nearly_too_big,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
             FilledTonalButton(onClick = { confirming = true }, enabled = !working, modifier = Modifier.fillMaxWidth()) {
                 if (working) {
