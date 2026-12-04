@@ -684,7 +684,7 @@ class GitHubContentsAssetStoreTest {
             ),
         )
 
-        val stale = testStore(client).staleSnapshotSliceFiles(currentExportedAt = 4000, referencedExportTimes = setOf(4000))
+        val stale = testStore(client).staleSnapshotSliceFiles(currentExportedAt = 4000, referencedPaths = setOf("vayana/snapshot-slices/4000/annotations.json"))
 
         assertEquals(
             listOf("vayana/snapshot-slices/1000/annotations.json", "vayana/snapshot-slices/1000/community-quotes.zip"),
@@ -708,9 +708,33 @@ class GitHubContentsAssetStoreTest {
             ),
         )
 
-        val stale = testStore(client).staleSnapshotSliceFiles(currentExportedAt = 500, referencedExportTimes = setOf(500))
+        val stale = testStore(client).staleSnapshotSliceFiles(currentExportedAt = 500, referencedPaths = setOf("vayana/snapshot-slices/500/tombstones.json"))
 
         assertEquals(listOf("vayana/snapshot-slices/1000/tombstones.json"), stale)
+    }
+
+    @Test
+    fun pruneRemovesReplacedFilesFromAnOldDirectoryStillHoldingAReferencedSlice() = runBlocking {
+        // Books still points into 1000; the quotes file there was replaced by shards in 4000.
+        val client = RecordingGitHubHttpClient(
+            GitHubHttpResponse(200, slicesFolderListing()),
+            GitHubHttpResponse(
+                200,
+                sliceTree(
+                    "4000" to "tree", "3000" to "tree", "2000" to "tree", "1000" to "tree",
+                    "4000/community-quotes-0.zip" to "blob", "3000/books.zip" to "blob",
+                    "1000/books.zip" to "blob", "1000/community-quotes.zip" to "blob",
+                ),
+            ),
+        )
+
+        val stale = testStore(client).staleSnapshotSliceFiles(
+            currentExportedAt = 4000,
+            referencedPaths = setOf("vayana/snapshot-slices/4000/community-quotes-0.zip", "vayana/snapshot-slices/1000/books.zip"),
+        )
+
+        // 3000 is among the newest sets and stays whole; in 1000 only what the snapshot still points at stays.
+        assertEquals(listOf("vayana/snapshot-slices/1000/community-quotes.zip"), stale)
     }
 
     @Test

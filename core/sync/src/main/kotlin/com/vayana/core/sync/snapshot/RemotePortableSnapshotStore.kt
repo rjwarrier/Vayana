@@ -553,7 +553,7 @@ suspend fun GitHubContentsAssetStore.putPortableSnapshotDocuments(
         try {
             staleSnapshotSliceFiles(
                 currentExportedAt = snapshot.exportedAt,
-                referencedExportTimes = publishedPathsByKey.values.mapNotNullTo(mutableSetOf(), ::sliceExportTimeOrNull),
+                referencedPaths = publishedPathsByKey.values.toSet(),
             )
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -604,13 +604,15 @@ suspend fun GitHubContentsAssetStore.putPortableSnapshotDocuments(
 }
 
 /**
- * Slice files in directories older than the newest [RetainedSnapshotSliceSets] that nothing in
- * [referencedExportTimes] (the snapshot being published) points at: a device with a lagging clock, or a
- * progress-only push reusing older slice files, can reference directories that sort below others.
+ * Slice files in directories older than the newest [RetainedSnapshotSliceSets] that [referencedPaths] (the snapshot
+ * being published) doesn't point at. Judged file by file: a slice left unchanged keeps pointing into an old
+ * directory (a device with a lagging clock, or a progress push, can also reference one that sorts low), and the
+ * rest of that directory, a replaced quotes or books file, would otherwise stay in the repository for good. The
+ * newest sets are kept whole for a device still reading the snapshot before this one.
  */
 internal suspend fun GitHubContentsAssetStore.staleSnapshotSliceFiles(
     currentExportedAt: Long,
-    referencedExportTimes: Set<Long>,
+    referencedPaths: Set<String>,
 ): List<String> {
     // One recursive read of the whole slices folder: progress-only pushes leave a folder each, and listing them one
     // by one cost a request per folder.
@@ -622,12 +624,11 @@ internal suspend fun GitHubContentsAssetStore.staleSnapshotSliceFiles(
         .distinct()
         .sortedDescending()
         .take(RetainedSnapshotSliceSets)
-        .toSet() + currentExportedAt + referencedExportTimes
-    val staleExportTimes = sliceDirectoryTimes.filterNot { it in retainedExportTimes }.toSet()
+        .toSet() + currentExportedAt
     return entries
         .filter { entry ->
             val exportedAt = sliceExportTimeOrNull(entry.path)
-            entry.type == "file" && exportedAt in staleExportTimes &&
+            entry.type == "file" && exportedAt != null && exportedAt !in retainedExportTimes && entry.path !in referencedPaths &&
                 entry.name in SnapshotSliceFileNames && entry.path == "$SnapshotSlicesRoot/$exportedAt/${entry.name}"
         }
         .map { it.path }
