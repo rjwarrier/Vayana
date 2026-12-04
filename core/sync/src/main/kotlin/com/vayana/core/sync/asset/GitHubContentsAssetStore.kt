@@ -39,6 +39,8 @@ class GitHubContentsAssetStore(
     private val committerEmail: String,
     private val client: GitHubHttpClient = UrlConnectionGitHubHttpClient(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Wait before the second try of a Git object write; the third waits [GitObjectWriteBackoff] times as long. */
+    private val gitObjectWriteRetryDelayMillis: Long = DefaultGitObjectWriteRetryDelayMillis,
 ) : CloudAssetStore, RecognizedTextAssetDeletion {
     init {
         require(token.isNotBlank()) { "GitHub token is required" }
@@ -245,18 +247,55 @@ class GitHubContentsAssetStore(
         }
     }
 
-    private fun postBlob(bytes: ByteArray): String =
+    private suspend fun postBlob(bytes: ByteArray): String =
         postForSha("git/blobs", "{\"content\":\"${Base64.getEncoder().encodeToString(bytes)}\",\"encoding\":\"base64\"}")
 
-    private fun postForSha(endpoint: String, body: String): String {
-        val response = execute(
-            GitHubHttpRequest(method = "POST", url = gitUrl(endpoint), headers = jsonHeaders(), body = body.toByteArray(Charsets.UTF_8)),
-        )
-        if (response.statusCode != HttpURLConnection.HTTP_CREATED) {
-            throw GitHubAssetStoreException("GitHub $endpoint write failed", response.statusCode, response.safeBodyText())
+    /**
+     * Writes one Git object (blob, tree or commit), trying again after a dropped connection or an answer that points
+     * at a garbled or cut-off upload. That is safe: an object is named by its content, so sending it twice only names
+     * the same object again, and nothing is on the branch until the fast-forward afterwards. A large snapshot slice
+     * on a slow uplink is where this shows: GitHub has answered such uploads with 400 "malformed request" and even
+     * 401 "Bad credentials" while the token was fine, so a 401 is retried only once a plain read proves it works.
+     */
+    private suspend fun postForSha(endpoint: String, body: String): String {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        var lastFailure: IOException? = null
+        for (attempt in 0 until MaxGitObjectWriteAttempts) {
+            if (attempt > 0) delay(gitObjectWriteRetryDelay(attempt))
+            val response = try {
+                execute(GitHubHttpRequest(method = "POST", url = gitUrl(endpoint), headers = jsonHeaders(), body = bytes))
+            } catch (failure: IOException) {
+                lastFailure = failure
+                continue
+            }
+            if (response.statusCode == HttpURLConnection.HTTP_CREATED) {
+                return response.bodyText().extractJsonString("sha")?.takeIf { it.matches(GitHubObjectShaRegex) }
+                    ?: throw GitHubAssetStoreException("GitHub $endpoint response was missing a valid SHA", response.statusCode, response.safeBodyText())
+            }
+            val failure = GitHubAssetStoreException("GitHub $endpoint write failed", response.statusCode, response.safeBodyText())
+            val retryable = when (response.statusCode) {
+                in RetryableGitObjectWriteStatusCodes -> true
+                HttpURLConnection.HTTP_UNAUTHORIZED -> credentialsStillWork()
+                else -> false
+            }
+            if (!retryable) throw failure
+            lastFailure = failure
         }
-        return response.bodyText().extractJsonString("sha")?.takeIf { it.matches(GitHubObjectShaRegex) }
-            ?: throw GitHubAssetStoreException("GitHub $endpoint response was missing a valid SHA", response.statusCode, response.safeBodyText())
+        throw checkNotNull(lastFailure)
+    }
+
+    private fun gitObjectWriteRetryDelay(attempt: Int): Long {
+        var wait = gitObjectWriteRetryDelayMillis
+        repeat(attempt - 1) { wait *= GitObjectWriteBackoff }
+        return wait
+    }
+
+    /** A cheap read of the repository: if it works, a 401 on the write before it wasn't really about the token. */
+    private suspend fun credentialsStillWork(): Boolean = try {
+        executeRead(GitHubHttpRequest(method = "GET", url = gitUrl("").trimEnd('/'), headers = jsonHeaders())).statusCode ==
+            HttpURLConnection.HTTP_OK
+    } catch (_: IOException) {
+        false
     }
 
     /** Whether the sync repository is private, as GitHub reports it; null when GitHub can't be asked. */
@@ -1154,6 +1193,11 @@ private const val NetworkTimeoutMillis = 30_000
 private const val SlowDownloadGraceMillis = 20_000L
 private const val MinDownloadBytesPerSecond = 8 * 1024L
 private const val MaxPutAttempts = 3
+private const val MaxGitObjectWriteAttempts = 3
+private const val DefaultGitObjectWriteRetryDelayMillis = 2_000L
+private const val GitObjectWriteBackoff = 3
+/** Bad or cut-off request bodies (400), and GitHub's own timeouts, rate limits and server errors. */
+private val RetryableGitObjectWriteStatusCodes = setOf(400, 408, 429, 500, 502, 503, 504)
 private const val MaxReadAttempts = 3
 /** GraphQL answers these when a query took too long; retrying the same query rarely helps. */
 val GraphQlTimeoutStatusCodes = setOf(502, 504)

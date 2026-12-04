@@ -1135,6 +1135,70 @@ class GitHubContentsAssetStoreTest {
     }
 
     @Test
+    fun aGarbledBlobUploadIsSentAgainAndTheCommitGoesThrough() = runBlocking {
+        val responses = singleCommitResponses(blobs = 1).toMutableList()
+        responses.add(2, GitHubHttpResponse(400, MalformedRequestBody))
+        val client = RecordingGitHubHttpClient(*responses.toTypedArray())
+
+        assertTrue(testStore(client).commitSyncDocuments(zippedSliceChange(), "Sync", "vayana/snapshot-latest.json", ExistingSha))
+
+        assertEquals(2, client.requests.count { it.url.endsWith("/git/blobs") })
+        assertEquals("PATCH", client.requests.last().method)
+    }
+
+    @Test
+    fun aDroppedConnectionDuringABlobUploadIsRetried() = runBlocking {
+        val client = RecordingGitHubHttpClient(*singleCommitResponses(blobs = 1), failRequestNumbers = setOf(3))
+
+        assertTrue(testStore(client).commitSyncDocuments(zippedSliceChange(), "Sync", "vayana/snapshot-latest.json", ExistingSha))
+
+        assertEquals(2, client.requests.count { it.url.endsWith("/git/blobs") })
+    }
+
+    @Test
+    fun aSpurious401IsRetriedOnlyWhenTheTokenStillReads() = runBlocking {
+        val spurious = singleCommitResponses(blobs = 1).toMutableList()
+        spurious.addAll(2, listOf(GitHubHttpResponse(401, BadCredentialsBody), GitHubHttpResponse(200, """{"private":true}""".toByteArray())))
+        val retried = RecordingGitHubHttpClient(*spurious.toTypedArray())
+        assertTrue(testStore(retried).commitSyncDocuments(zippedSliceChange(), "Sync", "vayana/snapshot-latest.json", ExistingSha))
+        assertEquals(2, retried.requests.count { it.url.endsWith("/git/blobs") })
+
+        val revoked = RecordingGitHubHttpClient(
+            *singleCommitResponses().take(2).toTypedArray(),
+            GitHubHttpResponse(401, BadCredentialsBody),
+            GitHubHttpResponse(401, BadCredentialsBody),
+        )
+        val failure = assertFailsWith<GitHubAssetStoreException> {
+            testStore(revoked).commitSyncDocuments(zippedSliceChange(), "Sync", "vayana/snapshot-latest.json", ExistingSha)
+        }
+        assertEquals(401, failure.statusCode)
+        assertEquals(1, revoked.requests.count { it.url.endsWith("/git/blobs") })
+    }
+
+    @Test
+    fun gitObjectWritesGiveUpAfterThreeTriesAndNeverRetryAPlainRejection() = runBlocking {
+        val persistent = RecordingGitHubHttpClient(
+            *singleCommitResponses().take(2).toTypedArray(),
+            *Array(3) { GitHubHttpResponse(400, MalformedRequestBody) },
+        )
+        val gaveUp = assertFailsWith<GitHubAssetStoreException> {
+            testStore(persistent).commitSyncDocuments(zippedSliceChange(), "Sync", "vayana/snapshot-latest.json", ExistingSha)
+        }
+        assertEquals(400, gaveUp.statusCode)
+        assertEquals(3, persistent.requests.count { it.url.endsWith("/git/blobs") })
+
+        val rejected = RecordingGitHubHttpClient(
+            *singleCommitResponses().take(2).toTypedArray(),
+            GitHubHttpResponse(422, """{"message":"Invalid request"}""".toByteArray()),
+        )
+        val failure = assertFailsWith<GitHubAssetStoreException> {
+            testStore(rejected).commitSyncDocuments(zippedSliceChange(), "Sync", "vayana/snapshot-latest.json", ExistingSha)
+        }
+        assertEquals(422, failure.statusCode)
+        assertEquals(1, rejected.requests.count { it.url.endsWith("/git/blobs") })
+    }
+
+    @Test
     fun singleCommitReportsAConflictWhenTheBranchMovedOrTheGuardChanged() = runBlocking {
         val change = listOf(SyncDocumentChange("vayana/snapshot-latest.json", "{}".toByteArray()))
         val branchMoved = RecordingGitHubHttpClient(
@@ -1272,21 +1336,35 @@ class GitHubContentsAssetStoreTest {
             committerName = "Vayana Sync",
             committerEmail = "sync@example.test",
             client = client,
+            gitObjectWriteRetryDelayMillis = 0L,
         )
 }
 
+/** Answers with [responses] in order; a request whose 1-based number is in [failRequestNumbers] drops instead. */
 private class RecordingGitHubHttpClient(
     private vararg val responses: GitHubHttpResponse,
+    private val failRequestNumbers: Set<Int> = emptySet(),
 ) : GitHubHttpClient {
     val requests = mutableListOf<GitHubHttpRequest>()
     private var responseIndex = 0
 
     override fun execute(request: GitHubHttpRequest): GitHubHttpResponse {
         requests += request
+        if (requests.size in failRequestNumbers) throw java.io.IOException("Connection reset")
         return responses.getOrNull(responseIndex++)
             ?: error("No response queued for request ${request.method} ${request.url}")
     }
 }
+
+/** The latest pointer plus a zipped slice: the slice goes up as a blob of its own. */
+private fun zippedSliceChange() = listOf(
+    SyncDocumentChange("vayana/snapshot-latest.json", "{}".toByteArray()),
+    SyncDocumentChange("vayana/snapshot-slices/1000/community-quotes.zip", byteArrayOf(80, 75, 3, 4, 1, 2, 3)),
+)
+
+private val MalformedRequestBody =
+    """{"message": "We received a malformed request from your client. Sorry about that."}""".toByteArray()
+private val BadCredentialsBody = """{"message":"Bad credentials","status":"401"}""".toByteArray()
 
 /** The decoded contents of every blob a client uploaded. */
 private fun blobTexts(client: RecordingGitHubHttpClient): List<String> =
