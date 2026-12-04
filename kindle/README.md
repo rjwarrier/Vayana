@@ -6,9 +6,9 @@ This preview adds a small Vayana library and sync panel to KOReader on Kindle. K
 
 Kindle Paperwhite 3, firmware 5.16.2.1.1, with a confirmed jailbreak and KOReader. EPUB position exchange needs KOReader's newer `getEPubCFI` / `getPageEPubCFI` APIs. The installed stable v2026.07.1 lacks these. The user approved installing official nightly `v2026.07.2-362-g98d22cc_2026-11-29_kindlepw2`; its archive checksum and installed files were verified. A complete stable backup remains under ignored `build/kindle/backups/koreader-stable-v2026.07.1/`.
 
-## Focused library interface (0.3.5 preview)
+## Focused library interface (0.4.0 preview)
 
-Open **Tools → Vayana → Open Vayana library** for the book-card grid. The screen includes Continue Reading, All books / Reading / Downloaded views, title/author search, recent/title sorting, grid/list switching, and paged navigation. Tap a book for Download and read / Open book. Cached downloads open offline.
+Open **Tools → Vayana → Open Vayana library** for the book-card grid. The screen includes Continue Reading, All books / Reading / Downloaded views, title/author search, recent/title sorting, grid/list switching, and paged navigation. Tap a book for Download and read / Open book, or Remove download to free space (reading progress is kept). Downloads show their progress and can be cancelled. Cached downloads open offline.
 
 While a Vayana book is open, its library panel also shows Resume cloud position and Send Kindle position. The existing position actions remain in the tools submenu. Connection setup and diagnostics sit behind Connection rather than filling the library screen. Goodreads, statistics dashboards, discovery and other Android integrations are outside this companion's scope. Book cards show title, author, format, progress, download status and cached cover thumbnails when Android has uploaded a cover asset. Both grid and list layouts retain the book title beside the image.
 
@@ -34,14 +34,14 @@ After one successful import/unlock, Vayana saves the repository, token and passp
 
 - In Android Vayana, sync before switching to Kindle.
 - In KOReader, open the book from the Vayana panel and choose **Resume Vayana reading position**. For a newly downloaded book, the companion offers to resume the saved position.
-- While online and unlocked, position and reading time upload automatically at most once per minute. Before switching back, **Send Kindle reading position** sends pending time as well. Then sync in Android Vayana.
+- While online and unlocked, position and reading time upload automatically at most every 10 minutes (adjustable) and when you close the book. Before switching back, **Send Kindle reading position** sends pending time as well. Then sync in Android Vayana.
 - A newer cloud position prompts before replacement. If another device commits during publication, the non-forced Git ref update fails; refresh and retry. No library-wide overwrite is performed.
 
 EPUB locations are standard source-document CFIs. The companion binary-searches KOReader page-start CFIs to find the page containing the incoming source location, rather than comparing renderer-dependent percentages. Resumption is at that KOReader page's start. PDF locations use Foliate's package-CFI page index and map to the printed PDF page. A source SHA-256 match is required before sending a position for a book.
 
 ## Automatic reading sync and Android statistics
 
-Automatic reading sync is enabled by default. Toggle it in Tools → Vayana or Connection. Page changes are coalesced; background uploads occur at most once per 60 seconds and the reader remains usable. Closing a book schedules a final send. Wi-Fi is never enabled automatically. Offline checkpoints are saved locally and retried after reconnecting; the saved connection restores automatically after restarting KOReader. Sync status shows pending/conflicting positions and reading sessions. A newer cloud position requires manual review; reading time can still upload independently.
+Automatic reading sync is enabled by default. Toggle it in Tools → Vayana or Connection. Page changes are coalesced; background uploads occur at most every 10 minutes by default and the reader remains usable. Change this with **Connection → Upload interval** (1, 5, 10 or 30 minutes). Each upload is a commit, so a longer interval saves battery and keeps the sync repository small. Closing a book schedules a final send. Wi-Fi is never enabled automatically. Offline checkpoints are saved locally and retried after reconnecting; the saved connection restores automatically after restarting KOReader. Sync status shows pending/conflicting positions and reading sessions. A newer cloud position requires manual review; reading time can still upload independently.
 
 Active reading time is checkpointed every minute, on page turns, closing and sleep. After two minutes without reading activity, counting stops until another page turn. Sleep and the Vayana library pause the timer. This is an activity estimate; unrelated KOReader dialogs can count toward the idle allowance. Sessions use stable IDs, the configured device name and explicit active intervals, matching Android's existing reading-session format. Repeated checkpoints extend the same session without duplicating it. Deletions and statistics resets are respected. Android receives Kindle sessions and includes their time in its statistics after its next repository sync. No Android update is required for this session format.
 
@@ -51,7 +51,7 @@ Active reading time is checkpointed every minute, on page turns, closing and sle
 - Automatic reading sync covers position and active reading time. Highlight exchange is not implemented. Existing cloud history and unrelated data are preserved.
 - Downloaded books remain available offline. Library refresh and position send/resume require Wi-Fi and a saved or unlocked connection.
 - Physical books and audiobooks without an uploaded readable file are not listed as downloadable books.
-- Remote library deletions do not automatically delete local book files.
+- After **Sync library**, downloads of books deleted or replaced on another device are offered for deletion. Declining is remembered until that set changes.
 - Downloads authenticate AES-GCM, verify plaintext size/SHA-256, and rename a partial file only after success. Decryption works in 64 KiB chunks. Snapshot ZIP decoding enforces Vayana's 16 MiB expanded-size limit and the single `annotations.json` entry.
 - HTTPS uses KOReader's CA bundle, peer verification and the approved nightly's hostname verification. Redirects do not forward the token to another host.
 
@@ -86,3 +86,17 @@ Visible library books automatically fetch their uploaded Android cover assets wh
 Opening a verified cached book now checks its latest cloud position when online; a failed connection still permits offline reading. Continue Reading for the already-open document returns to it without restarting the rendering engine. Choosing Keep Kindle position accepts the cloud revision you just reviewed, so later page turns do not immediately re-open the same conflict. Resume updates the local library progress too. Position uploads are held during resume prompts.
 
 Foreground network waits are excluded from reading time. Cancellation/errors release the operation counter and restore reading, and background fork exceptions retain/retry queued state. Closing book details/connection panels and library send/refresh actions restores the current page's timer. Waking while the library or a resume prompt is visible does not start a reading timer. Regression coverage exercises these paths with the real plugin hooks; a live Android/Kindle round trip remains pending. Opening Vayana itself continues to show the cached library; Sync library refreshes the entire library explicitly.
+
+## Lighter sync and download management, 0.4.0
+
+- **Less network use.** Snapshot slices are write-once, so decoded slices are cached in `settings/vayana-cache/slices/` and reused while the manifest still references them; the manifest itself is cached per commit. A sync where nothing changed downloads only the branch pointer and the manifest. Unreferenced cache files are removed after each snapshot.
+- **Fewer requests per upload.** File contents are sent inline in the Git tree request, so an upload takes four GitHub calls instead of six or seven.
+- **Automatic retry.** If another device commits while the Kindle is publishing, manual and automatic sends re-read the repository and retry up to twice. A newer position from another device still stops for review instead of being overwritten.
+- **Upload interval.** Automatic uploads default to every 10 minutes instead of every minute (see above).
+- **Covers load in the background** instead of behind a "Tap to cancel" message.
+- **Downloads.** Progress (percent and MB) while downloading and verifying; tap to cancel. **Remove download** in book details. Cleanup offer for books no longer in the library.
+- **Books you're reading download automatically.** After **Sync library**, up to three of your most recent unfinished books download in the background while Wi-Fi is on. Turn this off with **Connection → Download books I'm reading**.
+- **Companion check prompt.** If a saved connection exists but Check companion has not passed for this version, KOReader asks once at startup. Until it passes, Sync status explains that uploads are held.
+- **Version.** The plugin version lives in `_meta.lua` and is sent in the GitHub User-Agent.
+
+Host tests cover the slice cache, inline tree publication, race retry, orphan detection, download progress text, background workers, download cancellation and cleanup, removal, prefetch selection and the startup prompt. All of these still need confirmation on the Kindle.

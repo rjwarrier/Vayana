@@ -16,7 +16,7 @@ local lfs = require("libs/libkoreader-lfs")
 local directory = debug.getinfo(1, "S").source:match("^@(.+)/[^/]+$")
 local Protocol = dofile(directory .. "/protocol.lua")
 local CFI = dofile(directory .. "/cfi.lua")
-local VERSION = "0.3.5-preview"
+local VERSION = dofile(directory .. "/_meta.lua").version
 local SELFTEST_VERSION = "0.1.0-preview"
 local Library = dofile(directory .. "/library.lua")
 local Home = dofile(directory .. "/home.lua")
@@ -24,9 +24,14 @@ local AutoSync = dofile(directory .. "/autosync.lua")
 local ReadingTime = dofile(directory .. "/readingtime.lua")
 local Connection = dofile(directory .. "/connection.lua")
 local Covers = dofile(directory .. "/covers.lua")
+local SliceCache = dofile(directory .. "/slicecache.lua")
 local shared_settings, shared_bindings, position_queue, time_queue
 local auto_task, auto_worker, active_jobs, last_auto_attempt = nil, nil, 0, 0
-local AUTO_INTERVAL = 60
+local AUTO_MINUTES = { 1, 5, 10, 30 }
+local PREFETCH_BOOKS = 3
+-- Named background subprocesses (covers, prefetch, foreground downloads); never serialized.
+local background = {}
+local check_prompted = false
 -- Shared in process by the file manager and reader plugin instances; never serialized.
 local session, pending_open
 local connection_loaded=false
@@ -36,7 +41,10 @@ local crypto, unzip, GitHub
 local function modules()
     crypto = crypto or dofile(directory .. "/crypto.lua")
     unzip = unzip or dofile(directory .. "/zip.lua")
-    GitHub = GitHub or dofile(directory .. "/github.lua")
+    if not GitHub then
+        GitHub = dofile(directory .. "/github.lua")
+        GitHub.user_agent = "Vayana-Kindle/" .. VERSION
+    end
 end
 local function read(path, maximum)
     local file = assert(io.open(path, "rb"), "Could not open the selected file")
@@ -68,7 +76,21 @@ function Vayana:init()
     self.cover_failures={}
     self.book_dir = "/mnt/us/documents/Vayana"
     self.ui.menu:registerToMainMenu(self)
-    if not self.ui.document then self:scheduleAutoSync(false) end
+    if not self.ui.document then
+        self:scheduleAutoSync(false)
+        self:promptCompanionCheck()
+    end
+end
+
+-- After an update changes the self-check version, uploads hold until it passes; ask once per start.
+function Vayana:promptCompanionCheck()
+    if check_prompted or not session or self:selfTestPassed() then return end
+    check_prompted = true
+    UIManager:show(ConfirmBox:new{
+        text = "Vayana for Kindle was installed or updated. Run Check companion now?\n\nReading position and time upload only after it passes; until then they stay queued.",
+        ok_text = "Check now", cancel_text = "Later",
+        ok_callback = function() self:selfTest() end,
+    })
 end
 
 function Vayana:message(text)
@@ -109,6 +131,9 @@ function Vayana:connectionMenu()
     local function action(run) return function() UIManager:close(panel);self:onReadingResumed();run() end end
     panel=ButtonDialog:new{title="Vayana connection\n" .. self:deviceName(),tap_close_callback=function()self:onReadingResumed()end,buttons={
         {{text=self:autoEnabled() and "Automatic reading sync: ON" or "Automatic reading sync: OFF",callback=action(function()self:toggleAutoSync()end)}},
+        {{text="Upload interval: "..self:autoMinutes().." min",callback=action(function()self:cycleAutoMinutes()end)}},
+        {{text=self:prefetchEnabled() and "Download books I'm reading: ON" or "Download books I'm reading: OFF",
+            callback=action(function()self:togglePrefetch()end)}},
         {{text="Sync status / pending positions",callback=action(function()self:syncStatus()end)}},
         {{text="Device name",callback=action(function()self:editDeviceName()end)}},
         {{text="Import Android sync setup",callback=action(function()self:chooseSetup(function()self:browse()end)end)}},
@@ -143,6 +168,7 @@ end
 function Vayana:forgetConnection()
     session=nil
     self:stopAutomaticWorker()
+    self:stopBackground()
     local removed=pcall(Connection.forget,self.connection_path)
     self:message(removed and "Saved connection forgotten. Enter your password next time you sync. Downloaded books are kept."
         or "Connection locked, but its saved file could not be removed. Check Kindle storage and try Forget saved connection again.")
@@ -151,6 +177,7 @@ end
 function Vayana:lockConnection()
     session=nil
     self:stopAutomaticWorker()
+    self:stopBackground()
     self:message("Connection locked for this session. Restart KOReader to use the saved connection, or unlock it now.")
 end
 
@@ -192,7 +219,10 @@ function Vayana:coverPath(book)
 end
 
 function Vayana:loadCovers(books,done)
-    if suspended or not session or self.loading_covers or not NetworkMgr:isOnline() then return end
+    if suspended or not session or not NetworkMgr:isOnline() then return end
+    -- Only the latest visible page matters; a running fetch picks it up when it finishes.
+    self.cover_request={books=books,done=done}
+    if background.covers then return end
     local wanted,seen={},{}
     for _,book in ipairs(books)do
         local asset=Covers.reference(book,Protocol)
@@ -200,11 +230,12 @@ function Vayana:loadCovers(books,done)
             and os.time()-(self.cover_failures[asset.sha256] or 0)>=900 then wanted[#wanted+1]=book;seen[asset.sha256]=true end
     end
     if #wanted==0 then return end
-    self.loading_covers=true
-    self:job("Loading book covers…\nTap to cancel.",function()
+    local request=self.cover_request
+    local commit=self.state and self.state.commit
+    self:background("covers",function()
         modules();mkdir(self.cache_dir);mkdir(self.cover_dir)
         local client=self:client()
-        local commit=(self.state or client:snapshot()).commit
+        commit=commit or client:snapshot().commit
         local result={loaded=0,failed={}}
         for _,book in ipairs(wanted)do
             if Covers.fetch(book,commit,self.cover_dir,client,crypto,Protocol) then result.loaded=result.loaded+1
@@ -212,9 +243,68 @@ function Vayana:loadCovers(books,done)
         end
         return result
     end,function(result)
-        for _,sha in ipairs(result.failed)do self.cover_failures[sha]=os.time()end
-        if result.loaded>0 and done then done()end
-    end,function()self.loading_covers=false end)
+        if type(result)~="table" then
+            for _,book in ipairs(wanted)do self.cover_failures[book.coverAsset.sha256]=os.time()end
+            return
+        end
+        for _,sha in ipairs(result.failed or {})do self.cover_failures[sha]=os.time()end
+        if (result.loaded or 0)>0 and done then done()end
+        local latest=self.cover_request
+        if latest and latest~=request then self:loadCovers(latest.books,latest.done)end
+    end,300)
+end
+
+-- Run task in a KOReader subprocess without blocking reading. Results must stay small: the parent
+-- reads the pipe only after the child exits. done(result, ok, reason) runs on the UI loop.
+function Vayana:background(name,task,done,timeout)
+    if background[name] then return false end
+    local ffiutil=require("ffi/util")
+    local spawned,pid,fd=pcall(ffiutil.runInSubProcess,function(_,output_fd)
+        local ok,result=pcall(task)
+        local envelope=ok and {ok=true,result=result} or {ok=false,reason=tostring(result)}
+        local encoded,text=pcall(json.encode,envelope)
+        ffiutil.writeToFD(output_fd,encoded and text or json.encode({ok=false,reason="Invalid background result"}),true)
+    end,true)
+    if not spawned or not pid then return false end
+    local worker={pid=pid,fd=fd,started=os.time()}
+    background[name]=worker
+    worker.poll=function()
+        if worker.cancelled then return end
+        if os.time()-worker.started>(timeout or 600) then
+            self:stopBackground(name)
+            done(nil,false,"The operation timed out. Please retry.")
+            return
+        end
+        if not ffiutil.isSubProcessDone(pid) then UIManager:scheduleIn(1,worker.poll);return end
+        local output=ffiutil.readAllFromFD(fd);worker.fd=nil
+        if background[name]==worker then background[name]=nil end
+        local parsed,envelope=pcall(json.decode,output or "")
+        if not parsed or type(envelope)~="table" then done(nil,false,"The operation did not return a valid result. Please retry.");return end
+        done(envelope.result,envelope.ok==true,envelope.reason)
+    end
+    UIManager:scheduleIn(1,worker.poll)
+    return true
+end
+
+-- Stop one named subprocess, or all of them. after() runs once the process has exited.
+function Vayana:stopBackground(name,after)
+    local ffiutil=require("ffi/util")
+    for key,worker in pairs(background)do
+        if not name or key==name then
+            worker.cancelled=true
+            background[key]=nil
+            UIManager:unschedule(worker.poll)
+            ffiutil.terminateSubProcess(worker.pid)
+            local collect
+            collect=function()
+                if ffiutil.isSubProcessDone(worker.pid) then
+                    if worker.fd then ffiutil.readAllFromFD(worker.fd);worker.fd=nil end
+                    if after then pcall(after) end
+                else UIManager:scheduleIn(1,collect) end
+            end
+            UIManager:scheduleIn(1,collect)
+        end
+    end
 end
 
 function Vayana:bookDetails(book)
@@ -226,9 +316,65 @@ function Vayana:bookDetails(book)
     panel=ButtonDialog:new{tap_close_callback=function()self:onReadingResumed()end,title=book.title.."\n"..(book.author or "").."\n\n"..book.format.."  ·  "..Library.percent(book).."% read",
         buttons={
             {{text=self:isDownloaded(path) and "Open book" or "Download and read",callback=action(function()self:openBook(book,path)end)}},
+            {{text="Remove download",enabled=self:isDownloaded(path),callback=action(function()self:removeDownload(book,path)end)}},
             {{text="Back to library",callback=action(function()self:browse()end)}},
         }}
     UIManager:show(panel)
+end
+
+function Vayana:isOpen(path)
+    local ReaderUI=require("apps/reader/readerui")
+    return ReaderUI.instance and ReaderUI.instance.document and ReaderUI.instance.document.file==path
+end
+
+-- Removes only the book file. Its binding and KOReader's .sdr metadata stay, so a later download resumes as before.
+function Vayana:removeDownload(book,path)
+    if self:isOpen(path) then self:message("Close this book before removing its download.");return end
+    UIManager:show(ConfirmBox:new{
+        text="Remove the downloaded copy of "..book.title.." from this Kindle?\n\nReading progress is kept, and you can download it again.",
+        ok_text="Remove",
+        ok_callback=function()
+            local removed=os.remove(path)
+            self:message(removed and "Download removed." or "Could not remove the download. Check Kindle storage.")
+            self:browse()
+        end,
+        cancel_callback=function()self:bookDetails(book)end,
+    })
+end
+
+-- Downloaded files that no longer match any book in the synced library (deleted or replaced on Android).
+function Vayana:orphanDownloads(library)
+    local names={}
+    local ok=pcall(function()
+        for name in lfs.dir(self.book_dir)do names[#names+1]=name end
+    end)
+    if not ok then return {} end
+    local result={}
+    for _,name in ipairs(Library.orphans(names,library))do
+        local path=self.book_dir.."/"..name
+        if not self:isOpen(path) then result[#result+1]=name end
+    end
+    return result
+end
+
+function Vayana:offerOrphanCleanup(library)
+    local orphans=self:orphanDownloads(library)
+    if #orphans==0 then return end
+    local key=table.concat(orphans,",")
+    if self.settings:readSetting("declined_orphans")==key then return end
+    UIManager:show(ConfirmBox:new{
+        text=#orphans..(#orphans==1 and " downloaded book is" or " downloaded books are")
+            .." no longer in your Vayana library (removed or replaced on another device). Delete "
+            ..(#orphans==1 and "it" or "them").." from this Kindle?",
+        ok_text="Delete", cancel_text="Keep",
+        ok_callback=function()
+            local failed=0
+            for _,name in ipairs(orphans)do if not os.remove(self.book_dir.."/"..name) then failed=failed+1 end end
+            self.settings:saveSetting("declined_orphans",nil);self.settings:flush()
+            if failed>0 then self:message("Could not delete "..failed.." file(s). Check Kindle storage.")end
+        end,
+        cancel_callback=function()self.settings:saveSetting("declined_orphans",key);self.settings:flush()end,
+    })
 end
 
 function Vayana:chooseSetup(after)
@@ -301,9 +447,7 @@ function Vayana:job(title, task, done, cleanup)
         local decoded_ok, envelope = pcall(json.decode, encoded)
         if not decoded_ok or type(envelope) ~= "table" then self:message("The operation did not return a valid result. Please retry."); return end
         if not envelope.ok then
-            local reason = tostring(envelope.result)
-            if reason:find("SYNC_RACE", 1, true) then reason = "Another device synced at the same time. Refresh and retry; its changes were preserved." end
-            self:message(reason)
+            self:message(self:friendlyError(envelope.result))
             return
         end
         done(envelope.result)
@@ -311,7 +455,7 @@ function Vayana:job(title, task, done, cleanup)
 end
 
 function Vayana:client()
-    return GitHub.new(session, Protocol, unzip.unpack)
+    return GitHub.new(session, Protocol, unzip.unpack, SliceCache.new(self.cache_dir .. "/slices", Protocol.encode))
 end
 
 function Vayana:refresh()
@@ -324,6 +468,8 @@ function Vayana:refresh()
             local file = assert(io.open(self.cache_dir .. "/library.json", "wb"))
             file:write(json.encode(state.library)); file:close()
             self:browse()
+            self:offerOrphanCleanup(state.library)
+            self:prefetchReading(state)
         end)
     end)
 end
@@ -380,22 +526,145 @@ function Vayana:openBook(book, path)
         return
     end
     self:connected(function()
-        local encrypted = self.cache_dir .. "/" .. book.fileAsset.sha256 .. ".encrypted.part"
-        local partial = self.cache_dir .. "/" .. book.fileAsset.sha256 .. ".plain.part"
-        self:job("Opening " .. book.title .. "…\nTap to cancel.", function()
+        local encrypted, partial = self:partPaths(book, "")
+        local size = book.fileAsset.sizeBytes
+        self:progressJob("Downloading " .. book.title .. "…", function()
             mkdir(self.cache_dir); mkdir(self.book_dir)
-            local state = self:client():snapshot()
+            local client = self:client()
+            local state = client:snapshot()
             local fresh
             for _, entry in ipairs(state.library) do if entry.syncId == book.syncId then fresh = entry; break end end
             assert(fresh and fresh.fileAsset.sha256 == book.fileAsset.sha256 and fresh.format == book.format,
                 "This book changed. Refresh the library before downloading it.")
-            self:client():download(fresh.fileAsset, state.commit, encrypted)
-            local _, aad = Protocol.asset(fresh.fileAsset)
-            crypto.decryptFile(encrypted, partial, session.passphrase, aad, fresh.fileAsset.sizeBytes, fresh.fileAsset.sha256)
-            assert(os.rename(partial, path), "Could not save the verified book")
+            self:downloadVerified(client, fresh, state.commit, path, "")
             return fresh
-        end, show, function() os.remove(encrypted); os.remove(partial) end)
+        end, show, function() os.remove(encrypted); os.remove(partial) end, function()
+            local plain = lfs.attributes(partial, "size")
+            if plain then return "Verifying… " .. Library.progress(plain, size) end
+            local received = lfs.attributes(encrypted, "size")
+            if received then return "Downloading… " .. Library.progress(received, size + 53) end
+        end)
     end)
+end
+
+function Vayana:partPaths(book, suffix)
+    local base = self.cache_dir .. "/" .. book.fileAsset.sha256 .. suffix
+    return base .. ".encrypted.part", base .. ".plain.part"
+end
+
+-- Runs inside a subprocess. Renames into place only after authenticated decryption and checksum.
+function Vayana:downloadVerified(client, book, commit, path, suffix)
+    local encrypted, partial = self:partPaths(book, suffix)
+    local ok, reason = pcall(function()
+        client:download(book.fileAsset, commit, encrypted)
+        local _, aad = Protocol.asset(book.fileAsset)
+        crypto.decryptFile(encrypted, partial, session.passphrase, aad, book.fileAsset.sizeBytes, book.fileAsset.sha256)
+        assert(os.rename(partial, path), "Could not save the verified book")
+    end)
+    os.remove(encrypted); os.remove(partial)
+    if not ok then error(tostring(reason), 0) end
+end
+
+function Vayana:prefetchEnabled()
+    return self.settings:readSetting("prefetch_reading", true) == true
+end
+
+function Vayana:togglePrefetch()
+    local enabled = not self:prefetchEnabled()
+    self.settings:saveSetting("prefetch_reading", enabled)
+    self.settings:flush()
+    self:message(enabled and ("After Sync library, up to " .. PREFETCH_BOOKS .. " books you are reading download in the background while Wi-Fi is on.")
+        or "Books download only when you open them.")
+end
+
+-- After an explicit library sync, fetch the most recent unfinished books for offline reading.
+function Vayana:prefetchReading(state)
+    if suspended or not session or not self:prefetchEnabled() or not NetworkMgr:isOnline() or background.prefetch then return end
+    local downloaded = {}
+    for _, book in ipairs(state.library) do local path = self:bookPath(book); downloaded[path] = self:isDownloaded(path) end
+    local wanted = {}
+    for _, book in ipairs(Library.select(state.library, { filter = "reading", sort = "recent" }, downloaded,
+        self.bindings, function(book) return self:bookPath(book) end)) do
+        if #wanted >= PREFETCH_BOOKS then break end
+        if not downloaded[self:bookPath(book)] then wanted[#wanted + 1] = book end
+    end
+    if #wanted == 0 then return end
+    local commit = state.commit
+    self:background("prefetch", function()
+        modules(); mkdir(self.cache_dir); mkdir(self.book_dir)
+        local client, count = self:client(), 0
+        for _, book in ipairs(wanted) do
+            local path = self:bookPath(book)
+            if lfs.attributes(path, "mode") ~= "file"
+                and pcall(self.downloadVerified, self, client, book, commit, path, ".prefetch") then count = count + 1 end
+        end
+        return count
+    end, function(count)
+        if type(count) == "number" and count > 0 then
+            UIManager:show(InfoMessage:new{ text = "Downloaded " .. count .. (count == 1 and " book" or " books")
+                .. " you are reading for offline use.", timeout = 4 })
+        end
+    end, 1800)
+end
+
+-- Like job(), but polls a progress callback and updates the message while the subprocess runs.
+function Vayana:progressJob(title, task, done, cleanup, progress)
+    local resume_reading=self.reader_ready and not self.reading_paused and not self.awaiting_resume
+    if resume_reading then self:checkpointReadingTime(false,true);self.reading_timer=nil end
+    active_jobs=active_jobs+1
+    local finished, message, shown_text = false, nil, nil
+    local function finish()
+        active_jobs=math.max(0,active_jobs-1)
+        if resume_reading then self:onReadingResumed() end
+        self:scheduleAutoSync(false)
+    end
+    local function close()
+        if message then message.dismiss_callback=nil;UIManager:close(message);message=nil end
+    end
+    local function show(text)
+        if text==shown_text then return end
+        shown_text=text
+        close()
+        message=InfoMessage:new{ text = text .. "\nTap to cancel.", dismiss_callback = function()
+            message=nil
+            if finished then return end
+            finished=true
+            self:stopBackground("foreground", function() if cleanup then cleanup() end end)
+            finish()
+        end }
+        UIManager:show(message)
+    end
+    show(title)
+    local function tick()
+        if finished then return end
+        local ok, text = pcall(progress)
+        if ok and text then show(title .. "\n" .. text) end
+        UIManager:scheduleIn(2, tick)
+    end
+    if progress then UIManager:scheduleIn(2, tick) end
+    local started = self:background("foreground", task, function(result, ok, reason)
+        if finished then return end
+        finished=true
+        close()
+        if cleanup then pcall(cleanup) end
+        finish()
+        if ok then done(result) else self:message(self:friendlyError(reason)) end
+    end, 1800)
+    if not started then
+        finished=true;close();finish()
+        self:message("Another download is still running. Try again in a moment.")
+    end
+end
+
+function Vayana:friendlyError(reason)
+    reason = tostring(reason or "The operation could not finish. Please retry.")
+    if reason:find("SYNC_RACE", 1, true) then
+        return "Another device kept syncing at the same time. Refresh and retry; its changes were preserved."
+    end
+    if reason:find("REMOTE_POSITION_CHANGED", 1, true) then
+        return "Another device saved a newer position while sending. Choose Send Kindle position again to review it."
+    end
+    return reason
 end
 
 function Vayana:onReaderReady()
@@ -555,12 +824,29 @@ end
 
 local SELFTEST_NEEDED="Uploads are paused until the companion check passes. Run Check companion from Vayana's Connection panel; queued positions and reading time are kept."
 
+function Vayana:autoMinutes()
+    local minutes = tonumber(self.settings:readSetting("auto_sync_minutes")) or 10
+    for _, allowed in ipairs(AUTO_MINUTES) do if allowed == minutes then return minutes end end
+    return 10
+end
+
+function Vayana:cycleAutoMinutes()
+    local current, next_value = self:autoMinutes(), AUTO_MINUTES[1]
+    for i, allowed in ipairs(AUTO_MINUTES) do
+        if allowed == current then next_value = AUTO_MINUTES[i % #AUTO_MINUTES + 1] end
+    end
+    self.settings:saveSetting("auto_sync_minutes", next_value)
+    self.settings:flush()
+    self:message("Automatic uploads now happen at most every " .. next_value .. (next_value == 1 and " minute" or " minutes")
+        .. ". Closing a book still sends right away. Fewer uploads save battery and keep the sync repository small.")
+end
+
 function Vayana:toggleAutoSync()
     local enabled=not self:autoEnabled()
     self.settings:saveSetting("auto_position_sync",enabled)
     self.settings:flush()
     if enabled then self:scheduleAutoSync(true) else self:stopAutomaticWorker() end
-    self:message(enabled and ("Automatic reading sync is ON. Reading position and time are batched to at most one upload per minute while online. Offline changes stay queued."
+    self:message(enabled and ("Automatic reading sync is ON. Reading position and time upload at most every "..self:autoMinutes().." min while online, and when you close a book. Offline changes stay queued."
         ..(self:selfTestPassed() and "" or "\n\n"..SELFTEST_NEEDED))
         or "Automatic reading sync is OFF. Manual Send Kindle position also sends reading time.")
 end
@@ -568,7 +854,7 @@ end
 function Vayana:syncStatus()
     local count,blocked=AutoSync.count(position_queue)
     local text=(self:autoEnabled() and "Automatic sync: ON" or "Automatic sync: OFF")
-        .."\nDevice: "..self:deviceName().."\nQueued positions: "..count
+        .."\nDevice: "..self:deviceName().."\nUpload interval: "..self:autoMinutes().." min\nQueued positions: "..count
     local time_count=0;for _ in pairs(time_queue)do time_count=time_count+1 end
     text=text.."\nPending reading-time sessions: "..time_count
     if blocked>0 then text=text.."\nNeeds review: "..blocked..". Open the book and choose Resume cloud position or Send Kindle position to resolve it." end
@@ -591,7 +877,7 @@ function Vayana:scheduleAutoSync(final)
         UIManager:unschedule(auto_task);auto_task=nil
     end
     auto_task=function()auto_task=nil;self:flushAutoSync()end
-    UIManager:scheduleIn(final and 1 or math.max(2,AUTO_INTERVAL-(os.time()-last_auto_attempt)),auto_task)
+    UIManager:scheduleIn(final and 1 or math.max(2,self:autoMinutes()*60-(os.time()-last_auto_attempt)),auto_task)
 end
 
 function Vayana:stopAutomaticWorker()
@@ -629,26 +915,42 @@ function Vayana:flushAutoSync()
     last_auto_attempt=os.time()
     local spawned,pid,fd=pcall(ffiutil.runInSubProcess,function(_,output_fd)
         local succeeded,result=pcall(function()
-            local state=self:client():snapshot()
-            local book,decision
+            local client=self:client()
+            local state=client:snapshot()
+            local decision
             if entry then
-                if crypto.fileHash(path)~=entry.sha256 then decision="source_changed"
-                else book,decision=AutoSync.prepare(state,entry,Protocol) end
+                -- A removed download keeps its queued position; the hash was verified when it was captured.
+                if lfs.attributes(path,"mode")=="file" and crypto.fileHash(path)~=entry.sha256 then decision="source_changed"
+                else local _;_,decision=AutoSync.prepare(state,entry,Protocol) end
             end
-            if decision=="send" then
-                local timestamp=self:client():publishPosition(state,book,entry.locator,entry.fraction,entry.baseline,name,sessions,ReadingTime)
-                return {timestamp=timestamp,time_sent=#sessions>0}
+            if decision=="send" or decision=="already_synced" then
+                -- Re-decide against each fresh snapshot when another device commits first.
+                return client:retrying(state,function(current)
+                    local book,current_decision=AutoSync.prepare(current,entry,Protocol)
+                    if current_decision=="send" then
+                        return {timestamp=client:publishPosition(current,book,entry.locator,entry.fraction,entry.baseline,name,sessions,ReadingTime),
+                            time_sent=#sessions>0}
+                    end
+                    if current_decision=="already_synced" then
+                        if #sessions>0 then client:publishTime(current,sessions,name,ReadingTime) end
+                        return {timestamp=Protocol.progressStamp(book),time_sent=#sessions>0}
+                    end
+                    error(current_decision=="conflict" and "REMOTE_POSITION_CHANGED" or "SOURCE_CHANGED",0)
+                end)
             end
             local result={}
-            if #sessions>0 then self:client():publishTime(state,sessions,name,ReadingTime);result.time_sent=true end
-            if decision=="already_synced" then result.timestamp=Protocol.progressStamp(book)
-            elseif decision then result.blocked=decision end
+            if #sessions>0 then
+                client:retrying(state,function(current)client:publishTime(current,sessions,name,ReadingTime)end)
+                result.time_sent=true
+            end
+            if decision then result.blocked=decision end
             return result
         end)
         -- Never serialize server bodies or credentials back into logs/status.
         if not succeeded then
             local reason=tostring(result)
             if reason:find("REMOTE_POSITION_CHANGED",1,true) then result={blocked="conflict"}
+            elseif reason:find("SOURCE_CHANGED",1,true) then result={blocked="source_changed"}
             else result={retry=true} end
         end
         ffiutil.writeToFD(output_fd,json.encode(result),true)
@@ -744,6 +1046,7 @@ function Vayana:onSuspend()
     if self.capture_task then UIManager:unschedule(self.capture_task);self.capture_task=nil end
     self:queueCurrentPosition()
     self:stopAutomaticWorker()
+    self:stopBackground()
 end
 function Vayana:onExit()self:onSuspend();self:save()end
 
@@ -824,7 +1127,11 @@ function Vayana:sendPosition(replace)
         local baseline = replace and stamp or (binding.baseline or 0)
         local sessions=ReadingTime.pending(time_queue,AutoSync.repository(session))
         self:job("Sending Kindle reading position…", function()
-            return self:client():publishPosition(state, book, locator, fraction, baseline, self:deviceName(), sessions, ReadingTime)
+            local client = self:client()
+            return client:retrying(state, function(current)
+                local fresh = GitHub.findBook(current, binding.syncId, binding.fileHash, binding.sha256)
+                return client:publishPosition(current, fresh, locator, fraction, baseline, self:deviceName(), sessions, ReadingTime)
+            end)
         end, function(timestamp)
             binding.baseline, binding.last_synced_cfi = timestamp, locator
             ReadingTime.ack(time_queue,sessions)

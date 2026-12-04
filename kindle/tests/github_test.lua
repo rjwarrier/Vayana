@@ -43,11 +43,13 @@ test("atomic two-file commit preserves unrelated tree", function()
         return {sha=string.rep("d",40)}
     end
     assert(c:publishPosition(s,book(),"epubcfi(/6/2!/4/2/1:0)",.4,10)==2000500)
-    assert(#calls==6 and calls[1].endpoint=="git/blobs" and calls[2].endpoint=="git/blobs")
-    assert(calls[4].body.base_tree==string.rep("c",40) and #calls[4].body.tree==2)
-    assert(calls[4].body.tree[1].path=="vayana/snapshot-slices/2000500/reading-progress.json")
-    assert(calls[5].body.parents[1]==s.commit)
-    assert(calls[6].method=="PATCH" and calls[6].endpoint=="git/refs/heads/main" and calls[6].body.force==false)
+    -- Contents are inlined in the tree: no separate blob requests.
+    assert(#calls==4 and calls[1].endpoint=="git/commits/"..s.commit)
+    assert(calls[2].endpoint=="git/trees" and calls[2].body.base_tree==string.rep("c",40) and #calls[2].body.tree==2)
+    assert(calls[2].body.tree[1].path=="vayana/snapshot-slices/2000500/reading-progress.json")
+    assert(calls[2].body.tree[1].content=="encoded" and calls[2].body.tree[1].sha==nil)
+    assert(calls[3].body.parents[1]==s.commit)
+    assert(calls[4].method=="PATCH" and calls[4].endpoint=="git/refs/heads/main" and calls[4].body.force==false)
     assert(s.manifest.future=="preserved" and s.manifest.settings.theme=="dark")
     assert(s.manifest.deviceLabel=="Kindle (KOReader)")
     assert(s.manifest.slices.annotations=="vayana/snapshot-slices/1/annotations.zip" and s.manifest.appBuild==nil)
@@ -91,6 +93,55 @@ test("invalid identity blocks publication",function()
     local c=client();function c:api()error("Unexpected GitHub write")end
     local ok,reason=pcall(function()c:publishPosition(state(),book(),"cfi",.4,10,"")end)
     assert(not ok and tostring(reason):find("device name",1,true))
+end)
+test("write-once slices are served from cache; the manifest is keyed by commit", function()
+    local store,kept={},nil
+    local cache={read=function(key)return store[key]end,write=function(key,text)store[key]=text end,keep=function(keys)kept=keys end}
+    local c=GitHub.new({owner="reader",repository="library",branch="main",token="fixture-token"},Protocol,function(s)return s end,cache)
+    local fetched={}
+    local json=require("json");local decode=json.decode
+    json.decode=function(text)
+        if text=="not json" then error("invalid")end
+        if text=="manifest" then return {formatVersion=1,sliceVersion=2,slices={books="vayana/snapshot-slices/9/books.zip"}}end
+        return {formatVersion=1,books={}}
+    end
+    function c:read(path)fetched[#fetched+1]=path;return "{}" end
+    assert(c:document("vayana/snapshot-slices/1/books.zip",string.rep("a",40)))
+    assert(c:document("vayana/snapshot-slices/1/books.zip",string.rep("b",40)))
+    assert(#fetched==1 and store["vayana/snapshot-slices/1/books.zip"]=="{}")
+    c:document("vayana/snapshot-latest.json",string.rep("a",40))
+    c:document("vayana/snapshot-latest.json",string.rep("b",40))
+    assert(#fetched==3 and store["vayana/snapshot-latest.json@"..string.rep("a",40)])
+    store["vayana/snapshot-slices/2/books.zip"]="not json"
+    c:document("vayana/snapshot-slices/2/books.zip",string.rep("a",40))
+    assert(#fetched==4,"A corrupt cache entry was trusted")
+    function c:api()return {object={sha=string.rep("e",40)}}end
+    function c:read(path)return path=="vayana/snapshot-latest.json" and "manifest" or "books" end
+    c:snapshot()
+    json.decode=decode
+    assert(kept["vayana/snapshot-latest.json@"..string.rep("e",40)] and kept["vayana/snapshot-slices/9/books.zip"])
+    assert(not kept["vayana/snapshot-slices/1/books.zip"],"Unreferenced slices were kept")
+end)
+test("sync races retry against a fresh snapshot, conflicts do not", function()
+    local c,snapshots,attempts=client(),0,0
+    function c:snapshot()snapshots=snapshots+1;return {commit="fresh"..snapshots}end
+    local result=c:retrying({commit="old"},function(state)
+        attempts=attempts+1
+        if attempts<3 then error("SYNC_RACE",0)end
+        return state.commit
+    end)
+    assert(result=="fresh2" and snapshots==2)
+    attempts=0
+    local ok,reason=pcall(c.retrying,c,{commit="old"},function()attempts=attempts+1;error("REMOTE_POSITION_CHANGED",0)end)
+    assert(not ok and reason=="REMOTE_POSITION_CHANGED" and attempts==1)
+    ok,reason=pcall(c.retrying,c,{},function()error("SYNC_RACE",0)end)
+    assert(not ok and reason=="SYNC_RACE","Endless retry on a busy branch")
+end)
+test("findBook rejects a replaced source", function()
+    local state={library={{syncId="a",fileHash="h",fileAsset={sha256="s"}}}}
+    assert(GitHub.findBook(state,"a","h","s"))
+    assert(not pcall(GitHub.findBook,state,"a","h","other"))
+    assert(not pcall(GitHub.findBook,state,"missing","h","s"))
 end)
 os.time=old_time
 print("PASS: "..count.." transport and publication tests")

@@ -27,4 +27,16 @@ test("clamped progress",function()assert(Library.percent{readingPercent=2}==100 
 test("paging",function()local items,page,pages=Library.page(books,2,2);assert(#items==1 and page==2 and pages==2)end)
 test("paging boundary",function()local items,page,pages=Library.page(books,99,2);assert(page==2 and pages==2 and #items==1)end)
 test("empty library",function()local items,page,pages=Library.page({},-5,4);assert(#items==0 and page==1 and pages==1)end)
+test("orphan downloads",function()
+ local hash=string.rep("a",64)
+ local list={{format="EPUB",fileAsset={sha256=hash}},{format="PDF",fileAsset={sha256=string.rep("b",64)}}}
+ local names={".","..",hash..".epub",string.rep("b",64)..".pdf",string.rep("c",64)..".epub",string.rep("b",64)..".epub",
+  "notes.txt","personal.epub",string.rep("D",64)..".pdf",hash..".epub.sdr"}
+ local orphans=Library.orphans(names,list)
+ assert(#orphans==2 and orphans[1]==string.rep("b",64)..".epub" and orphans[2]==string.rep("c",64)..".epub",table.concat(orphans,","))
+end)
+test("download progress text",function()
+ assert(Library.progress(1048576,4194304)=="25%  (1.0 of 4.0 MB)")
+ assert(Library.progress(9e9,1048576)=="100%  (1.0 of 1.0 MB)" and Library.progress(nil,1)=="")
+end)
 print("PASS: "..count.." library presentation tests")

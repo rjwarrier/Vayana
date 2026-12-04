@@ -1,14 +1,16 @@
 local json = require("json")
 local https = require("ssl.https")
 local ltn12 = require("ltn12")
-local mime = require("mime")
 local socketutil = require("socketutil")
-local Client = {}
+local Client = { user_agent = "Vayana-Kindle" }
 Client.__index = Client
+local MANIFEST = "vayana/snapshot-latest.json"
 
-function Client.new(config, protocol, unzip)
+-- cache is optional: { read(key), write(key, text), keep(keys) }. Slice paths are write-once,
+-- so a decoded slice can be reused for as long as the manifest still references it.
+function Client.new(config, protocol, unzip, cache)
     protocol.repository(config.owner, config.repository, config.branch)
-    return setmetatable({ config = config, protocol = protocol, unzip = unzip,
+    return setmetatable({ config = config, protocol = protocol, unzip = unzip, cache = cache,
         base = "https://api.github.com/repos/" .. protocol.encode(config.owner)
             .. "/" .. protocol.encode(config.repository) .. "/" }, Client)
 end
@@ -35,7 +37,7 @@ function Client:request(method, endpoint, body, maximum, output_file, raw)
         verify = "peer", cafile = "data/ca-bundle.crt",
         headers = { ["Authorization"] = "Bearer " .. self.config.token,
             ["Accept"] = raw and "application/vnd.github.raw" or "application/vnd.github+json",
-            ["X-GitHub-Api-Version"] = "2022-11-28", ["User-Agent"] = "Vayana-Kindle/0.1",
+            ["X-GitHub-Api-Version"] = "2022-11-28", ["User-Agent"] = self.user_agent,
             ["Accept-Encoding"] = "identity" },
         sink = sink,
     }
@@ -78,12 +80,26 @@ function Client:read(path, commit, maximum, output_file)
         maximum or self.protocol.MAX_JSON, output_file, true)
 end
 
+local function cacheKey(path, commit)
+    -- The manifest path is rewritten by every sync; only its commit identifies a version.
+    return path == MANIFEST and (path .. "@" .. commit) or path
+end
+
 function Client:document(path, commit)
+    local key = cacheKey(path, commit)
+    if self.cache then
+        local ok, cached = pcall(self.cache.read, key)
+        if ok and type(cached) == "string" and #cached <= self.protocol.MAX_JSON then
+            local decoded, value = pcall(json.decode, cached)
+            if decoded and type(value) == "table" then return value end
+        end
+    end
     local bytes = self:read(path, commit, self.protocol.MAX_JSON + 65536)
     if path:sub(-4) == ".zip" then bytes = self.unzip(bytes, self.protocol.MAX_JSON) end
     if #bytes > self.protocol.MAX_JSON then error("Snapshot exceeds the size limit", 0) end
     local ok, value = pcall(json.decode, bytes)
     if not ok or type(value) ~= "table" then error("Invalid Vayana snapshot JSON", 0) end
+    if self.cache then pcall(self.cache.write, key, bytes) end
     return value
 end
 
@@ -91,7 +107,7 @@ function Client:snapshot()
     local ref = self:api("GET", "git/ref/heads/" .. self.protocol.encode(self.config.branch))
     local commit = ref.object and ref.object.sha
     assert(type(commit) == "string" and #commit == 40 and commit:match("^[a-f0-9]+$"), "Invalid GitHub commit")
-    local manifest = self:document("vayana/snapshot-latest.json", commit)
+    local manifest = self:document(MANIFEST, commit)
     local books_path = self.protocol.manifest(manifest)
     local books = books_path and self:document(books_path, commit) or manifest
     local progress
@@ -99,8 +115,39 @@ function Client:snapshot()
         progress = self:document(self.protocol.snapshotPath(manifest.slices.readingProgress), commit)
         self.protocol.overlay(books, progress)
     end
+    if self.cache then
+        local keep = { [cacheKey(MANIFEST, commit)] = true }
+        for _, path in pairs(type(manifest.slices) == "table" and manifest.slices or {}) do
+            if type(path) == "string" then keep[path] = true end
+        end
+        pcall(self.cache.keep, keep)
+    end
     return { commit = commit, manifest = manifest, books = books, progress = progress,
         library = self.protocol.library(books) }
+end
+
+-- Run a publication against a fresh snapshot when another device moved the branch first.
+-- publish(state) must re-check its own preconditions; a newer position still fails as a conflict.
+function Client:retrying(state, publish, attempts)
+    attempts = attempts or 3
+    for attempt = 1, attempts do
+        local ok, result = pcall(publish, state)
+        if ok then return result end
+        if tostring(result) ~= "SYNC_RACE" or attempt == attempts then error(result, 0) end
+        state = self:snapshot()
+    end
+end
+
+function Client.findBook(state, sync_id, file_hash, sha256)
+    for _, book in ipairs(state.library) do
+        if book.syncId == sync_id then
+            if book.fileHash ~= file_hash or book.fileAsset.sha256 ~= sha256 then
+                error("This book's source changed. Refresh and download the current version.", 0)
+            end
+            return book
+        end
+    end
+    error("This book is no longer in the synced library", 0)
 end
 
 function Client:download(reference, commit, destination, maximum)
@@ -135,10 +182,10 @@ end
 
 function Client:commitDocuments(state,documents,message)
     local entries={}
+    -- Inline UTF-8 tree contents avoid one blob request per changed file.
     for _,document in ipairs(documents)do
         assert(#document.content<=self.protocol.MAX_JSON,"Updated snapshot exceeds Vayana's size limit")
-        local blob=self:api("POST","git/blobs",{content=mime.b64(document.content),encoding="base64"})
-        entries[#entries+1]={path=document.path,mode="100644",type="blob",sha=blob.sha}
+        entries[#entries+1]={path=document.path,mode="100644",type="blob",content=document.content}
     end
     local parent=self:api("GET","git/commits/"..state.commit)
     local tree=self:api("POST","git/trees",{base_tree=parent.tree.sha,tree=entries})

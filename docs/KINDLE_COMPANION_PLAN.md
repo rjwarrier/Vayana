@@ -6,7 +6,7 @@ Target device: Kindle Paperwhite 3 (2015, Wi-Fi), firmware 5.16.2.1.1, jailbroke
 
 Never put the sync passphrase, GitHub token, sync repository name or any decrypted setup in source, logs, docs or GitHub. Credentials stay on the device (`koreader/settings/vayana-connection.json`, gitignored).
 
-## Current status (0.3.5 preview)
+## Current status (0.4.0 preview)
 
 Done and confirmed on the Kindle (with 0.1):
 
@@ -25,18 +25,21 @@ Implemented and host-tested, not yet confirmed on the Kindle:
 
 Host checks: `node kindle/tests/run.cjs` (see `kindle/README.md`). All suites pass.
 
-Not implemented: highlight/annotation exchange; deleting local files for books removed from the library.
+- 0.4.0: cached snapshot slices, inline Git tree uploads, automatic retry on sync races, a 10-minute default upload interval, background cover loading, download progress and cancel, Remove download, cleanup of removed books, background download of books being read, and a startup prompt for Check companion.
+
+Not implemented: highlight/annotation exchange.
 
 ## Next steps
 
 1. Deploy the current `vayana.koplugin/` to `koreader/plugins/` and rerun **Check companion** on the Kindle (the extended check also exercises random session IDs).
-2. Download and open one EPUB and one PDF from the library; confirm the new screens and cover thumbnails look right.
+2. Download and open one EPUB and one PDF from the library; confirm the new screens, download progress and cancel, Remove download, background covers and background download of books being read.
 3. Round trip Android → Kindle → Android positions at a chapter boundary, inside a paragraph and with non-ASCII text. Confirm Kindle reading time appears in Android statistics.
 4. Exercise offline reading, a failed upload and retry, a concurrent phone sync, a deliberate move backwards, and a reread.
 5. Only then consider annotation exchange.
 
 ## Version history
 
+- **0.4.0: lighter sync and download management.** See `kindle/README.md`. Upload frequency dropped from one commit per reading minute to one per 10 minutes by default.
 - **0.3.5: reading-flow debug pass.** Opening a cached book checks the latest cloud position when online. Continue Reading returns to the open document without re-rendering. Keep Kindle position accepts the reviewed cloud revision. Network waits are excluded from reading time.
 - **0.3.4: book covers.** Up to five covers fetched per visible page, verified, cached as 160×240 PNG thumbnails.
 - **0.3.3: remembered connection.** Unlock once; the validated connection is saved atomically and restored at startup.

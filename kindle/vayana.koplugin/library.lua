@@ -51,4 +51,26 @@ function L.page(books, requested, page_size)
     for i=(page-1)*page_size+1,math.min(page*page_size,#books) do items[#items+1]=books[i] end
     return items,page,pages
 end
+-- Companion downloads are named <sha256>.epub/.pdf. Anything else in the folder is left alone.
+function L.orphans(names, books)
+    local wanted = {}
+    for _, book in ipairs(books) do
+        if type(book.fileAsset) == "table" and type(book.fileAsset.sha256) == "string" then
+            wanted[book.fileAsset.sha256 .. (book.format == "PDF" and ".pdf" or ".epub")] = true
+        end
+    end
+    local result = {}
+    for _, name in ipairs(names) do
+        local hash = name:match("^(%x+)%.epub$") or name:match("^(%x+)%.pdf$")
+        if hash and #hash == 64 and hash == hash:lower() and not wanted[name] then result[#result+1] = name end
+    end
+    table.sort(result)
+    return result
+end
+function L.progress(done, total)
+    local function mib(bytes) return string.format("%.1f", bytes / 1048576) end
+    if type(done) ~= "number" or type(total) ~= "number" or total <= 0 then return "" end
+    local percent = math.floor(math.max(0, math.min(1, done / total)) * 100)
+    return percent .. "%  (" .. mib(math.min(done, total)) .. " of " .. mib(total) .. " MB)"
+end
 return L

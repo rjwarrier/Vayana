@@ -15,6 +15,8 @@ dofile=function(path)
  if path:match("/home.lua$")then return {}end
  if path:match("/crypto.lua$")then return {fileHash=function()return "sha"end,randomId=function()random_counter=random_counter+1;return "fixture-session-"..random_counter end}end
  if path:match("/zip.lua$")then return {}end
+ if path:match("/_meta.lua$")then return {version="test"}end
+ if path:match("/slicecache.lua$")then return {new=function()return {}end}end
  if path:match("/github.lua$")then return {new=function()return FakeClient end}end
  error("Unexpected file load: "..path)
 end
@@ -56,6 +58,7 @@ local synced_time=0
 local remote_stamp=10
 FakeClient={snapshot=function()return {library={{syncId="book",fileHash="hash",fileAsset={sha256="sha"},
  lastReadAt=remote_stamp,lastLocator="remote",readingPercent=.1}}}end,
+ retrying=function(_,state,publish)return publish(state)end,
  publishTime=function(_,state,sessions)for _,s in ipairs(sessions)do synced_time=math.max(synced_time,s.durationSeconds)end;return 50 end,
  publishPosition=function(_,state,book,locator,fraction,baseline,name,sessions)
   for _,s in ipairs(sessions or {})do synced_time=math.max(synced_time,s.durationSeconds)end
@@ -239,6 +242,77 @@ assert(data.selftest_version=="0.1.0-preview" and released==true,"A passing chec
 fresh:syncStatus()
 assert(not shown:find("Check companion",1,true),"Sync status still asked for a passed companion check")
 print("PASS: uploads held until the companion check passes, with the reason shown in sync status")
+-- Upload interval choices cycle and reject unknown stored values.
+data.auto_sync_minutes=nil;assert(fresh:autoMinutes()==10)
+fresh:cycleAutoMinutes();assert(data.auto_sync_minutes==30)
+fresh:cycleAutoMinutes();assert(data.auto_sync_minutes==1)
+data.auto_sync_minutes=7;assert(fresh:autoMinutes()==10)
+data.auto_sync_minutes=nil
+-- Named background workers deliver results and errors, and refuse a duplicate while running.
+local got
+assert(fresh:background("fixture",function()return {n=1}end,function(result,ok)got={result,ok}end))
+local worker_pid=pid_counter
+assert(not fresh:background("fixture",function()end,function()end),"Duplicate background worker started")
+processes[worker_pid].fn(worker_pid,worker_pid);processes[worker_pid].done=true;runDelay(1)
+assert(got[2]==true and got[1].n==1,"Background result was not delivered")
+assert(fresh:background("fixture",function()error("fixture failure",0)end,function(result,ok,reason)got={result,ok,reason}end))
+worker_pid=pid_counter;processes[worker_pid].fn(worker_pid,worker_pid);processes[worker_pid].done=true;runDelay(1)
+assert(got[2]==false and got[3]=="fixture failure","Background failure reason was lost")
+-- A cancelled download kills its worker, then removes partial files; done never runs.
+local cleaned,completed=false,false
+fresh:progressJob("Downloading",function()return {}end,function()completed=true end,function()cleaned=true end,function()return "50%"end)
+worker_pid=pid_counter
+local progress_message=prompt
+assert(progress_message.text:find("Tap to cancel",1,true))
+progress_message.dismiss_callback()
+assert(processes[worker_pid].done,"Cancelling left the download running")
+runDelay(1)
+assert(cleaned and not completed,"Cancelled download was not cleaned up")
+fresh:progressJob("Downloading",function()return {title="done"}end,function(result)completed=result end,function()cleaned="again"end)
+worker_pid=pid_counter;processes[worker_pid].fn(worker_pid,worker_pid);processes[worker_pid].done=true;runDelay(1)
+assert(type(completed)=="table" and completed.title=="done" and cleaned=="again","Finished download did not complete")
+-- Removing a download refuses the open book and deletes only the chosen file.
+local removed_path,browsed
+local real_remove=os.remove
+os.remove=function(path)removed_path=path;return true end
+function fresh:browse()browsed=true end
+package.loaded["apps/reader/readerui"]={instance={document=doc}}
+fresh:removeDownload({title="Open"},doc.file)
+assert(shown:find("Close this book",1,true) and removed_path==nil)
+fresh:removeDownload({title="Other"},"other.epub");prompt.ok_callback()
+os.remove=real_remove
+assert(removed_path=="other.epub" and browsed)
+-- Prefetch downloads only unfinished books you are reading that are missing locally.
+local lfs_stub=package.loaded["libs/libkoreader-lfs"]
+local real_attributes=lfs_stub.attributes
+lfs_stub.attributes=function(path)if tostring(path):find("missing",1,true) then return nil end;return "file" end
+lfs_stub.mkdir=function()return true end
+local prefetched={}
+function fresh:downloadVerified(_,book,commit,_,suffix)prefetched[#prefetched+1]=book.syncId..":"..commit..":"..suffix end
+local library={
+ {syncId="reading",title="R",format="EPUB",fileAsset={sha256="missing-r"},lastReadAt=50,readingPercent=.3},
+ {syncId="unread",title="U",format="EPUB",fileAsset={sha256="missing-u"},lastReadAt=0,readingPercent=0},
+ {syncId="finished",title="F",format="EPUB",fileAsset={sha256="missing-f"},lastReadAt=60,readingPercent=1},
+ {syncId="local",title="L",format="EPUB",fileAsset={sha256="present"},lastReadAt=70,readingPercent=.5}}
+fresh:prefetchReading({commit="fixture-commit",library=library})
+worker_pid=pid_counter;processes[worker_pid].fn(worker_pid,worker_pid);processes[worker_pid].done=true;runDelay(1)
+assert(#prefetched==1 and prefetched[1]=="reading:fixture-commit:.prefetch",table.concat(prefetched,","))
+assert(prompt.text:find("Downloaded 1 book",1,true),"Prefetch result was not reported")
+data.prefetch_reading=false;local before_prefetch=pid_counter
+fresh:prefetchReading({commit="fixture-commit",library=library})
+assert(pid_counter==before_prefetch,"Prefetch ran while turned off")
+data.prefetch_reading=nil
+lfs_stub.attributes=real_attributes
+-- A saved connection without a passed check asks once per KOReader start.
+data.selftest_version=nil;prompt=nil
+local started_plugin=package.preload["main_for_test"]()
+local first={ui={menu={registerToMainMenu=function()end}}};setmetatable(first,{__index=started_plugin});first:init()
+assert(prompt and prompt.ok_text=="Check now","Missing companion check was not offered at startup")
+prompt=nil
+local second={ui={menu={registerToMainMenu=function()end}}};setmetatable(second,{__index=started_plugin});second:init()
+assert(prompt==nil,"Companion check was offered twice in one start")
+data.selftest_version="0.1.0-preview"
+print("PASS: upload interval, background workers, cancellable downloads, removal, prefetch and startup check prompt")
 
 dofile=old_dofile
 os.time=original_time
