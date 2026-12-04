@@ -261,6 +261,7 @@ internal fun Preferences.toSnapshot(): SettingsSnapshot {
         landscapeTwoColumnLayout = read(SettingsRegistry.LandscapeTwoColumnLayout),
         kindleDeviceName = read(SettingsRegistry.KindleDeviceName),
         githubSyncEnabled = read(SettingsRegistry.GithubSyncEnabled),
+        backgroundFullSync = read(SettingsRegistry.BackgroundFullSync),
         githubOwner = read(SettingsRegistry.GithubOwner),
         githubRepository = read(SettingsRegistry.GithubRepository),
         githubBranch = read(SettingsRegistry.GithubBranch),

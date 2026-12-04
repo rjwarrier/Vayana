@@ -139,7 +139,7 @@ class LibraryReadingToolsTest {
 
     @Test fun shelfStatusesHonorExplicitDatesEvenWithoutPageProgress() {
         val reading = book().copy(readingPercent = 0f, startedReadingAt = 10)
-        val finished = reading.copy(finishedReadingAt = 20)
+        val finished = reading.copy(finishedReadingAt = 20, lastReadAt = 15)
         assertTrue(SmartShelf(name = "Started", status = SmartShelfStatus.READING).matches(reading, emptySet(), .95f, day))
         assertFalse(SmartShelf(name = "Unread", status = SmartShelfStatus.UNREAD).matches(reading, emptySet(), .95f, day))
         assertTrue(SmartShelf(name = "Finished", status = SmartShelfStatus.FINISHED).matches(finished, emptySet(), .95f, day))
@@ -153,6 +153,6 @@ class LibraryReadingToolsTest {
 
     @Test fun finishedAndPastTargetsHaveExplicitStates() {
         assertEquals(PlanUnit.OVERDUE, finishByPlan(book(), today.minusDays(1), today).unit)
-        assertEquals(PlanUnit.FINISHED, finishByPlan(book().copy(finishedReadingAt = 10), today.minusDays(1), today).unit)
+        assertEquals(PlanUnit.FINISHED, finishByPlan(book().copy(finishedReadingAt = 10, lastReadAt = 5), today.minusDays(1), today).unit)
     }
 }

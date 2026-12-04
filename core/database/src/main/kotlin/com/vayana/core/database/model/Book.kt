@@ -158,6 +158,25 @@ fun Book.hasStartedReading(): Boolean = readingDisposition == "READING" || finis
 /** Finished by date, or by reaching the end of a book actually read (not one jumped to its last chapter). */
 fun Book.isFinished(): Boolean = finishedReadingAt != null || (readingPercent >= 1f && hasStartedReading())
 
+/** The end-of-book fraction used where the reader's own setting isn't at hand. */
+const val DefaultFinishedFraction = 0.98f
+
+/** Reading after finishing that still counts as the same read: a look back at a passage just after the last page. */
+const val RereadGraceMillis = 60L * 60 * 1000
+
+/**
+ * A finished book opened again and read since, now short of the end: being read again. The finish date stays (the
+ * book was finished, and counts in that year), but the library lists it with the books being read, not the finished.
+ */
+fun Book.isBeingReread(finishedThreshold: Float = DefaultFinishedFraction): Boolean {
+    val finishedAt = finishedReadingAt ?: return false
+    val readAt = lastReadAt ?: return false
+    return readAt > finishedAt + RereadGraceMillis && readingPercent < finishedThreshold
+}
+
+/** Finished, and not being read again: what the library's Finished filter and badges show. */
+fun Book.isFinishedNow(finishedThreshold: Float = DefaultFinishedFraction): Boolean = isFinished() && !isBeingReread(finishedThreshold)
+
 fun orderedReadNext(books: List<Book>): List<Book> = books.filter { it.readNextAddedAt != null }
     .sortedWith(compareByDescending<Book> { it.readNextPinned }.thenBy { it.readNextAddedAt }.thenBy { it.id })
 
@@ -174,7 +193,7 @@ object BookSource {
 
 /** Shared desk/catalog membership. File availability does not change reading status. */
 fun Book.isCurrentlyReading(finishedThreshold: Float): Boolean =
-    isActiveForReading() && hasStartedReading() && !isFinished() &&
+    isActiveForReading() && hasStartedReading() && !isFinishedNow(finishedThreshold) &&
         (readingDisposition == "READING" || readingPercent < finishedThreshold)
 
 /** Explicit reading choices must not be relabeled by an automatic percentage threshold. */

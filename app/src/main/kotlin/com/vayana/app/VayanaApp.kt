@@ -36,6 +36,7 @@ class VayanaApp : Application() {
     @Inject lateinit var notebookExport: com.vayana.feature.notes.AutomaticNotebookExport
     @Inject lateinit var epubContentIndex: com.vayana.feature.search.EpubContentIndex
     @Inject lateinit var homeLibrarySync: HomeLibrarySync
+    @Inject lateinit var backgroundFullSync: com.vayana.feature.library.BackgroundFullSync
     @Inject lateinit var readingTimeWidgetUpdater: ReadingTimeWidgetUpdater
     @Inject @Volatile lateinit var readingWidgetProjection: ReadingWidgetProjection
     @Inject lateinit var physicalReadingTimerNotification: PhysicalReadingTimerNotification
@@ -73,6 +74,7 @@ class VayanaApp : Application() {
         readingWidgetProjection.start()
         physicalReadingTimerNotification.start()
         homeLibrarySync.start()
+        backgroundFullSync.start()
         notebookExport.start()
         applicationScope.launch { delay(StorageMaintenanceDelayMillis); epubContentIndex.start() }
         // Housekeeping waits until launch has settled, so it never competes with the first screen.

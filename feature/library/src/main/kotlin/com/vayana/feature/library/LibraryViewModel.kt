@@ -1,6 +1,7 @@
 package com.vayana.feature.library
 
 import com.vayana.core.database.model.isCurrentlyReading
+import com.vayana.core.database.model.isFinishedNow
 import com.vayana.core.database.model.usesAutomaticCompletionThreshold
 import com.vayana.core.database.model.isActiveForReading
 import com.vayana.core.database.model.isFinished
@@ -22,6 +23,8 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vayana.core.backup.PortableCloudBook
+import com.vayana.core.backup.CurrentPortableSnapshotSliceVersion
+import com.vayana.core.backup.parsePortableSnapshotSliceVersion
 import com.vayana.core.backup.PortableAsset
 import com.vayana.core.backup.PortableReadingProgressPatch
 import com.vayana.core.backup.PortableReadingSession
@@ -268,6 +271,12 @@ data class CloudBookDownloadProgressState(
 /** The app build that published the latest cloud snapshot, and on which device. */
 data class RemoteAppBuild(val deviceLabel: String?, val versionName: String, val buildNumber: String)
 
+internal object OlderRemoteBuild {
+    /** Blank version and build when the old app predates recording them. */
+    fun from(deviceLabel: String?, build: PortableAppBuild?): RemoteAppBuild =
+        RemoteAppBuild(deviceLabel, build?.versionName.orEmpty(), build?.buildNumber.orEmpty())
+}
+
 sealed interface GitHubSyncNowResult {
     data class Complete(
         val uploaded: Int,
@@ -287,6 +296,8 @@ sealed interface GitHubSyncNowResult {
         val syncedAt: Long? = null,
         /** The latest snapshot was published by a newer app build than this one: this device should update. */
         val newerRemoteBuild: RemoteAppBuild? = null,
+        /** Another device last published with an app too old for this snapshot layout: it should update. */
+        val olderRemoteBuild: RemoteAppBuild? = null,
     ) : GitHubSyncNowResult
     data class InitialSyncConfirmationRequired(val message: UiText?) : GitHubSyncNowResult
     data object SyncDisabled : GitHubSyncNowResult
@@ -297,7 +308,7 @@ private fun PortableAppBuild.toAppBuild() = AppBuild(versionName, versionCode, b
 
 private fun AppBuild.toPortable() = PortableAppBuild(versionName, versionCode, buildNumber, builtAt)
 
-private fun GitHubSyncNowResult.isCompleteFullSync(): Boolean =
+internal fun GitHubSyncNowResult.isCompleteFullSync(): Boolean =
     this is GitHubSyncNowResult.Complete && !pullFailed && metadataSynced && failed == 0
 
 data class ImportProgressRow(
@@ -552,6 +563,7 @@ class LibraryViewModel @Inject constructor(
     private val launchReadingProgressCoordinator: LaunchReadingProgressCoordinator,
     private val syncOperationCoordinator: SyncOperationCoordinator,
     private val syncRepositorySize: com.vayana.core.sync.setup.SyncRepositorySize,
+    private val backgroundFullSync: BackgroundFullSync,
     private val bookAliasDao: BookAliasDao,
     private val tombstoneDao: TombstoneDao,
     private val fullSyncStateDao: FullSyncStateDao,
@@ -1289,6 +1301,8 @@ class LibraryViewModel @Inject constructor(
         launchReadingProgressBookId: Long? = null,
         /** Set only by [scheduleRetryWhenOnline]: this run is the automatic retry after reconnecting. */
         offlineRetry: Boolean = false,
+        /** Set only by [BackgroundFullSyncWorker]: no screen, and a retry is WorkManager's to schedule. */
+        background: Boolean = false,
     ): GitHubSyncNowResult = syncOperationCoordinator.run {
         if (mode == GitHubSyncMode.READING_PROGRESS_PULL_ONLY && launchReadingProgressBookId != null && readingSyncFreshness.isFresh()) {
             return@run GitHubSyncNowResult.Complete(
@@ -1304,7 +1318,13 @@ class LibraryViewModel @Inject constructor(
             offlineRetries = 0
         }
         val log = when (mode) {
-            GitHubSyncMode.FULL -> FullSyncLog(if (offlineRetry) "Full sync (retry after reconnecting)" else "Full sync")
+            GitHubSyncMode.FULL -> FullSyncLog(
+                when {
+                    background -> "Full sync (background)"
+                    offlineRetry -> "Full sync (retry after reconnecting)"
+                    else -> "Full sync"
+                },
+            )
             GitHubSyncMode.READING_PROGRESS_ONLY -> FullSyncLog("Progress sync")
             else -> null
         }?.also { it.note(networkSummary()) }
@@ -1344,11 +1364,14 @@ class LibraryViewModel @Inject constructor(
         }
         if (mode == GitHubSyncMode.FULL && result.isCompleteFullSync()) {
             withContext(dispatchers.io) { fullSyncStateDao.markSatisfied() }
-            // At most a lookup every few hours and a warning every few days; never holds up the sync.
-            viewModelScope.launch(dispatchers.io) {
+            backgroundFullSync.fullSyncCompleted()
+            // At most a lookup every few hours and a warning every few days; never holds up a sync on screen (in the
+            // background there is no hurry, and the run's view model is cleared right after).
+            val sizeCheck: suspend () -> Unit = {
                 runCatchingCancellable { syncRepositorySize.warningAfterSync() }.getOrNull()
                     ?.let { size -> RepositorySizeNotification.post(appContext, size) }
             }
+            if (background) withContext(dispatchers.io) { sizeCheck() } else viewModelScope.launch(dispatchers.io) { sizeCheck() }
         }
         if (result is GitHubSyncNowResult.Complete && (result.pullFailed || !result.metadataSynced)) {
             withContext(dispatchers.io) {
@@ -1363,7 +1386,8 @@ class LibraryViewModel @Inject constructor(
                 )
             }
         }
-        if (mode == GitHubSyncMode.FULL) scheduleRetryWhenOnline(result, showProgress)
+        if (mode == GitHubSyncMode.FULL && !background) scheduleRetryWhenOnline(result, showProgress)
+        if (mode == GitHubSyncMode.FULL && result.failedForWantOfConnection()) backgroundFullSync.retryWhenOnline()
         result
     }
 
@@ -1374,9 +1398,11 @@ class LibraryViewModel @Inject constructor(
      * A full sync that failed because the connection was gone runs again by itself once the phone is back online,
      * up to [MaxOfflineRetries] times, each after a growing pause so a flapping network can't make it spin.
      */
+    private fun GitHubSyncNowResult.failedForWantOfConnection(): Boolean =
+        (this as? GitHubSyncNowResult.Complete)?.failureMessage?.syncFailureHeadline() in OfflineFailureReasons.map { UiText.Res(it) }
+
     private fun scheduleRetryWhenOnline(result: GitHubSyncNowResult, showProgress: Boolean) {
-        val failure = (result as? GitHubSyncNowResult.Complete)?.failureMessage?.syncFailureHeadline()
-        val lostConnection = failure in OfflineFailureReasons.map { UiText.Res(it) }
+        val lostConnection = result.failedForWantOfConnection()
         if (!lostConnection || offlineRetries >= MaxOfflineRetries) {
             if (!lostConnection) offlineRetries = 0
             return
@@ -1653,6 +1679,7 @@ class LibraryViewModel @Inject constructor(
                     syncedDeviceLabel = progressMerge.remoteDeviceLabel,
                     syncedAt = progressMerge.remoteSyncedAt,
                     newerRemoteBuild = newerRemoteBuild(progressMerge),
+                    olderRemoteBuild = olderRemoteBuild(progressMerge),
                 )
             }
             updateSyncProgress(
@@ -1940,6 +1967,7 @@ class LibraryViewModel @Inject constructor(
                 metadataSynced = metadataSave.synced,
                 failureMessage = metadataSave.failureMessage ?: ocrSync.failure?.syncFailureMessage() ?: entityMerges.firstFailureMessage(),
                 newerRemoteBuild = newerRemoteBuild(progressMerge),
+                olderRemoteBuild = olderRemoteBuild(progressMerge),
             )
         } finally {
             val kind = when {
@@ -1965,6 +1993,24 @@ class LibraryViewModel @Inject constructor(
                 "${if (comparison > 0) "newer than" else if (comparison < 0) "older than" else "same as"} this app ${local.buildNumber}",
         )
         return RemoteAppBuild(progressMerge.remoteDeviceLabel, remote.versionName, remote.buildNumber).takeIf { comparison > 0 }
+    }
+
+    /**
+     * The snapshot's publisher when another device wrote it in an older slice layout: an app from before community
+     * quote shards or the reading-progress slice, which misses what this one publishes there. Null for this device.
+     */
+    private suspend fun olderRemoteBuild(progressMerge: ReadingProgressMergeSummary): RemoteAppBuild? {
+        val json = progressMerge.remoteSnapshot?.jsonText ?: return null
+        val sliceVersion = parsePortableSnapshotSliceVersion(json)
+        if (sliceVersion >= CurrentPortableSnapshotSliceVersion) return null
+        val device = progressMerge.remoteDeviceLabel
+        if (device != null && device == settingsRepository.snapshot.first().deviceLabelForSync()) return null
+        val build = parsePortableAppBuild(json)
+        fullSyncLog?.note(
+            "Cloud snapshot written in slice layout $sliceVersion (this app writes $CurrentPortableSnapshotSliceVersion) " +
+                "by ${device ?: "an unknown device"}${build?.let { " on ${it.versionName} (${it.buildNumber})" }.orEmpty()}",
+        )
+        return OlderRemoteBuild.from(device, build)
     }
 
     private suspend fun pullReadingProgress(
@@ -3541,7 +3587,9 @@ private fun List<ImportProgressRow>.summarize(): ImportSummary = ImportSummary(
 private fun List<Book>.filterBy(filter: LibraryFilter, finishedThreshold: Float): List<Book> = when (filter) {
     LibraryFilter.ALL -> this
     LibraryFilter.READING -> filter { it.isCurrentlyReading(finishedThreshold) }
-    LibraryFilter.FINISHED -> filter { it.isFinished() || (it.usesAutomaticCompletionThreshold() && it.shownReadingPercent >= finishedThreshold) }
+    LibraryFilter.FINISHED -> filter {
+        it.isFinishedNow(finishedThreshold) || (it.usesAutomaticCompletionThreshold() && it.shownReadingPercent >= finishedThreshold)
+    }
     LibraryFilter.PAUSED -> filter { it.readingDisposition == "PAUSED" }
     LibraryFilter.DNF -> filter { it.readingDisposition == "DNF" }
     LibraryFilter.NOT_STARTED -> filter { it.isActiveForReading() && !it.hasStartedReading() }
@@ -3643,3 +3691,98 @@ private const val CloudBookDownloadProgressTotalSteps = 5
 private const val ProgressPromptPercentEpsilon = 0.001f
 
 private val SupportedCoverExtensions = setOf("jpg", "jpeg", "png", "webp")
+
+
+/** Everything a [LibraryViewModel] needs, for building one outside a screen (the background full sync). */
+internal interface LibraryViewModelDependencies {
+    fun bookRepository(): BookRepository
+    fun annotationRepository(): AnnotationRepository
+    fun readingSessionRepository(): ReadingSessionRepository
+    fun physicalReadingTimerController(): PhysicalReadingTimerController
+    fun wordLookupStatRepository(): WordLookupStatRepository
+    fun bookFileImporter(): BookFileImporter
+    fun shelfRepository(): ShelfRepository
+    fun vocabularyCardRepository(): VocabularyCardRepository
+    fun settingsRepository(): SettingsRepository
+    fun readingTools(): ReadingToolsRepository
+    fun cloudBookAssetTransfer(): CloudBookAssetTransfer
+    fun recognizedTextSync(): RecognizedTextSync
+    fun cloudAssetDeletionProcessor(): CloudAssetDeletionProcessor
+    fun snapshotExporter(): SnapshotExporter
+    fun storageRoots(): StorageRoots
+    fun recentlyDeletedAutoPurge(): RecentlyDeletedAutoPurge
+    fun syncedBookDeletionApplier(): SyncedBookDeletionApplier
+    fun permanentDeletionNotices(): PermanentDeletionNotices
+    fun readingProgressOnlySyncer(): ReadingProgressOnlySyncer
+    fun readingStateSyncScheduler(): com.vayana.core.sync.progress.ReadingStateSyncScheduler
+    fun readingSyncFreshness(): com.vayana.core.sync.progress.ReadingSyncFreshness
+    fun syncDataUsageLog(): SyncDataUsageLog
+    fun remoteBookDeletionNotices(): RemoteBookDeletionNotices
+    fun resolvedBooks(): ResolvedBooks
+    fun goodreadsMetadataFetcher(): GoodreadsMetadataFetcher
+    fun coverImageFetcher(): CoverImageFetcher
+    fun dispatchers(): DispatcherProvider
+    fun diagnosticsLogStore(): DiagnosticsLogStore
+    fun launchReadingProgressCoordinator(): LaunchReadingProgressCoordinator
+    fun syncOperationCoordinator(): SyncOperationCoordinator
+    fun syncRepositorySize(): com.vayana.core.sync.setup.SyncRepositorySize
+    fun backgroundFullSync(): BackgroundFullSync
+    fun bookAliasDao(): BookAliasDao
+    fun tombstoneDao(): TombstoneDao
+    fun fullSyncStateDao(): FullSyncStateDao
+    fun syncedSnapshotSliceDao(): SyncedSnapshotSliceDao
+    fun syncMergeTransaction(): SyncMergeTransaction
+    fun shelfDao(): ShelfDao
+    fun vocabularyCardDao(): VocabularyCardDao
+    fun annotationDao(): AnnotationDao
+    fun incomingBookFiles(): IncomingBookFiles
+    fun homeLibrarySync(): HomeLibrarySync
+    @ApplicationContext
+    fun appContext(): Context
+}
+
+internal fun LibraryViewModelDependencies.newLibraryViewModel(): LibraryViewModel = LibraryViewModel(
+    bookRepository = bookRepository(),
+    annotationRepository = annotationRepository(),
+    readingSessionRepository = readingSessionRepository(),
+    physicalReadingTimerController = physicalReadingTimerController(),
+    wordLookupStatRepository = wordLookupStatRepository(),
+    bookFileImporter = bookFileImporter(),
+    shelfRepository = shelfRepository(),
+    vocabularyCardRepository = vocabularyCardRepository(),
+    settingsRepository = settingsRepository(),
+    readingTools = readingTools(),
+    cloudBookAssetTransfer = cloudBookAssetTransfer(),
+    recognizedTextSync = recognizedTextSync(),
+    cloudAssetDeletionProcessor = cloudAssetDeletionProcessor(),
+    snapshotExporter = snapshotExporter(),
+    storageRoots = storageRoots(),
+    recentlyDeletedAutoPurge = recentlyDeletedAutoPurge(),
+    syncedBookDeletionApplier = syncedBookDeletionApplier(),
+    permanentDeletionNotices = permanentDeletionNotices(),
+    readingProgressOnlySyncer = readingProgressOnlySyncer(),
+    readingStateSyncScheduler = readingStateSyncScheduler(),
+    readingSyncFreshness = readingSyncFreshness(),
+    syncDataUsageLog = syncDataUsageLog(),
+    remoteBookDeletionNotices = remoteBookDeletionNotices(),
+    resolvedBooks = resolvedBooks(),
+    goodreadsMetadataFetcher = goodreadsMetadataFetcher(),
+    coverImageFetcher = coverImageFetcher(),
+    dispatchers = dispatchers(),
+    diagnosticsLogStore = diagnosticsLogStore(),
+    launchReadingProgressCoordinator = launchReadingProgressCoordinator(),
+    syncOperationCoordinator = syncOperationCoordinator(),
+    syncRepositorySize = syncRepositorySize(),
+    backgroundFullSync = backgroundFullSync(),
+    bookAliasDao = bookAliasDao(),
+    tombstoneDao = tombstoneDao(),
+    fullSyncStateDao = fullSyncStateDao(),
+    syncedSnapshotSliceDao = syncedSnapshotSliceDao(),
+    syncMergeTransaction = syncMergeTransaction(),
+    shelfDao = shelfDao(),
+    vocabularyCardDao = vocabularyCardDao(),
+    annotationDao = annotationDao(),
+    incomingBookFiles = incomingBookFiles(),
+    homeLibrarySync = homeLibrarySync(),
+    appContext = appContext(),
+)

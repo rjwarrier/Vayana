@@ -347,6 +347,14 @@ fun PortableSnapshot.toSlicedJsonDocuments(compact: Boolean = PortableSnapshotFo
     return slices + PortableSnapshotDocument(path = PortableSnapshotLatestPath, render = { manifestText })
 }
 
+/**
+ * The slice layout a snapshot manifest was written in: 0 for one from before slices were versioned. An app writing an
+ * older layout than [CurrentPortableSnapshotSliceVersion] can't read everything this one publishes (it ignores the
+ * community quote shards and the reading-progress slice) and needs updating.
+ */
+fun parsePortableSnapshotSliceVersion(jsonText: String): Int =
+    runCatching { JSONObject(jsonText).optInt("sliceVersion", 0) }.getOrDefault(0)
+
 /** The app build that published a snapshot (from its manifest), or null for snapshots older than the field. */
 fun parsePortableAppBuild(jsonText: String): PortableAppBuild? = runCatching {
     val build = JSONObject(jsonText).optJSONObject("appBuild") ?: return null

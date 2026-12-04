@@ -66,6 +66,8 @@ internal fun LibrarySyncAction(
     val syncConfigMissingMessage = stringResource(R.string.library_sync_config_missing)
     val syncCompleteMessage = stringResource(R.string.library_sync_complete)
     val syncNewerBuildMessage = stringResource(R.string.library_sync_newer_build)
+    val syncOlderBuildMessage = stringResource(R.string.library_sync_older_build)
+    val syncOlderUnknownBuildMessage = stringResource(R.string.library_sync_older_build_unknown_version)
     val unknownSyncDevice = stringResource(R.string.sync_status_unknown_device)
     val syncCompleteWithCloudMessage = stringResource(R.string.library_sync_complete_with_cloud)
     val syncPartialMessage = stringResource(R.string.library_sync_partial)
@@ -138,6 +140,13 @@ internal fun LibrarySyncAction(
                 result.newerRemoteBuild?.let { newer ->
                     snackbarHostState.showSnackbar(
                         syncNewerBuildMessage.format(newer.deviceLabel ?: unknownSyncDevice, newer.versionName, newer.buildNumber),
+                    )
+                }
+                result.olderRemoteBuild?.let { older ->
+                    val device = older.deviceLabel ?: unknownSyncDevice
+                    snackbarHostState.showSnackbar(
+                        if (older.versionName.isBlank()) syncOlderUnknownBuildMessage.format(device)
+                        else syncOlderBuildMessage.format(device, older.versionName),
                     )
                 }
             }

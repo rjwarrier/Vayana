@@ -173,6 +173,7 @@ data class SettingsSnapshot(
     val landscapeTwoColumnLayout: Boolean = true,
     val kindleDeviceName: String = "My Vayana",
     val githubSyncEnabled: Boolean = false,
+    val backgroundFullSync: Boolean = true,
     val githubOwner: String = "",
     val githubRepository: String = "",
     val githubBranch: String = "main",
@@ -906,6 +907,13 @@ object SettingsRegistry {
         subtitleRes = R.string.settings_github_sync_enabled_subtitle,
         group = SettingsGroup.SYNC,
     )
+    val BackgroundFullSync: BooleanSetting = BooleanSetting(
+        key = "sync.background_full_sync",
+        defaultValue = true,
+        titleRes = R.string.settings_background_full_sync_title,
+        subtitleRes = R.string.settings_background_full_sync_subtitle,
+        group = SettingsGroup.SYNC,
+    )
     val GithubOwner: StringSetting = StringSetting(
         key = "sync.github_owner",
         defaultValue = "",
@@ -1021,6 +1029,7 @@ object SettingsRegistry {
         GithubToken,
         GithubSyncPassphrase,
         ReadingAutoSyncEveryPages,
+        BackgroundFullSync,
     )
 
     /** Persisted and backed up, but edited only by purpose-built feature UI. */

@@ -66,7 +66,7 @@ internal data class YearInBooksSnapshot(
 }
 
 /** Settings' default "finished at" position, for callers that don't have the reader's own setting to hand. */
-internal const val DefaultFinishedFraction = 0.98f
+internal const val DefaultFinishedFraction = com.vayana.core.database.model.DefaultFinishedFraction
 
 /**
  * Books finished in [year] (the most recent year with a finished book, by default), newest setting still applied as

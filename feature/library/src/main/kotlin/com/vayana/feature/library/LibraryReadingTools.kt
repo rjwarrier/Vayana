@@ -1,6 +1,7 @@
 package com.vayana.feature.library
 
 import com.vayana.core.database.model.usesAutomaticCompletionThreshold
+import com.vayana.core.database.model.isBeingReread
 import com.vayana.core.database.model.isActiveForReading
 import com.vayana.core.database.model.hasStartedReading
 import com.vayana.core.database.model.Book
@@ -45,7 +46,7 @@ internal fun observeSmartShelfItems(
 
 internal fun SmartShelf.matches(book: Book, booksWithNotes: Set<Long>, finishedThreshold: Float, now: Long): Boolean {
     val progress = book.readingPercent.coerceIn(0f, 1f)
-    val finished = book.finishedReadingAt != null || progress >= 1f || (book.usesAutomaticCompletionThreshold() && progress >= finishedThreshold)
+    val finished = (book.finishedReadingAt != null && !book.isBeingReread(finishedThreshold)) || progress >= 1f || (book.usesAutomaticCompletionThreshold() && progress >= finishedThreshold)
     val started = book.hasStartedReading()
     val statusMatches = when (status) {
         SmartShelfStatus.ALL -> true
@@ -73,7 +74,7 @@ internal enum class PlanUnit { PAGES, MINUTES, PERCENT, FINISHED, OVERDUE }
 
 internal fun finishByPlan(book: Book, target: LocalDate, today: LocalDate = LocalDate.now()): FinishByPlan {
     val progress = book.readingPercent.coerceIn(0f, 1f)
-    if (progress >= 1f || book.finishedReadingAt != null) return FinishByPlan(0, 0, PlanUnit.FINISHED)
+    if (progress >= 1f || (book.finishedReadingAt != null && !book.isBeingReread())) return FinishByPlan(0, 0, PlanUnit.FINISHED)
     if (target.isBefore(today)) return FinishByPlan(0, 0, PlanUnit.OVERDUE)
     val days = (ChronoUnit.DAYS.between(today, target) + 1).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
     val pages = book.pageCount?.takeIf { it > 0 }

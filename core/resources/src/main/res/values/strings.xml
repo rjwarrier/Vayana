@@ -1228,6 +1228,9 @@
     <string name="settings_landscape_two_column_title">Two columns in landscape</string>
     <string name="settings_landscape_two_column_subtitle">On a wide screen in landscape, show the library list beside book details, and the reader beside its notes</string>
     <string name="settings_github_sync_enabled_title">GitHub sync</string>
+    <string name="settings_background_full_sync_title">Sync in the background</string>
+    <string name="settings_background_full_sync_subtitle">A full sync every few hours on Wi-Fi, and again once the phone is back online after a sync failed, even with Vayana closed.</string>
+    <string name="settings_search_keywords_background_full_sync">automatic, periodic, schedule, wifi, offline, retry</string>
     <string name="settings_github_sync_enabled_subtitle">Sync books, notes, and reading progress through your own GitHub repository.</string>
     <string name="settings_github_owner_title">GitHub owner</string>
     <string name="settings_github_owner_subtitle">User or organization that owns the sync repository.</string>
@@ -1751,6 +1754,8 @@
     <string name="sync_detail_progress_synced">Reading progress synced</string>
     <string name="sync_detail_adding_cloud_books">Adding cloud books</string>
     <string name="sync_detail_saving_latest_snapshot">Saving latest snapshot</string>
+    <string name="library_sync_older_build">%1$s last synced with an older Vayana (v%2$s), which misses quotes and reading positions this app saves. Update Vayana on %1$s.</string>
+    <string name="library_sync_older_build_unknown_version">%1$s last synced with an older Vayana, which misses quotes and reading positions this app saves. Update Vayana on %1$s.</string>
     <string name="library_sync_newer_build">Last synced from a newer Vayana on %1$s (v%2$s, build %3$s). Update this app to keep everything in sync.</string>
     <string name="sync_detail_finished">Sync finished</string>
     <string name="sync_detail_snapshot_save_failed">Snapshot save failed</string>

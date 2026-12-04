@@ -4,6 +4,9 @@ import com.vayana.core.database.model.Book
 import com.vayana.core.database.model.BookFileAvailability
 import com.vayana.core.database.model.BookFormat
 import com.vayana.core.database.model.StartedReadingSeconds
+import com.vayana.core.database.model.isBeingReread
+import com.vayana.core.database.model.isCurrentlyReading
+import com.vayana.core.database.model.isFinished
 import com.vayana.core.database.model.shownReadingPercent
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -48,6 +51,25 @@ class BookReadingStateTest {
     fun finishedWinsOverProgress() {
         assertEquals(BookReadingState.FINISHED, book(percent = 0.4f).copy(finishedReadingAt = 9L).readingState())
         assertEquals(BookReadingState.FINISHED, book(percent = 1f).copy(totalReadingSeconds = StartedReadingSeconds).readingState())
+    }
+
+    @Test
+    fun aFinishedBookReadAgainFromTheStartIsReadingUntilItsEnd() {
+        val hour = 60L * 60 * 1000
+        val finished = book(percent = 1f, lastReadAt = 10 * hour).copy(finishedReadingAt = 10 * hour, totalReadingSeconds = 9_000)
+        assertEquals(BookReadingState.FINISHED, finished.readingState())
+        // A glance back at a passage just after finishing doesn't reopen it.
+        assertEquals(BookReadingState.FINISHED, finished.copy(readingPercent = 0.6f, lastReadAt = 10 * hour + 10 * 60 * 1000).readingState())
+        // Read again a month later from the start: reading, and the finish date is kept.
+        val reread = finished.copy(readingPercent = 0.1f, lastReadAt = 30 * 24 * hour)
+        assertTrue(reread.isBeingReread())
+        assertEquals(BookReadingState.READING, reread.readingState())
+        assertTrue(reread.isCurrentlyReading(0.95f))
+        assertTrue(reread.isFinished())
+        // Back at the end: finished again.
+        assertEquals(BookReadingState.FINISHED, reread.copy(readingPercent = 0.99f).readingState())
+        // A book finished elsewhere (imported date, no reading here) stays finished whatever its percentage.
+        assertEquals(BookReadingState.FINISHED, book(percent = 0f).copy(finishedReadingAt = 9L).readingState())
     }
 
     @Test

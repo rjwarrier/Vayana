@@ -2,7 +2,7 @@ package com.vayana.feature.library
 
 import com.vayana.core.database.model.isActiveForReading
 import com.vayana.core.database.model.hasStartedReading
-import com.vayana.core.database.model.isFinished
+import com.vayana.core.database.model.isFinishedNow
 import com.vayana.core.database.model.shownReadingPercent
 import androidx.compose.animation.animateColorAsState
 import com.vayana.core.designsystem.theme.vayanaTween
@@ -1615,7 +1615,7 @@ private fun BookCoverCell(
  */
 @Composable
 private fun BookFinishedBadge(book: Book, onMarkFinished: () -> Unit, modifier: Modifier = Modifier) {
-    if (book.isFinished()) {
+    if (book.isFinishedNow()) {
         // A word, not a tick: unfinished books already show a tick as their "mark as finished" button.
         val finishedDescription = stringResource(R.string.library_book_finished)
         Surface(
@@ -1861,7 +1861,7 @@ internal fun Long.formatDate(): String = asAppDate()
 internal enum class BookReadingState { NOT_STARTED, READING, FINISHED }
 
 internal fun Book.readingState(): BookReadingState = when {
-    isFinished() -> BookReadingState.FINISHED
+    isFinishedNow() -> BookReadingState.FINISHED
     hasStartedReading() -> BookReadingState.READING
     else -> BookReadingState.NOT_STARTED
 }
