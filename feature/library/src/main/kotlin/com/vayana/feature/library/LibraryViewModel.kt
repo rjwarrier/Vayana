@@ -144,6 +144,7 @@ import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -1285,6 +1286,8 @@ class LibraryViewModel @Inject constructor(
         mode: GitHubSyncMode = GitHubSyncMode.FULL,
         showProgress: Boolean = true,
         launchReadingProgressBookId: Long? = null,
+        /** Set only by [scheduleRetryWhenOnline]: this run is the automatic retry after reconnecting. */
+        offlineRetry: Boolean = false,
     ): GitHubSyncNowResult = syncOperationCoordinator.run {
         if (mode == GitHubSyncMode.READING_PROGRESS_PULL_ONLY && launchReadingProgressBookId != null && readingSyncFreshness.isFresh()) {
             return@run GitHubSyncNowResult.Complete(
@@ -1293,8 +1296,14 @@ class LibraryViewModel @Inject constructor(
                 launchProgressCheckOutcome = LaunchProgressCheckOutcome.SKIPPED_FRESH_MARKER,
             )
         }
+        // A sync started any other way replaces a retry still waiting for the network.
+        if (mode == GitHubSyncMode.FULL && !offlineRetry) {
+            offlineRetryJob?.cancel()
+            offlineRetryJob = null
+            offlineRetries = 0
+        }
         val log = when (mode) {
-            GitHubSyncMode.FULL -> FullSyncLog("Full sync")
+            GitHubSyncMode.FULL -> FullSyncLog(if (offlineRetry) "Full sync (retry after reconnecting)" else "Full sync")
             GitHubSyncMode.READING_PROGRESS_ONLY -> FullSyncLog("Progress sync")
             else -> null
         }?.also { it.note(networkSummary()) }
@@ -1348,7 +1357,49 @@ class LibraryViewModel @Inject constructor(
                 )
             }
         }
+        if (mode == GitHubSyncMode.FULL) scheduleRetryWhenOnline(result, showProgress)
         result
+    }
+
+    private var offlineRetryJob: Job? = null
+    private var offlineRetries = 0
+
+    /**
+     * A full sync that failed because the connection was gone runs again by itself once the phone is back online,
+     * up to [MaxOfflineRetries] times, each after a growing pause so a flapping network can't make it spin.
+     */
+    private fun scheduleRetryWhenOnline(result: GitHubSyncNowResult, showProgress: Boolean) {
+        val failure = (result as? GitHubSyncNowResult.Complete)?.failureMessage?.syncFailureHeadline()
+        val lostConnection = failure in OfflineFailureReasons.map { UiText.Res(it) }
+        if (!lostConnection || offlineRetries >= MaxOfflineRetries) {
+            if (!lostConnection) offlineRetries = 0
+            return
+        }
+        offlineRetries += 1
+        if (showProgress) _syncProgress.update { it?.copy(retryNotice = UiText.Res(R.string.sync_retry_when_online)) }
+        offlineRetryJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(OfflineRetryPauseMillis * offlineRetries)
+            awaitWorkingNetwork()
+            syncNow(mode = GitHubSyncMode.FULL, showProgress = showProgress, offlineRetry = true)
+        }
+    }
+
+    /** Suspends until the default network can reach the internet (Android has validated it). */
+    private suspend fun awaitWorkingNetwork() {
+        val connectivity = appContext.getSystemService(ConnectivityManager::class.java) ?: return
+        kotlinx.coroutines.flow.callbackFlow {
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: android.net.Network, capabilities: NetworkCapabilities) {
+                    if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    ) {
+                        trySend(Unit)
+                    }
+                }
+            }
+            connectivity.registerDefaultNetworkCallback(callback)
+            awaitClose { connectivity.unregisterNetworkCallback(callback) }
+        }.first()
     }
 
     /**
@@ -3575,6 +3626,10 @@ internal class LibrarySelection {
 private const val FinishedThreshold = 0.98f
 private const val MaxProgressOnlyPushAttempts = 2
 private const val MaxSnapshotMetadataSaveAttempts = 2
+private const val MaxOfflineRetries = 3
+private const val OfflineRetryPauseMillis = 30_000L
+/** Failures that mean the connection went away rather than GitHub saying no. */
+private val OfflineFailureReasons = listOf(R.string.sync_error_offline, R.string.sync_error_connection_lost, R.string.sync_error_timeout)
 private const val MaxConcurrentCoverDownloads = 4
 private const val MergeTransactionChunkSize = 500
 private const val GitHubSyncProgressTotalSteps = 5

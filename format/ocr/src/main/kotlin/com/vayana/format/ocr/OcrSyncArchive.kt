@@ -177,6 +177,16 @@ object OcrSyncArchives {
         }
     }
 
+    /**
+     * Names, sizes and modification times of a book's OCR files, without reading them: it changes whenever the
+     * recognized text could have, so a sync that saw it before with an unchanged cloud copy can skip the book.
+     */
+    fun localStamp(store: OcrStore, book: String): String {
+        require(BookHash.matches(book))
+        val files = File(store.root, book).listFiles().orEmpty().filter { it.isFile && !it.name.startsWith(".sync-") }.sortedBy { it.name }
+        return hash(files.joinToString("\n") { "${it.name}:${it.length()}:${it.lastModified()}" }.toByteArray())
+    }
+
     private fun fingerprint(files: List<File>) = hash(files.joinToString("\n") { "${it.name}:${it.length()}:${it.lastModified()}" }
         .plus(":${files.first { it.name == LineJoinsMarker }.readText()}").toByteArray())
 

@@ -99,9 +99,11 @@ private fun CloudAssetReference.ocrAad(bookHash: String) =
 internal class GitHubRecognizedTextRemote(private val store: GitHubContentsAssetStore, private val cacheDir: File? = null) : RecognizedTextRemote {
     private var references: Map<String, String>? = null
     override suspend fun refresh() { references = null }
+    /** Every book's cloud entry sha, by path; read once per sync and shared with [read]. */
+    suspend fun listing(): Map<String, String> =
+        references ?: store.listSyncDocumentShas("vayana/recognized-text").also { references = it }
     override suspend fun read(bookHash: String): RemoteRecognizedText? {
-        val listing = references ?: store.listSyncDocumentShas("vayana/recognized-text").also { references = it }
-        val sha = listing[path(bookHash)] ?: return null
+        val sha = listing()[path(bookHash)] ?: return null
         val document = store.getSyncDocumentWithKnownSha(path(bookHash), sha, maxBytes = 16 * 1024)
         val json = JSONObject(document.bytes.toString(Charsets.UTF_8))
         require(json.getInt("version") == 1 && json.getString("bookHash") == bookHash)
@@ -128,7 +130,7 @@ internal class GitHubRecognizedTextRemote(private val store: GitHubContentsAsset
             .put("asset", JSONObject().put("id", ref.id).put("sha256", ref.sha256).put("sizeBytes", ref.sizeBytes).put("uploadedAt", ref.uploadedAt))
         store.putSyncDocumentIfUnchanged(path(bookHash), json.toString().toByteArray(), expectedSha)
     }
-    private fun path(bookHash: String): String {
+    fun path(bookHash: String): String {
         require(bookHash.matches(Regex("[0-9a-f]{64}")))
         return "vayana/recognized-text/$bookHash.json"
     }
@@ -169,6 +171,11 @@ class RecognizedTextSync @Inject constructor(
                 BookRecognition.restoreFromSync(context, bookHash, archive, expectedRevision) { coroutine.ensureActive() }
         }
         val remote = GitHubRecognizedTextRemote(store, context.cacheDir)
+        val ocrStore = BookRecognition.store(context)
+        // One listing names every book's cloud entry; a book whose OCR files and cloud entry are both as they were
+        // when a sync last found the two equal is skipped without reading its archive or the entry.
+        val cloudShas = runCatching { remote.listing() }.getOrNull()
+        val settled = settledBooks.load()
         var uploaded = 0
         var downloaded = 0
         var failed = 0
@@ -176,11 +183,16 @@ class RecognizedTextSync @Inject constructor(
         var busy = 0
         for (book in books.filter { it.format == BookFormat.PDF }.distinctBy { it.fileHash }) {
             coroutine.ensureActive()
+            val state = cloudShas?.let { shas ->
+                runCatching { "${OcrSyncArchives.localStamp(ocrStore, book.fileHash)}|${shas[remote.path(book.fileHash)]}" }.getOrNull()
+            }
+            if (state != null && settled[book.fileHash] == state) continue
             try {
                 when (syncRecognizedTextWithRetry(book.fileHash, passphrase, local, remote)) {
                     RecognizedTextSyncResult.UPLOADED -> uploaded++
                     RecognizedTextSyncResult.DOWNLOADED -> downloaded++
-                    else -> Unit
+                    // Only "already equal" settles a book: after an upload or download the next sync checks once more.
+                    RecognizedTextSyncResult.UNCHANGED -> state?.let { settled[book.fileHash] = it }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: RecognitionBusyException) { busy++ }
@@ -189,7 +201,22 @@ class RecognizedTextSync @Inject constructor(
                 if (error is GitHubAssetStoreException && error.statusCode in setOf(401, 403, 429)) break
             }
         }
+        settledBooks.save(settled)
         RecognizedTextSyncSummary(uploaded, downloaded, failed, failure, busy)
+    }
+
+    private val settledBooks = SettledRecognizedText(File(context.noBackupFilesDir, "recognized-text-settled.json"))
+}
+
+/** Book hash -> "local OCR stamp|cloud entry sha" at the last sync that found the two in step. Only a shortcut. */
+internal class SettledRecognizedText(private val file: File) {
+    fun load(): MutableMap<String, String> = runCatching {
+        val json = JSONObject(file.readText())
+        json.keys().asSequence().associateWithTo(mutableMapOf()) { json.getString(it) }
+    }.getOrElse { mutableMapOf() }
+
+    fun save(settled: Map<String, String>) {
+        runCatching { file.writeText(JSONObject(settled as Map<*, *>).toString()) }
     }
 }
 

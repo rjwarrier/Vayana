@@ -866,6 +866,11 @@ private fun SettingsGroupDetail(
                     )
                 }
             }
+            item {
+                SettingsContentContainer {
+                    SyncHistoryCard()
+                }
+            }
         }
     }
 }

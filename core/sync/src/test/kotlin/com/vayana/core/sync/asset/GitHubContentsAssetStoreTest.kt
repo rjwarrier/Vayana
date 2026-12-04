@@ -940,6 +940,40 @@ class GitHubContentsAssetStoreTest {
     }
 
     @Test
+    fun historyIsReplacedByOneParentlessCommitOfTheCurrentTree() = runBlocking {
+        val branch = GitHubHttpResponse(200, """{"name":"main","commit":{"sha":"$HeadSha","commit":{"tree":{"sha":"$TreeSha"}}}}""".toByteArray())
+        val client = RecordingGitHubHttpClient(
+            branch,
+            GitHubHttpResponse(201, """{"sha":"${"c".repeat(40)}"}""".toByteArray()),
+            branch,
+            GitHubHttpResponse(200, """{"ref":"refs/heads/main"}""".toByteArray()),
+        )
+
+        testStore(client).replaceHistoryWithCurrentFiles("Compacted")
+
+        assertEquals(listOf("GET", "POST", "GET", "PATCH"), client.requests.map { it.method })
+        val commit = client.requests[1].bodyText()
+        assertTrue(commit.contains(""""tree":"$TreeSha""""))
+        assertTrue(commit.contains(""""parents":[]"""))
+        assertTrue(client.requests[3].bodyText().contains(""""sha":"${"c".repeat(40)}","force":true"""))
+    }
+
+    @Test
+    fun historyIsLeftAloneWhenAnotherDeviceCommitsDuringTheCleanup() = runBlocking {
+        fun branch(head: String) = GitHubHttpResponse(200, """{"name":"main","commit":{"sha":"$head","commit":{"tree":{"sha":"$TreeSha"}}}}""".toByteArray())
+        val client = RecordingGitHubHttpClient(
+            branch(HeadSha),
+            GitHubHttpResponse(201, """{"sha":"${"c".repeat(40)}"}""".toByteArray()),
+            branch("4".repeat(40)),
+        )
+
+        val failure = assertFailsWith<GitHubAssetStoreException> { testStore(client).replaceHistoryWithCurrentFiles("Compacted") }
+
+        assertEquals(409, failure.statusCode)
+        assertTrue(client.requests.none { it.method == "PATCH" })
+    }
+
+    @Test
     fun theSingleQuotesFileOfAnOlderBuildIsReplacedByShards() = runBlocking {
         val legacyPath = "vayana/snapshot-slices/1000/community-quotes.zip"
         val previous = RemotePortableSnapshotDocument(
@@ -1464,6 +1498,8 @@ private class RecordingGitHubHttpClient(
     val requests = mutableListOf<GitHubHttpRequest>()
     private var responseIndex = 0
 
+    // Blob uploads run concurrently.
+    @Synchronized
     override fun execute(request: GitHubHttpRequest): GitHubHttpResponse {
         requests += request
         if (requests.size in failRequestNumbers) throw java.io.IOException("Connection reset")

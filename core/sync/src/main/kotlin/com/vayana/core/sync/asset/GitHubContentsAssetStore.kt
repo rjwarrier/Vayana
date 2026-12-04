@@ -12,6 +12,11 @@ import java.net.URLEncoder
 import java.util.Base64
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -181,18 +186,7 @@ class GitHubContentsAssetStore(
         val (headSha, baseTreeSha) = if (ownLastCommit != null) {
             ownLastCommit.commitSha to ownLastCommit.treeSha
         } else {
-            val branch = executeRead(GitHubHttpRequest(method = "GET", url = gitUrl("branches/${encodedBranch()}"), headers = jsonHeaders()))
-            when {
-                branch.statusCode == HttpURLConnection.HTTP_NOT_FOUND || branch.isEmptyRepository() -> return@withContext false
-                branch.statusCode != HttpURLConnection.HTTP_OK ->
-                    throw GitHubAssetStoreException("GitHub branch lookup failed", branch.statusCode, branch.safeBodyText())
-            }
-            val branchText = branch.bodyText()
-            val head = branchText.extractJsonString("sha")?.takeIf { it.matches(GitHubObjectShaRegex) }
-            val tree = BranchTreeShaRegex.find(branchText)?.groupValues?.get(1)
-            if (head == null || tree == null) {
-                throw GitHubAssetStoreException("GitHub branch response was missing its commit", branch.statusCode, branch.safeBodyText())
-            }
+            val (head, tree) = branchHeadAndTree() ?: return@withContext false
             // The folder listing names the guard's blob without downloading it (the file's own metadata embeds it).
             val currentGuardSha = try {
                 getSyncDocumentSha(guardPath)
@@ -208,14 +202,22 @@ class GitHubContentsAssetStore(
         // JSON goes inline in the tree request. Binary content, and content written to more than one path (the
         // device snapshot is a copy of the latest pointer), is uploaded once as a blob and referenced by id.
         val contents = changes.mapNotNull { it.bytes }
-        val sharedBlobShas = HashMap<String, String>()
+        fun inline(change: SyncDocumentChange) =
+            change.path.endsWith(".json") && contents.count { it.contentEquals(change.bytes) } == 1
+        // Blobs go up a few at a time: a full sync writes a dozen or more, and each is a separate request.
+        val blobsToPost = changes.filter { it.bytes != null && !inline(it) }
+            .map { requireNotNull(it.bytes) }
+            .associateBy(::gitBlobSha)
+        val uploadSlots = Semaphore(ParallelBlobUploads)
+        val sharedBlobShas = coroutineScope {
+            blobsToPost.map { (sha, bytes) -> async { sha to uploadSlots.withPermit { postBlob(bytes) } } }.awaitAll().toMap()
+        }
         val entries = changes.map { change ->
             val bytes = change.bytes
-            val inline = change.path.endsWith(".json") && contents.count { it.contentEquals(bytes) } == 1
             val target = when {
                 bytes == null -> "\"sha\":null"
-                inline -> "\"content\":\"${bytes.toString(Charsets.UTF_8).escapeJson()}\""
-                else -> "\"sha\":\"${sharedBlobShas.getOrPut(gitBlobSha(bytes)) { postBlob(bytes) }}\""
+                inline(change) -> "\"content\":\"${bytes.toString(Charsets.UTF_8).escapeJson()}\""
+                else -> "\"sha\":\"${sharedBlobShas.getValue(gitBlobSha(bytes))}\""
             }
             "{\"path\":\"${change.path.escapeJson()}\",\"mode\":\"100644\",\"type\":\"blob\",$target}"
         }
@@ -251,6 +253,54 @@ class GitHubContentsAssetStore(
                 throw GitHubAssetStoreException("GitHub branch update failed", update.statusCode, update.safeBodyText())
             }
         }
+    }
+
+    /**
+     * Replaces the branch's history with a single commit holding exactly its current files, so the repository stops
+     * carrying every snapshot it ever had (GitHub frees the space when it next cleans up the repository). Nothing
+     * the app reads changes. The branch is re-read just before the forced update, and the cleanup stops with a 409
+     * if another device committed since; a commit landing in the instant between those two calls would be lost,
+     * which is why the app runs this only on request.
+     */
+    suspend fun replaceHistoryWithCurrentFiles(message: String): Unit = withContext(dispatcher) {
+        val (headSha, treeSha) = branchHeadAndTree() ?: throw GitHubAssetStoreException("Repository is empty", HttpURLConnection.HTTP_NOT_FOUND, "")
+        val identity = "{\"name\":\"${committerName.escapeJson()}\",\"email\":\"${committerEmail.escapeJson()}\"}"
+        val commitSha = postForSha(
+            "git/commits",
+            "{\"message\":\"${message.escapeJson()}\",\"tree\":\"$treeSha\",\"parents\":[],\"author\":$identity,\"committer\":$identity}",
+        )
+        if (branchHeadAndTree()?.first != headSha) {
+            throw GitHubAssetStoreException("Branch moved during history cleanup", HttpURLConnection.HTTP_CONFLICT, "")
+        }
+        val update = execute(
+            GitHubHttpRequest(
+                method = "PATCH",
+                url = gitUrl("git/refs/heads/${encodedBranch()}"),
+                headers = jsonHeaders(),
+                body = "{\"sha\":\"$commitSha\",\"force\":true}".toByteArray(Charsets.UTF_8),
+            ),
+        )
+        LastSyncCommits.remove(cacheScope)
+        if (update.statusCode != HttpURLConnection.HTTP_OK) {
+            throw GitHubAssetStoreException("GitHub history cleanup failed", update.statusCode, update.safeBodyText())
+        }
+    }
+
+    /** The branch's head commit and its tree, or null for an empty repository. */
+    private suspend fun branchHeadAndTree(): Pair<String, String>? {
+        val branch = executeRead(GitHubHttpRequest(method = "GET", url = gitUrl("branches/${encodedBranch()}"), headers = jsonHeaders()))
+        when {
+            branch.statusCode == HttpURLConnection.HTTP_NOT_FOUND || branch.isEmptyRepository() -> return null
+            branch.statusCode != HttpURLConnection.HTTP_OK ->
+                throw GitHubAssetStoreException("GitHub branch lookup failed", branch.statusCode, branch.safeBodyText())
+        }
+        val branchText = branch.bodyText()
+        val head = branchText.extractJsonString("sha")?.takeIf { it.matches(GitHubObjectShaRegex) }
+        val tree = BranchTreeShaRegex.find(branchText)?.groupValues?.get(1)
+        if (head == null || tree == null) {
+            throw GitHubAssetStoreException("GitHub branch response was missing its commit", branch.statusCode, branch.safeBodyText())
+        }
+        return head to tree
     }
 
     private suspend fun postBlob(bytes: ByteArray): String =
@@ -1218,6 +1268,7 @@ private const val HeaderLineOverhead = 4
 private val RepositoryPrivateRegex = Regex("""^\s*\{.*?"private"\s*:\s*(true|false)""", RegexOption.DOT_MATCHES_ALL)
 private val SyncDocumentPathRegex = Regex("^[A-Za-z0-9._/-]{1,240}$")
 // Any slice may be zipped (the compact snapshot format); which names are slices is checked when a manifest is read.
+private const val ParallelBlobUploads = 4
 private val CompressedSlicePathRegex = Regex("^vayana/snapshot-slices/[1-9][0-9]*/[a-z0-9-]+\\.zip$")
 private val BranchTreeShaRegex = Regex(""""tree"\s*:\s*\{\s*"sha"\s*:\s*"([a-f0-9]{40,64})"""")
 private val SnapshotSliceDirectoryPathRegex = Regex("^vayana/snapshot-slices/[1-9][0-9]*$")

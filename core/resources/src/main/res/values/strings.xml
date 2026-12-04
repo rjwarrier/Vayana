@@ -1772,6 +1772,17 @@
     <string name="sync_error_github_rejected">GitHub rejected this change. Sync again; if it keeps happening, check Diagnostics.</string>
     <string name="sync_error_github_unavailable">GitHub is having trouble right now. Try again in a few minutes.</string>
     <string name="sync_retry_upload">Upload interrupted (%1$s). Trying again, attempt %2$d of %3$d…</string>
+    <string name="settings_sync_history_title">Sync repository history</string>
+    <string name="settings_sync_history_subtitle">GitHub keeps every snapshot ever synced. Clearing that history keeps your current books, notes and progress and lets the repository shrink.</string>
+    <string name="settings_sync_history_action">Clear sync history</string>
+    <string name="settings_sync_history_confirm_title">Clear sync history?</string>
+    <string name="settings_sync_history_confirm_body">The repository will keep only its current files, as one commit. Older snapshots in its history are removed for good, and this cannot be undone. Make sure no other device is syncing right now. GitHub frees the space when it next cleans up the repository, which can take a while.</string>
+    <string name="settings_sync_history_confirm_yes">Clear history</string>
+    <string name="settings_sync_history_done">History cleared. The repository now holds only its current files.</string>
+    <string name="settings_sync_history_missing_config">Set up GitHub sync first.</string>
+    <string name="settings_sync_history_branch_moved">Another device synced while this ran, so nothing was changed. Try again once it has finished.</string>
+    <string name="settings_sync_history_failed">Could not clear the sync history.</string>
+    <string name="sync_retry_when_online">No connection. Sync will start again by itself once you’re back online.</string>
     <string name="sync_retry_download">Download interrupted (%1$s). Trying again, attempt %2$d of %3$d…</string>
     <string name="sync_retry_cause_cut_short">upload cut short</string>
     <string name="sync_retry_cause_refused">GitHub refused it</string>
