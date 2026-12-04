@@ -125,7 +125,7 @@ The Library combines the catalog with a reading dashboard:
 - **Today** shows progress toward the daily reading goal and due review items.
 - **Continue reading** returns to the most recently active locally available book.
 - **Suggestions to read** uses current library context to surface related books.
-- Status filters include **All**, **Reading**, **Finished**, **Not started**, **Paused**, and **Did not finish**.
+- Status filters include **All**, **Reading**, **Finished**, **Not started**, **Paused**, and **Did not finish**. A finished book you read again later counts as **Reading** until you reach its end again; its original finish date is kept for your yearly statistics.
 - Search matches title, author, and description.
 - Grid/list display, sorting, shelves, series, Read Next, and other filters help organize larger libraries.
 
@@ -366,7 +366,7 @@ Choose **Week**, **Month**, **Year**, or **All time** at the top of Stats. The m
 The cards below are grouped:
 
 - **Reading:** streak and daily goal, **When you read** (time of day, weekday, and average and longest session), **Listened vs read**, **Most read** books, **Devices**, reading activity, and pace toward finishing the current book
-- **Books:** Year in books with **See your year**, a shareable summary of the year; reading records; reading habits; authors and series; and tags ranked by reading time
+- **Books:** Year in books with **See your year**, a shareable summary of the year in a full-screen editor with six layouts, real covers or styled placeholders, and only the books finished that year; reading records; reading habits; authors and series; and tags ranked by reading time
 - **Notes & words:** a highlight to revisit, notes and highlights, **Words you looked up**, vocabulary growth, and vocabulary review
 - **Library:** library totals, average progress, and storage used by books, covers, notes/quotes, dictionaries, fonts, and cache
 
@@ -441,7 +441,13 @@ GitHub sync uses a repository controlled by you. It can synchronize:
 
 Book and cover assets are encrypted with AES-GCM using the sync passphrase before upload. The GitHub token is stored on the device. Lightweight progress sync can run during reading, while full sync reconciles library state and assets. Only changed data is uploaded, so a sync with nothing new takes about a second, and **Settings → Help and about → Data usage** shows what each sync sent and received.
 
-Every device that shares a repository needs Vayana 0.93 or newer: older versions cannot read its compact sync format.
+Every device that shares a repository needs the same Vayana version. Versions after 0.95 store community quotes in 16 files grouped by book and positions pushed while reading in a small file of their own; a device on 0.95 or older misses what is saved there. After a sync, Vayana names any device that last synced with an older version so you can update it, then run one full sync on that device.
+
+**Sync in the background** (**Settings → Sync**, on by default) runs a full sync every few hours on Wi-Fi when the battery isn't low, and once the phone is back online after a sync failed for lack of a connection, even with Vayana closed. A full sync started from the app that fails because the connection dropped also tries again by itself once the phone is back online.
+
+While a sync runs, its sheet shows each step, any retries, and failures in plain words; you can hide it and the sync carries on.
+
+**Sync repository history** (**Settings → Sync**) shows the repository's size on GitHub, including its history. Every change to the library is kept in Git history, so the repository grows over time; the size turns red as it nears 1 GB and Vayana sends a notification once it passes it. **Clear sync history** replaces the repository's history with a single commit of its current files. Nothing Vayana reads changes, and other devices keep syncing normally; GitHub frees the space when it next cleans up the repository, which can take from hours to days, so the size shown may not drop at once.
 
 Important setup rules:
 
@@ -604,6 +610,8 @@ Diagnostic logs stay on the device until you explicitly copy/share or clear them
 - Ensure the token has access to the configured repository.
 - Use the same passphrase on every device.
 - Open Diagnostics and share the redacted sync event if the error remains unclear.
+- If Vayana says another device last synced with an older version, update Vayana on that device and run a full sync there.
+- If the repository has grown large, use **Clear sync history** in **Settings → Sync**, then allow GitHub time to reclaim the space.
 
 ### Statistics look incomplete
 
@@ -629,7 +637,8 @@ Diagnostic logs stay on the device until you explicitly copy/share or clear them
 - Password-protected PDFs are unsupported.
 - Physical-book contents and PDF page text are not part of full-book indexing.
 - Vendor-specific E-Ink refresh SDKs are not integrated.
-- Git history may retain encrypted files in older sync commits after a permanent cloud deletion unless repository history is rewritten.
+- Git history may retain encrypted files in older sync commits after a permanent cloud deletion until **Clear sync history** is used and GitHub cleans up the repository.
+- Background sync timing is decided by Android and can be delayed when the phone is idle or saving battery.
 - Online catalog, enrichment, lookup, translation, and sync features depend on third-party service availability.
 
 ## Related documentation

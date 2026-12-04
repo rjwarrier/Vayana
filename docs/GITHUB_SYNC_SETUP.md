@@ -9,7 +9,7 @@ This guide creates a dedicated private repository, gives Vayana access only to t
 You need:
 
 - A GitHub account
-- Vayana 0.93 or newer on each Android device (older versions cannot read the compact sync format)
+- The same Vayana version on each Android device (a device on 0.95 or older misses quotes and positions saved by newer versions)
 - A strong sync passphrase that you can enter on every device
 - About 10 minutes for the initial setup
 
@@ -126,7 +126,10 @@ Repeat these steps for each additional device, giving every device a different n
 - If two devices report different positions, the conflict dialog shows the sync time and device name so you can choose the correct position.
 - Only changed data is uploaded. **Settings** → **Help and about** → **Data usage** shows what each sync sent and received.
 - Each device's name is recorded with its reading sessions for the **Devices** card in Stats. Sessions from before 0.93 are credited once from the repository's commit history, the next time the device is on Wi-Fi.
-- Permanently deleted encrypted files may remain in older Git commits unless the repository history is rewritten.
+- **Sync in the background** (on by default) runs a full sync every few hours on Wi-Fi when the battery isn't low, and once the phone is back online after a sync failed offline, even with Vayana closed.
+- A full sync that fails because the connection dropped tries again by itself once the phone is back online.
+- Only files that changed are uploaded, but Git keeps every earlier version, so the repository grows. **Settings** → **Sync** → **Sync repository history** shows its size and warns as it nears 1 GB. **Clear sync history** keeps only the current files; GitHub frees the space when it next cleans up the repository, which can take a while.
+- Permanently deleted encrypted files may remain in older Git commits until the history is cleared.
 
 For the cleanest results, let one device finish syncing before starting a sync on another device.
 
@@ -140,7 +143,10 @@ For the cleanest results, let one device finish syncing before starting a sync o
 | **404 / not found** | Check the owner, repository name, branch, selected repository access, and whether the token can access a private repository. |
 | **Upload rejected or protected branch error** | Use a dedicated branch that does not require pull requests, reviews, or signed commits for every change. |
 | **Import or decryption fails** | Enter the exact passphrase used to export the setup and encrypt the existing cloud assets. Passphrases are case-sensitive. |
-| **A device stopped syncing after another was updated** | Update every device that shares the repository to Vayana 0.93 or newer. |
+| **A device stopped syncing after another was updated** | Update every device that shares the repository to the same Vayana version, then run a full sync on it. |
+| **"…last synced with an older Vayana"** | Update Vayana on the named device and run one full sync there; it then reads and writes the current format. |
+| **Repository size keeps growing** | Use **Clear sync history**. The size GitHub reports drops only after GitHub's own cleanup, which can take hours to days. |
+| **Background sync didn't run** | Check that **Sync in the background** is on, the phone is on Wi-Fi and not in battery saver. Android decides the exact time. |
 | **Both devices show the same device name** | Rename each device in **Settings** before the next sync. |
 | **A conflict dialog appears** | Compare the displayed position, sync time, and device name, then choose the version you want to keep. |
 

@@ -118,6 +118,18 @@ Prevent sync's own writes from creating an endless scheduling loop; schedule aga
 
 Show first-join counts for books, annotations, shelves, sessions, and vocabulary. An unexpectedly empty device offers download remote or explicitly propagate intentional deletion. Never let a background worker choose. Retry transient network/server failures and bounded throttles; stop retries for auth, permissions, public repositories, incompatible schema, history changes, and required user choices.
 
+### As implemented (sync format 2)
+
+- The latest pointer `vayana/snapshot-latest.json` carries `sliceVersion: 2`, the publishing `appBuild` and device label, and a `slices` map from key to path under `vayana/snapshot-slices/<exportedAt>/`. Slices are zipped JSON.
+- Community quotes are split into 16 shards (`communityQuotes.0` … `communityQuotes.f`, files `community-quotes-<hex>.zip`) by `floorMod(bookSyncId.hashCode(), 16)`. The legacy single `communityQuotes` key is read but never written. All shards share one change counter.
+- Positions pushed between full syncs go to a `readingProgress` overlay slice (`reading-progress.zip`) instead of rewriting `books.zip`; readers apply it on top of books with newer-wins rules. A full publish that rewrites books drops the overlay; one that keeps the books file carries it forward.
+- Every publish is one Git commit (blobs, tree, commit, fast-forward-only ref update guarded by the pointer's blob SHA); a racing writer gets a 409 and re-reads. Up to four blobs upload in parallel, and blob/tree/commit writes retry after a cut-off upload.
+- Pruning keeps the newest three slice folders whole and deletes, file by file, anything older that the new pointer doesn't reference, in the same commit.
+- A device publishing an older `sliceVersion` is reported to the others after their next sync, naming its device and build.
+- Background: a unique periodic WorkManager job (6 h, unmetered, battery not low) runs the same full sync as the button, skipping when one completed in the last 4.5 h; a one-time network-constrained job completes a full sync that failed offline.
+- **Clear sync history** writes a parentless commit of the current tree and force-updates the branch, refusing if the branch moved in between. The repository's reported size (GitHub's `size`, lazily updated) is checked at most every 6 h after a full sync, with a notification at most every 3 days past 1 GB.
+- `WholeSyncTest` exercises publish, progress push, cross-device reads, pruning and a refused racing push against a stateful in-memory GitHub.
+
 ## 8. History, recovery, and restore semantics
 
 List commits affecting the snapshot in pages of 100, with lazy verified/decrypted inspection. Commit titles use a best-effort device label and book/annotation counts; arbitrary historical commits remain visible. Restore stays disabled until validation succeeds. Keep up to 25 local recovery points, removing old ones only after the new point is durably verified.

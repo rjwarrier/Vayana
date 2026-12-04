@@ -134,7 +134,7 @@ Use a GitHub repository you control to synchronize:
 - Home Library books and their reading data
 - Deletions and restores across devices
 
-Book and cover assets are encrypted with AES-GCM using your passphrase before upload. Lightweight progress sync can run while reading, and conflict messages identify the newer position with its sync time and device name. The sync setup itself can be exported as an encrypted transfer file for another device. Only changed data is uploaded, so a sync with nothing new takes about a second, and **Settings → Help & About → Data usage** shows what each sync sent and received.
+Book and cover assets are encrypted with AES-GCM using your passphrase before upload. Lightweight progress sync can run while reading, and conflict messages identify the newer position with its sync time and device name. The sync setup itself can be exported as an encrypted transfer file for another device. Only changed data is uploaded, so a sync with nothing new takes about a second, and **Settings → Help & About → Data usage** shows what each sync sent and received. Full syncs can also run in the background every few hours on Wi-Fi and retry by themselves once the phone is back online. **Settings → Sync** shows the repository's size, warns as it nears 1 GB, and can clear its history.
 
 Follow the [step-by-step GitHub sync setup guide](docs/GITHUB_SYNC_SETUP.md) to create a private repository, configure a least-privilege token, connect the first device, and add more devices safely.
 
@@ -193,7 +193,7 @@ Release certificate SHA-256
 - **Readable ebook formats:** [EPUB](docs/USER_GUIDE.md#reading-epub-books) and [PDF](docs/USER_GUIDE.md#reading-pdf-books). Scanned PDFs without a text layer support viewing, zoom and bookmarks, but not text selection. [Physical books](docs/USER_GUIDE.md#offline-physical-borrowed-and-other-books) can be tracked without a file.
 - **Online access:** Core reading, notes, dictionary and statistics work locally. [Project Gutenberg](docs/USER_GUIDE.md#download-free-books-from-project-gutenberg), [OPDS](docs/USER_GUIDE.md#connect-an-opds-catalog), Goodreads enrichment, cover browsing, translation, Wiktionary/Wikipedia lookups, dictionary downloads and [GitHub sync](docs/USER_GUIDE.md#github-sync) require internet access when used; selected text is sent to an online provider only when you choose that action. See the [privacy and online-services guide](docs/USER_GUIDE.md#privacy-and-online-services).
 - **E‑Ink refresh:** [Portable E‑Ink behavior](docs/USER_GUIDE.md#e-ink-display-profile) is implemented. Vendor-specific refresh modes such as Onyx/Boox SDK modes are not yet integrated.
-- **Cloud history:** Permanently deleted encrypted files may remain in older commits of the GitHub sync repository because Git history is immutable unless rewritten. See [current limitations](docs/USER_GUIDE.md#current-limitations).
+- **Cloud history:** Permanently deleted encrypted files may remain in older commits of the GitHub sync repository until **Clear sync history** is used and GitHub cleans up the repository. See [current limitations](docs/USER_GUIDE.md#current-limitations).
 
 ## Build from source
 
