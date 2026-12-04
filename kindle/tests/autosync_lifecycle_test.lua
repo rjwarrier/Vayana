@@ -313,6 +313,46 @@ local second={ui={menu={registerToMainMenu=function()end}}};setmetatable(second,
 assert(prompt==nil,"Companion check was offered twice in one start")
 data.selftest_version="0.1.0-preview"
 print("PASS: upload interval, background workers, cancellable downloads, removal, prefetch and startup check prompt")
+-- Sleep during a download kills it, removes partial files and releases uploads and the reading timer.
+local function upvalue(fn,wanted)
+ for i=1,80 do local name,value=debug.getupvalue(fn,i);if name==nil then break end;if name==wanted then return value end end
+end
+cleaned=false;completed=false
+fresh:progressJob("Downloading",function()return {}end,function()completed=true end,function()cleaned=true end)
+worker_pid=pid_counter
+assert(upvalue(fresh_plugin.progressJob,"active_jobs")==1,"Download did not hold uploads")
+fresh:onSuspend()
+assert(processes[worker_pid].done,"Sleep left the download running")
+runDelay(1)
+assert(cleaned and not completed,"Sleep left partial download files")
+assert(upvalue(fresh_plugin.progressJob,"active_jobs")==0,"A download stopped by sleep kept uploads paused")
+assert(shown:find("stopped before it finished",1,true),"The stopped download was not explained")
+fresh:onResume()
+assert(fresh:background("foreground",function()end,function()end),"A stopped download blocked the next one")
+worker_pid=pid_counter;processes[worker_pid].fn(worker_pid,worker_pid);processes[worker_pid].done=true;runDelay(1)
+-- Prefetch looks only at the three most recent unfinished books.
+lfs_stub.attributes=function(path)if tostring(path):find("missing",1,true) then return nil end;return "file" end
+local recent={}
+for i=1,3 do recent[i]={syncId="r"..i,title="R"..i,format="EPUB",fileAsset={sha256="present"..i},lastReadAt=100-i,readingPercent=.5}end
+recent[4]={syncId="old",title="Old",format="EPUB",fileAsset={sha256="missing-old"},lastReadAt=1,readingPercent=.5}
+local before_recent=pid_counter
+fresh:prefetchReading({commit="fixture-commit",library=recent})
+assert(pid_counter==before_recent,"Prefetch reached past the three most recent books")
+lfs_stub.attributes=real_attributes
+-- The first file manager start removes partial files left by a killed worker.
+local deleted={}
+lfs_stub.dir=function(folder)
+ local names={".","..","slices","a.encrypted.part","b.plain.part","book.prefetch.encrypted.part","library.json","c.png","c.png.tmp"}
+ local i=0;return function()i=i+1;return names[i]end
+end
+os.remove=function(path)deleted[#deleted+1]=path;return true end
+local cleaning_plugin=package.preload["main_for_test"]()
+local cleaner={ui={menu={registerToMainMenu=function()end}}};setmetatable(cleaner,{__index=cleaning_plugin});cleaner:init()
+os.remove=real_remove;lfs_stub.dir=nil
+local joined=table.concat(deleted,",")
+assert(joined:find("a.encrypted.part",1,true) and joined:find("book.prefetch.encrypted.part",1,true) and joined:find("c.png.tmp",1,true),joined)
+assert(not joined:find("library.json",1,true) and not joined:find("slices",1,true) and not joined:find("c.png,",1,true),joined)
+print("PASS: downloads stopped by sleep release the reader, prefetch window and stale partial cleanup")
 
 dofile=old_dofile
 os.time=original_time

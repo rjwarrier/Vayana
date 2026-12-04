@@ -55,7 +55,10 @@ function Client:request(method, endpoint, body, maximum, output_file, raw)
     end
     if code < 200 or code >= 300 then
         if output_file then os.remove(output_file) end
-        if code == 409 or code == 422 then error("SYNC_RACE", 0) end
+        -- Only a rejected non-forced ref update means another device committed first; a 422 from
+        -- tree or commit creation is a validation failure that retrying cannot fix.
+        if (code == 409 or code == 422) and method == "PATCH" and endpoint:match("^git/refs/") then error("SYNC_RACE", 0) end
+        if code == 409 or code == 422 then error("GitHub rejected the sync update (HTTP " .. code .. ")", 0) end
         local reason = ({ [401] = "The GitHub token was rejected", [403] = "GitHub denied access or its rate limit was reached",
             [404] = "The repository, branch, or synced file was not found" })[code]
         error(reason or ("GitHub returned HTTP " .. code), 0)

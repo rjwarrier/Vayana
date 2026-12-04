@@ -32,6 +32,7 @@ local PREFETCH_BOOKS = 3
 -- Named background subprocesses (covers, prefetch, foreground downloads); never serialized.
 local background = {}
 local check_prompted = false
+local parts_cleaned = false
 -- Shared in process by the file manager and reader plugin instances; never serialized.
 local session, pending_open
 local connection_loaded=false
@@ -78,7 +79,22 @@ function Vayana:init()
     self.ui.menu:registerToMainMenu(self)
     if not self.ui.document then
         self:scheduleAutoSync(false)
-        self:promptCompanionCheck()
+        self:removeStaleParts()
+        UIManager:nextTick(function() self:promptCompanionCheck() end)
+    end
+end
+
+-- Workers killed by sleep, lock or a KOReader exit can leave partial downloads behind. No worker is
+-- running yet when the first file manager starts, so anything partial is stale.
+function Vayana:removeStaleParts()
+    if parts_cleaned or next(background) or auto_worker then return end
+    parts_cleaned = true
+    for _, folder in ipairs({ self.cache_dir, self.cover_dir }) do
+        pcall(function()
+            for name in lfs.dir(folder) do
+                if name:match("%.part$") or name:match("%.png%.tmp$") then os.remove(folder .. "/" .. name) end
+            end
+        end)
     end
 end
 
@@ -256,7 +272,8 @@ end
 
 -- Run task in a KOReader subprocess without blocking reading. Results must stay small: the parent
 -- reads the pipe only after the child exits. done(result, ok, reason) runs on the UI loop.
-function Vayana:background(name,task,done,timeout)
+-- stopped() runs after the process exits when stopBackground() ends it (sleep, lock, cancel, timeout).
+function Vayana:background(name,task,done,timeout,stopped)
     if background[name] then return false end
     local ffiutil=require("ffi/util")
     local spawned,pid,fd=pcall(ffiutil.runInSubProcess,function(_,output_fd)
@@ -266,7 +283,7 @@ function Vayana:background(name,task,done,timeout)
         ffiutil.writeToFD(output_fd,encoded and text or json.encode({ok=false,reason="Invalid background result"}),true)
     end,true)
     if not spawned or not pid then return false end
-    local worker={pid=pid,fd=fd,started=os.time()}
+    local worker={pid=pid,fd=fd,started=os.time(),stopped=stopped}
     background[name]=worker
     worker.poll=function()
         if worker.cancelled then return end
@@ -299,6 +316,7 @@ function Vayana:stopBackground(name,after)
             collect=function()
                 if ffiutil.isSubProcessDone(worker.pid) then
                     if worker.fd then ffiutil.readAllFromFD(worker.fd);worker.fd=nil end
+                    if worker.stopped then pcall(worker.stopped) end
                     if after then pcall(after) end
                 else UIManager:scheduleIn(1,collect) end
             end
@@ -335,8 +353,8 @@ function Vayana:removeDownload(book,path)
         ok_text="Remove",
         ok_callback=function()
             local removed=os.remove(path)
-            self:message(removed and "Download removed." or "Could not remove the download. Check Kindle storage.")
             self:browse()
+            self:message(removed and "Download removed." or "Could not remove the download. Check Kindle storage.")
         end,
         cancel_callback=function()self:bookDetails(book)end,
     })
@@ -582,10 +600,11 @@ function Vayana:prefetchReading(state)
     if suspended or not session or not self:prefetchEnabled() or not NetworkMgr:isOnline() or background.prefetch then return end
     local downloaded = {}
     for _, book in ipairs(state.library) do local path = self:bookPath(book); downloaded[path] = self:isDownloaded(path) end
-    local wanted = {}
+    local wanted, considered = {}, 0
     for _, book in ipairs(Library.select(state.library, { filter = "reading", sort = "recent" }, downloaded,
         self.bindings, function(book) return self:bookPath(book) end)) do
-        if #wanted >= PREFETCH_BOOKS then break end
+        considered = considered + 1
+        if considered > PREFETCH_BOOKS then break end
         if not downloaded[self:bookPath(book)] then wanted[#wanted + 1] = book end
     end
     if #wanted == 0 then return end
@@ -604,7 +623,12 @@ function Vayana:prefetchReading(state)
             UIManager:show(InfoMessage:new{ text = "Downloaded " .. count .. (count == 1 and " book" or " books")
                 .. " you are reading for offline use.", timeout = 4 })
         end
-    end, 1800)
+    end, 1800, function()
+        for _, book in ipairs(wanted) do
+            local encrypted, partial = self:partPaths(book, ".prefetch")
+            os.remove(encrypted); os.remove(partial)
+        end
+    end)
 end
 
 -- Like job(), but polls a progress callback and updates the message while the subprocess runs.
@@ -629,8 +653,8 @@ function Vayana:progressJob(title, task, done, cleanup, progress)
             message=nil
             if finished then return end
             finished=true
-            self:stopBackground("foreground", function() if cleanup then cleanup() end end)
             finish()
+            self:stopBackground("foreground")
         end }
         UIManager:show(message)
     end
@@ -639,9 +663,10 @@ function Vayana:progressJob(title, task, done, cleanup, progress)
         if finished then return end
         local ok, text = pcall(progress)
         if ok and text then show(title .. "\n" .. text) end
-        UIManager:scheduleIn(2, tick)
+        UIManager:scheduleIn(4, tick)
     end
-    if progress then UIManager:scheduleIn(2, tick) end
+    -- E-ink redraws are slow and visible; refresh the message every few seconds only.
+    if progress then UIManager:scheduleIn(4, tick) end
     local started = self:background("foreground", task, function(result, ok, reason)
         if finished then return end
         finished=true
@@ -649,7 +674,15 @@ function Vayana:progressJob(title, task, done, cleanup, progress)
         if cleanup then pcall(cleanup) end
         finish()
         if ok then done(result) else self:message(self:friendlyError(reason)) end
-    end, 1800)
+    end, 1800, function()
+        -- Ended by a tap, sleep, lock or timeout: remove partial files and release the reader.
+        if cleanup then pcall(cleanup) end
+        if finished then return end
+        finished=true
+        close()
+        finish()
+        self:message("The download stopped before it finished. Open the book again to retry.")
+    end)
     if not started then
         finished=true;close();finish()
         self:message("Another download is still running. Try again in a moment.")
@@ -837,6 +870,8 @@ function Vayana:cycleAutoMinutes()
     end
     self.settings:saveSetting("auto_sync_minutes", next_value)
     self.settings:flush()
+    if auto_task then UIManager:unschedule(auto_task); auto_task = nil end
+    self:scheduleAutoSync(false)
     self:message("Automatic uploads now happen at most every " .. next_value .. (next_value == 1 and " minute" or " minutes")
         .. ". Closing a book still sends right away. Fewer uploads save battery and keep the sync repository small.")
 end

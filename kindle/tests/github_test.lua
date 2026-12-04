@@ -19,6 +19,14 @@ test("response bound", function()
     local ok,reason=pcall(function() client():request("GET","unused",nil,1) end)
     assert(not ok and tostring(reason):find("exceeds",1,true))
 end)
+test("only a rejected ref update is a sync race", function()
+    MockResponseCode=422;MockResponseBody="{}"
+    local ok,reason=pcall(function()client():request("PATCH","git/refs/heads/main",{sha="x"},100)end)
+    assert(not ok and reason=="SYNC_RACE")
+    ok,reason=pcall(function()client():request("POST","git/trees",{tree={}},100)end)
+    assert(not ok and reason~="SYNC_RACE" and tostring(reason):find("HTTP 422",1,true),"Tree validation error was retried as a race")
+    MockResponseCode=200
+end)
 test("no error-body credential echo", function()
     MockResponseCode=403;MockResponseBody="secret-response-do-not-echo"
     local ok,reason=pcall(function() client():request("GET","unused",nil,100) end)

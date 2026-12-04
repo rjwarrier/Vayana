@@ -6,7 +6,7 @@ This preview adds a small Vayana library and sync panel to KOReader on Kindle. K
 
 Kindle Paperwhite 3, firmware 5.16.2.1.1, with a confirmed jailbreak and KOReader. EPUB position exchange needs KOReader's newer `getEPubCFI` / `getPageEPubCFI` APIs. The installed stable v2026.07.1 lacks these. The user approved installing official nightly `v2026.07.2-362-g98d22cc_2026-11-29_kindlepw2`; its archive checksum and installed files were verified. A complete stable backup remains under ignored `build/kindle/backups/koreader-stable-v2026.07.1/`.
 
-## Focused library interface (0.4.0 preview)
+## Focused library interface (0.4.1 preview)
 
 Open **Tools → Vayana → Open Vayana library** for the book-card grid. The screen includes Continue Reading, All books / Reading / Downloaded views, title/author search, recent/title sorting, grid/list switching, and paged navigation. Tap a book for Download and read / Open book, or Remove download to free space (reading progress is kept). Downloads show their progress and can be cancelled. Cached downloads open offline.
 
@@ -100,3 +100,14 @@ Foreground network waits are excluded from reading time. Cancellation/errors rel
 - **Version.** The plugin version lives in `_meta.lua` and is sent in the GitHub User-Agent.
 
 Host tests cover the slice cache, inline tree publication, race retry, orphan detection, download progress text, background workers, download cancellation and cleanup, removal, prefetch selection and the startup prompt. All of these still need confirmation on the Kindle.
+
+## Debug pass, 0.4.1
+
+- A download stopped by sleep, Lock connection or Forget saved connection no longer leaves its progress message up and uploads and reading time paused until restart. Its partial files are removed and a message explains it stopped.
+- Partial files left by a worker that KOReader or the Kindle killed are removed at the next start.
+- Background download of books you're reading looks only at your three most recent unfinished books, as described, instead of reaching further back past downloaded ones.
+- Only a rejected branch update counts as another device syncing at the same time. A GitHub validation error is reported as such instead of being retried and described as a sync race.
+- Changing the upload interval takes effect immediately instead of after the already scheduled upload.
+- Download progress refreshes every four seconds to limit e-ink redraws. After Remove download, its confirmation shows on top of the library.
+- The startup Check companion prompt waits until KOReader has finished starting.
+- `_meta.lua` no longer sets `name`, which KOReader ignores and warned about at every start.
