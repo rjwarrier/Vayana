@@ -214,6 +214,31 @@ assert(pid_counter==old_pid and fresh.awaiting_resume and not fresh.reading_time
 assert(prompt.cancel_callback);prompt.cancel_callback()
 assert(not fresh.awaiting_resume and fresh.reading_timer,"Dismissing cloud resume left the reader paused")
 print("PASS: reading recovery after worker errors, network-wait exclusion, cached/cloud opening and keep-Kindle resolution")
+-- Without a passed companion check, uploads hold and the status explains why; a passing check releases them.
+local shown
+function fresh:message(text)shown=text end
+data.selftest_version=nil
+data.position_queue[doc.file]={repository="reader/library/main",syncId="book",fileHash="hash",sha256="sha",
+ locator="epubcfi(/6/2!/4/20/1:0)",fraction=.2,capturedAt=now*1000,baseline=900,sequence=1}
+local held_pid=pid_counter
+fresh:flushAutoSync()
+assert(pid_counter==held_pid,"Uploads ran before the companion check passed")
+fresh:syncStatus()
+assert(shown:find("Check companion",1,true),"Sync status hid the missing companion check")
+data.auto_position_sync=true;fresh:toggleAutoSync();fresh:toggleAutoSync()
+assert(shown:find("Check companion",1,true),"Enabling automatic sync hid the missing companion check")
+local released
+function fresh:scheduleAutoSync(final)released=final end
+package.loaded["datastorage"].getDataDir=function()return "data"end
+local real_open=io.open
+io.open=function()return nil end
+function fresh:job(_,_,done)done("fixture report")end
+fresh:selfTest()
+io.open=real_open
+assert(data.selftest_version=="0.1.0-preview" and released==true,"A passing check did not release queued uploads")
+fresh:syncStatus()
+assert(not shown:find("Check companion",1,true),"Sync status still asked for a passed companion check")
+print("PASS: uploads held until the companion check passes, with the reason shown in sync status")
 
 dofile=old_dofile
 os.time=original_time

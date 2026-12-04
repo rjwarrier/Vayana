@@ -548,12 +548,20 @@ function Vayana:autoEnabled()
     return self.settings:readSetting("auto_position_sync",true)==true
 end
 
+-- Uploads, automatic or manual, wait until the on-device crypto check passes for this companion version.
+function Vayana:selfTestPassed()
+    return self.settings:readSetting("selftest_version")==SELFTEST_VERSION
+end
+
+local SELFTEST_NEEDED="Uploads are paused until the companion check passes. Run Check companion from Vayana's Connection panel; queued positions and reading time are kept."
+
 function Vayana:toggleAutoSync()
     local enabled=not self:autoEnabled()
     self.settings:saveSetting("auto_position_sync",enabled)
     self.settings:flush()
     if enabled then self:scheduleAutoSync(true) else self:stopAutomaticWorker() end
-    self:message(enabled and "Automatic reading sync is ON. Reading position and time are batched to at most one upload per minute while online. Offline changes stay queued."
+    self:message(enabled and ("Automatic reading sync is ON. Reading position and time are batched to at most one upload per minute while online. Offline changes stay queued."
+        ..(self:selfTestPassed() and "" or "\n\n"..SELFTEST_NEEDED))
         or "Automatic reading sync is OFF. Manual Send Kindle position also sends reading time.")
 end
 
@@ -564,6 +572,7 @@ function Vayana:syncStatus()
     local time_count=0;for _ in pairs(time_queue)do time_count=time_count+1 end
     text=text.."\nPending reading-time sessions: "..time_count
     if blocked>0 then text=text.."\nNeeds review: "..blocked..". Open the book and choose Resume cloud position or Send Kindle position to resolve it." end
+    if not self:selfTestPassed() then text=text.."\n"..SELFTEST_NEEDED end
     if not session then text=text.."\nUnlock your Android sync setup to send queued positions." end
     if self.settings:readSetting("last_auto_sync") then
         text=text.."\nLast reading sync: "..os.date("%d %b %H:%M",self.settings:readSetting("last_auto_sync"))
@@ -607,7 +616,7 @@ end
 
 function Vayana:flushAutoSync()
     if suspended or position_prompt or not self:autoEnabled() or auto_worker or not session or not NetworkMgr:isOnline()
-        or self.settings:readSetting("selftest_version")~=SELFTEST_VERSION then return end
+        or not self:selfTestPassed() then return end
     if active_jobs>0 then self:scheduleAutoSync(false);return end
     local repository=AutoSync.repository(session)
     local path,entry=AutoSync.next(position_queue,repository)
@@ -780,7 +789,7 @@ function Vayana:sendPosition(replace)
     if not document or not binding then self:message("Open a Vayana book first."); return end
     self:checkpointReadingTime(false,false)
     self:queueCurrentPosition()
-    if self.settings:readSetting("selftest_version") ~= SELFTEST_VERSION then
+    if not self:selfTestPassed() then
         self:message("Run Vayana → Check companion before sending your first reading position."); return
     end
     if binding.format ~= "PDF" and (binding.format ~= "EPUB" or not document.getEPubCFI) then
@@ -845,6 +854,8 @@ function Vayana:selfTest()
         self.settings:saveSetting("selftest_version", SELFTEST_VERSION)
         self.settings:flush()
         self:message(report)
+        -- Positions queued while the check was missing can upload now.
+        self:scheduleAutoSync(true)
     end)
 end
 

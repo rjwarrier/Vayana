@@ -24,7 +24,7 @@ Set **Tools → Vayana → Device name**, or **Library → Connection → Device
 2. Copy `vayana.koplugin/` into the Kindle's `koreader/plugins/` directory.
 3. Copy an Android **Settings → Sync → Transfer sync setup → Export** file to the Kindle. An existing compatible export has already been verified and copied as `/mnt/us/vayana-sync-settings.vayana-ghsync` on the target device.
 4. Safely eject and launch KOReader. Open **Vayana** in its tools menu.
-5. Run **Check companion**. It runs independent Java/JCE crypto fixtures on the actual Kindle and writes `koreader/vayana-self-test.txt`. Sending a position stays disabled until this check succeeds.
+5. Run **Check companion**. It runs independent Java/JCE crypto fixtures on the actual Kindle and writes `koreader/vayana-self-test.txt`. Sending positions and reading time, manual or automatic, stays paused until this check succeeds; Sync status says so, and anything queued meanwhile uploads once the check passes.
 6. Use **Import Android sync setup**, long-press the encrypted file, choose it, and enter the existing sync passphrase. Alternatively, **Refresh Vayana library** automatically offers to unlock the known export path.
 7. Refresh the library and select a book to download/open it.
 
