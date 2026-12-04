@@ -16,6 +16,7 @@ dofile=function(path)
  if path:match("/crypto.lua$")then return {fileHash=function()return "sha"end,randomId=function()random_counter=random_counter+1;return "fixture-session-"..random_counter end}end
  if path:match("/zip.lua$")then return {}end
  if path:match("/_meta.lua$")then return {version="test"}end
+ if path:match("/about.lua$")then return About end
  if path:match("/slicecache.lua$")then return {new=function()return {}end}end
  if path:match("/github.lua$")then return {new=function()return FakeClient end}end
  error("Unexpected file load: "..path)
@@ -353,6 +354,24 @@ local joined=table.concat(deleted,",")
 assert(joined:find("a.encrypted.part",1,true) and joined:find("book.prefetch.encrypted.part",1,true) and joined:find("c.png.tmp",1,true),joined)
 assert(not joined:find("library.json",1,true) and not joined:find("slices",1,true) and not joined:find("c.png,",1,true),joined)
 print("PASS: downloads stopped by sleep release the reader, prefetch window and stale partial cleanup")
+-- About shows live status, pauses reading while open, and returns from a QR code to itself.
+package.loaded["ui/widget/buttondialog"]={new=function(_,args)return args end}
+package.loaded["ui/widget/qrmessage"]={new=function(_,args)return args end}
+package.loaded["version"]={getShortVersion=function()return "2026.07.2-362"end}
+package.loaded["document/credocument"]={getPageEPubCFI=function()end}
+fresh.reader_ready=true;fresh.reading_paused=false
+fresh:about()
+local about_panel=prompt
+assert(about_panel.title:find("Vayana for Kindle",1,true) and about_panel.title:find("KOReader: 2026.07.2-362",1,true))
+assert(about_panel.title:find("Connection: Connected",1,true) and about_panel.title:find("Companion check: Passed",1,true))
+assert(fresh.reading_paused,"About did not pause the reading timer")
+about_panel.buttons[1][1].callback()
+assert(prompt.text=="https://github.com/rjwarrier/Vayana" and prompt.dismiss_callback)
+prompt.dismiss_callback()
+assert(prompt.title and prompt.title:find("Vayana for Kindle",1,true),"Closing the QR code did not return to About")
+prompt.buttons[3][1].callback()
+assert(not fresh.reading_paused,"Closing About left reading paused")
+print("PASS: about panel status, reading pause and QR links")
 
 dofile=old_dofile
 os.time=original_time

@@ -6,7 +6,7 @@ This preview adds a small Vayana library and sync panel to KOReader on Kindle. K
 
 Kindle Paperwhite 3, firmware 5.16.2.1.1, with a confirmed jailbreak and KOReader. EPUB position exchange needs KOReader's newer `getEPubCFI` / `getPageEPubCFI` APIs. The installed stable v2026.07.1 lacks these. The user approved installing official nightly `v2026.07.2-362-g98d22cc_2026-11-29_kindlepw2`; its archive checksum and installed files were verified. A complete stable backup remains under ignored `build/kindle/backups/koreader-stable-v2026.07.1/`.
 
-## Focused library interface (0.4.1 preview)
+## Focused library interface (0.4.2 preview)
 
 Open **Tools → Vayana → Open Vayana library** for the book-card grid. The screen includes Continue Reading, All books / Reading / Downloaded views, title/author search, recent/title sorting, grid/list switching, and paged navigation. Tap a book for Download and read / Open book, or Remove download to free space (reading progress is kept). Downloads show their progress and can be cancelled. Cached downloads open offline.
 
@@ -111,3 +111,7 @@ Host tests cover the slice cache, inline tree publication, race retry, orphan de
 - Download progress refreshes every four seconds to limit e-ink redraws. After Remove download, its confirmation shows on top of the library.
 - The startup Check companion prompt waits until KOReader has finished starting.
 - `_meta.lua` no longer sets `name`, which KOReader ignores and warned about at every start.
+
+## About, 0.4.2
+
+**Tools → Vayana → About Vayana for Kindle** (also in the Connection panel) shows the companion version, the KOReader version, whether EPUB position sync is supported, whether Check companion has passed, connection state (connected, locked or not set up), device name, automatic sync interval and the background download setting. It never shows the repository name, token or passphrase. **Source code**, **Kindle guide** and **Support development** open QR codes to scan with a phone; closing a QR code returns to About.

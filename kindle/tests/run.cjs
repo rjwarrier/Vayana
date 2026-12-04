@@ -47,6 +47,8 @@ execute(path.join(plugin, 'covers.lua'), 'Covers');
 execute(path.join(__dirname, 'covers_test.lua'));
 execute(path.join(plugin, 'autosync.lua'), 'AutoSync');
 execute(path.join(__dirname, 'autosync_test.lua'));
+execute(path.join(plugin, 'about.lua'), 'About');
+execute(path.join(__dirname, 'about_test.lua'));
 execute(path.join(plugin, 'library.lua'), 'Library');
 execute(path.join(__dirname, 'library_test.lua'));
 const connectionSource = fs.readFileSync(path.join(plugin, 'connection.lua'), 'utf8');

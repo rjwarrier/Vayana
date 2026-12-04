@@ -6,7 +6,7 @@ Target device: Kindle Paperwhite 3 (2015, Wi-Fi), firmware 5.16.2.1.1, jailbroke
 
 Never put the sync passphrase, GitHub token, sync repository name or any decrypted setup in source, logs, docs or GitHub. Credentials stay on the device (`koreader/settings/vayana-connection.json`, gitignored).
 
-## Current status (0.4.1 preview)
+## Current status (0.4.2 preview)
 
 Done and confirmed on the Kindle (with 0.1):
 
@@ -39,6 +39,7 @@ Not implemented: highlight/annotation exchange.
 
 ## Version history
 
+- **0.4.2: About panel.** Version, KOReader and sync status, with QR codes for source, guide and support.
 - **0.4.1: debug pass.** A download stopped by sleep or lock no longer leaves uploads and reading time paused; stale partial files are cleaned at start; prefetch window, sync-race detection, interval rescheduling and `_meta.lua` warning fixed. See `kindle/README.md`.
 - **0.4.0: lighter sync and download management.** See `kindle/README.md`. Upload frequency dropped from one commit per reading minute to one per 10 minutes by default.
 - **0.3.5: reading-flow debug pass.** Opening a cached book checks the latest cloud position when online. Continue Reading returns to the open document without re-rendering. Keep Kindle position accepts the reviewed cloud revision. Network waits are excluded from reading time.

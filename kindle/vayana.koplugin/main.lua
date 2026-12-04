@@ -25,6 +25,7 @@ local ReadingTime = dofile(directory .. "/readingtime.lua")
 local Connection = dofile(directory .. "/connection.lua")
 local Covers = dofile(directory .. "/covers.lua")
 local SliceCache = dofile(directory .. "/slicecache.lua")
+local About = dofile(directory .. "/about.lua")
 local shared_settings, shared_bindings, position_queue, time_queue
 local auto_task, auto_worker, active_jobs, last_auto_attempt = nil, nil, 0, 0
 local AUTO_MINUTES = { 1, 5, 10, 30 }
@@ -137,6 +138,7 @@ function Vayana:addToMainMenu(items)
         { text = "Sync status / pending positions", callback=function()self:syncStatus()end },
         { text = "Device name", callback = function() self:editDeviceName() end },
         { text = "Connection and checks", callback = function() self:connectionMenu() end },
+        { text = "About Vayana for Kindle", callback = function() self:about() end },
     } }
 end
 
@@ -156,8 +158,42 @@ function Vayana:connectionMenu()
         {{text="Check companion",callback=action(function()self:selfTest()end)}},
         {{text="Lock connection for this session",callback=action(function()self:lockConnection()end)}},
         {{text="Forget saved connection",callback=action(function()self:forgetConnection()end)}},
+        {{text="About Vayana for Kindle",callback=action(function()self:about()end)}},
         {{text="Back to library",callback=action(function()self:browse()end)}},
     }}
+    UIManager:show(panel)
+end
+
+function Vayana:aboutInfo()
+    local koreader, cfi = "unknown", false
+    pcall(function() koreader = require("version"):getShortVersion() end)
+    pcall(function() cfi = type(require("document/credocument").getPageEPubCFI) == "function" end)
+    local connection = session and "connected"
+        or (lfs.attributes(self.connection_path, "mode") == "file" and "locked") or "none"
+    return { version = VERSION, koreader = koreader, cfi = cfi, checked = self:selfTestPassed(),
+        connection = connection, device = self:deviceName(), interval = self:autoMinutes(),
+        auto = self:autoEnabled(), prefetch = self:prefetchEnabled() }
+end
+
+function Vayana:about()
+    self:onReadingPaused()
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local panel
+    local function close() if panel then UIManager:close(panel); panel = nil end end
+    local function qr(title, url)
+        return { text = title, callback = function()
+            close()
+            local QRMessage = require("ui/widget/qrmessage")
+            UIManager:show(QRMessage:new{ text = url, dismiss_callback = function() self:about() end })
+        end }
+    end
+    panel = ButtonDialog:new{ title = About.text(self:aboutInfo()), title_align = "left",
+        tap_close_callback = function() self:onReadingResumed() end,
+        buttons = {
+            { qr("Source code (QR)", About.SOURCE), qr("Kindle guide (QR)", About.GUIDE) },
+            { qr("Support development (QR)", About.SUPPORT) },
+            { { text = "Close", callback = function() close(); self:onReadingResumed() end } },
+        } }
     UIManager:show(panel)
 end
 
