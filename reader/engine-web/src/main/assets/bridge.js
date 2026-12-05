@@ -1021,6 +1021,36 @@ function goToFraction(fraction) {
     view?.goToFraction(fraction)
 }
 
+// Resume a saved or synced position: its CFI names the same text on every device, while a
+// fraction does not (KOReader's is by rendered page, foliate's by section size). The fraction
+// is only the fallback for a CFI this book cannot resolve.
+async function goToSavedLocation(cfi, fraction) {
+    if (!view) return
+    if (!fixedLayout && typeof cfi === 'string' && cfi.startsWith('epubcfi(')) {
+        // A renderer that collapses whitespace (KOReader) can count a character offset past
+        // the end of the source text node: the start of that node is then the closest point.
+        const candidates = [cfi]
+        const nodeStart = cfi.replace(/:\d+\)$/, ')')
+        if (nodeStart !== cfi) candidates.push(nodeStart)
+        let doc = null
+        for (const candidate of candidates) {
+            try {
+                const resolved = view.resolveNavigation(candidate)
+                const section = Number.isInteger(resolved?.index) ? view.book.sections[resolved.index] : null
+                if (!section) break
+                doc ??= await section.createDocument?.()
+                if (doc && typeof resolved.anchor === 'function' && resolved.anchor(doc)) {
+                    await view.goTo(candidate)
+                    return
+                }
+            } catch (error) {
+                post('log', { step: 'savedLocation', message: String(error && error.message || error) })
+            }
+        }
+    }
+    if (Number.isFinite(fraction) && fraction > 0) goToFraction(Math.min(fraction, 0.999))
+}
+
 async function goToPage(pageIndex) {
     if (!Number.isInteger(pageIndex) || pageIndex < 0 || !view) return
     await restorePageJumpLayout()
@@ -3860,7 +3890,7 @@ function reportPageText(index) {
         .catch(() => {})
 }
 
-window.VayanaReader = { open, refreshRecognizedText, setPageColors, setPdfLayout, next, prev, goLeft, goRight, goToFraction, preparePageJump, cancelPageJump, goToPage, goToHref, providePdfPassword, pageThumbnail, setReaderControlsGesture, applyStyle, setBionicReading, setPageTurnAnimation, setInkMarks, renderAnnotations, clearSelection, search, clearSearch, startSpeech, nextSpeechChunk, markSpeech, stopSpeech, chapterWordCounts, mergeRanges }
+window.VayanaReader = { open, refreshRecognizedText, setPageColors, setPdfLayout, next, prev, goLeft, goRight, goToFraction, goToSavedLocation, preparePageJump, cancelPageJump, goToPage, goToHref, providePdfPassword, pageThumbnail, setReaderControlsGesture, applyStyle, setBionicReading, setPageTurnAnimation, setInkMarks, renderAnnotations, clearSelection, search, clearSearch, startSpeech, nextSpeechChunk, markSpeech, stopSpeech, chapterWordCounts, mergeRanges }
 addEventListener('resize', () => {
     resetPageEstimate()
     applyReaderMargin(readerSideMarginPercent)

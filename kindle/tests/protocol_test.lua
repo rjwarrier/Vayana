@@ -82,6 +82,15 @@ end)
 test("CFI first page", function() assert(CFI.pageFor("epubcfi(/6/2!/4/1:0)",5,function(n)return "epubcfi(/6/2!/4/"..(n*2).."/1:0)" end)==1) end)
 test("CFI last page", function() assert(CFI.pageFor("epubcfi(/6/2!/4/100/1:0)",5,function(n)return "epubcfi(/6/2!/4/"..(n*2).."/1:0)" end)==5) end)
 test("missing native CFI", function() assert(CFI.pageFor("epubcfi(/6/2!/4/2/1:0)",5,function()return "" end)==nil) end)
+test("pages without a native CFI are stepped over", function()
+    -- Pages 40-45 are images with no CFI; the target sits on page 60 and on page 3.
+    local function page_cfi(n) if n>=40 and n<=45 then return "" end return "epubcfi(/6/2!/4/"..(n*2).."/1:0)" end
+    assert(CFI.pageFor("epubcfi(/6/2!/4/120/1:7)",100,page_cfi)==60)
+    assert(CFI.pageFor("epubcfi(/6/2!/4/6/1:7)",100,page_cfi)==3)
+    assert(CFI.pageFor("epubcfi(/6/2!/4/88/1:7)",100,page_cfi)==39)
+    local function failing(n) if n==50 then error("native failure") end return page_cfi(n) end
+    assert(CFI.pageFor("epubcfi(/6/2!/4/150/1:0)",100,failing)==75)
+end)
 test("PDF package CFI", function() assert(CFI.pdfLocator(12)=="epubcfi(/6/24)" and CFI.pdfPage("epubcfi(/6/24)",100)==12) end)
 test("PDF content CFI", function() assert(CFI.pdfPage("epubcfi(/6/24!/4/2/1:0)",100)==12) end)
 test("PDF odd package step", function() assert(CFI.pdfPage("epubcfi(/6/23)",100)==nil) end)

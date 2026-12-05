@@ -37,7 +37,7 @@ After one successful import/unlock, Vayana saves the repository, token and passp
 - While online and unlocked, position and reading time upload automatically at most every 10 minutes (adjustable) and when you close the book. Before switching back, **Send Kindle reading position** sends pending time as well. Then sync in Android Vayana.
 - A newer cloud position prompts before replacement. If another device commits during publication, the non-forced Git ref update fails; refresh and retry. No library-wide overwrite is performed.
 
-EPUB locations are standard source-document CFIs. The companion binary-searches KOReader page-start CFIs to find the page containing the incoming source location, rather than comparing renderer-dependent percentages. Resumption is at that KOReader page's start. PDF locations use Foliate's package-CFI page index and map to the printed PDF page. A source SHA-256 match is required before sending a position for a book.
+EPUB locations are standard source-document CFIs. The companion binary-searches KOReader page-start CFIs to find the page containing the incoming source location, rather than comparing renderer-dependent percentages. Resumption is at that KOReader page's start; pages with no exportable CFI (image pages) are stepped over. Android Vayana (from the build with this companion's 0.5.3) likewise reopens at the CFI; KOReader's percent counts rendered pages, so it is only a display value and a fallback there. PDF locations use Foliate's package-CFI page index and map to the printed PDF page. A source SHA-256 match is required before sending a position for a book.
 
 ## Automatic reading sync and Android statistics
 

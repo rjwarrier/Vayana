@@ -516,7 +516,16 @@ class ReaderViewModel @Inject constructor(
                             engine.goTo(NavTarget.ToLocator(Locator(cfi = "$chapter#page-$page", href = null, progression = 0f, chapterTitle = null)))
                         }
                     } else if (!fromStart && savedLocator != null && book.readingPercent > 0.001f) {
-                        engine.goTo(NavTarget.ToFraction(book.readingPercent.coerceIn(0f, 0.999f)))
+                        val fraction = book.readingPercent.coerceIn(0f, 0.999f)
+                        // The saved CFI, not the fraction: a position synced from KOReader carries
+                        // KOReader's page-based percent, which lands elsewhere in foliate's layout.
+                        engine.goTo(
+                            if (book.format != BookFormat.PDF && savedLocator.startsWith("epubcfi(")) {
+                                NavTarget.ToLocator(Locator(cfi = savedLocator, href = null, progression = fraction, chapterTitle = null))
+                            } else {
+                                NavTarget.ToFraction(fraction)
+                            },
+                        )
                     }
                     observeRemoteReadingProgress()
                     // The sync merge/prompt design intends a conflict to "surface... when the

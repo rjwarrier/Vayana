@@ -6,7 +6,7 @@ Target device: Kindle Paperwhite 3 (2015, Wi-Fi), firmware 5.16.2.1.1, jailbroke
 
 Never put the sync passphrase, GitHub token, sync repository name or any decrypted setup in source, logs, docs or GitHub. Credentials stay on the device (`koreader/settings/vayana-connection.json`, gitignored).
 
-## Current status (0.5.2 preview)
+## Current status (0.5.3 preview)
 
 Done and confirmed on the Kindle (with 0.1):
 
@@ -39,6 +39,7 @@ Host checks: `node kindle/tests/run.cjs` (see `kindle/README.md`). All suites pa
 
 ## Version history
 
+- **0.5.3: Positions land where they were read.** Android Vayana now reopens a book at its saved CFI rather than its percent, so a position from the Kindle (whose percent is by KOReader page, not by Foliate section size) opens on the right page; the percent is only the fallback for a CFI the book cannot resolve, and a KOReader offset past the source text opens at the start of that text. The Kindle steps past pages with no exportable CFI (image pages) instead of refusing to resume.
 - **0.5.2: Status bar items.** Session time (top bar by default), today's reading time on this Kindle and sync state (bottom bar) for Vayana books, each movable between top, bottom and off under Vayana → Status bar. They update as the bars redraw, so they add no e-ink refreshes.
 - **0.5.1: Reading time counts page turns.** Time counts only between page turns. A reader left open, a book opened and put down, or a woken Kindle adds nothing. A long gap counts as one typical page, and after the last turn at most one typical page counts (the median of recent page times). The once-a-minute checkpoint timer is gone. Opening a book or waking with one open sets the front light to a chosen level (6 by default; Vayana → Reading light). Faster highlight placement and a clear message when Android must be updated before highlights can upload.
 - **0.5.0: Highlights.** Two-way sync of highlights, underlines, notes, colours and deletions per book, with a three-way merge against the last synced state, a durable upload queue and placement of incoming passages by full-text search verified against the CFI. Goodreads quotes from the book's quote shard show as read-only underlines. See `kindle/README.md`.

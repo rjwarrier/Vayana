@@ -383,8 +383,15 @@ class FoliateBookEngine(private val webView: WebView, context: Context) : BookEn
             is NavTarget.ToFraction -> "window.VayanaReader.goToFraction(${target.fraction})"
             is NavTarget.ToPage -> "window.VayanaReader.goToPage(${target.pageIndex})"
             is NavTarget.ToHref -> "window.VayanaReader.goToHref(${JSONObject.quote(target.href)})"
-            is NavTarget.ToLocator -> target.locator.cfi
-                ?.let { "window.VayanaReader.goToHref(${JSONObject.quote(it)})" }
+            // A position with a fraction is a saved or synced one: the fraction is its fallback.
+            is NavTarget.ToLocator -> target.locator.cfi?.let { cfi ->
+                val fraction = target.locator.progression
+                if (cfi.startsWith("epubcfi(") && fraction > 0f && fraction.isFinite()) {
+                    "window.VayanaReader.goToSavedLocation(${JSONObject.quote(cfi)}, $fraction)"
+                } else {
+                    "window.VayanaReader.goToHref(${JSONObject.quote(cfi)})"
+                }
+            }
         } ?: return
         webView.evaluateJavascript(js, null)
     }

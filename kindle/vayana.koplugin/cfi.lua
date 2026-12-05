@@ -1,5 +1,5 @@
 -- Compare source-document EPUB CFIs, not renderer-specific page numbers.
-local C = {}
+local C = { PROBE = 8 }
 
 function C.steps(cfi)
     if type(cfi) ~= "string" or #cfi > 16384 or not cfi:match("^epubcfi%(.+%)$") then
@@ -62,17 +62,28 @@ function C.pageFor(target_cfi, page_count, page_cfi)
     if type(page_count) ~= "number" or page_count < 1 or page_count > 1000000 then
         return nil, "The book has not finished rendering"
     end
-    local low, high, result = 1, math.floor(page_count), 1
+    local low, high, result, compared = 1, math.floor(page_count), 1, false
+    -- A page with no exportable CFI (an image-only page, say) stands in with the next one that
+    -- has one: that start is at or after its own, so the search keeps its order.
+    local function steps_at(page)
+        for candidate = page, math.min(page + C.PROBE - 1, high) do
+            local ok, cfi = pcall(page_cfi, candidate)
+            local steps = ok and C.steps(cfi)
+            if steps then return steps end
+        end
+    end
     while low <= high do
         local page = math.floor((low + high) / 2)
-        local current = C.steps(page_cfi(page))
-        if not current then return nil, "KOReader cannot export this page's CFI" end
-        if C.compare(current, target) <= 0 then
+        local current = steps_at(page)
+        if current then compared = true end
+        if current and C.compare(current, target) <= 0 then
             result, low = page, page + 1
         else
+            -- Greater, or nothing exportable from here on: the target is in the earlier half.
             high = page - 1
         end
     end
+    if not compared then return nil, "KOReader cannot export this page's CFI" end
     return result
 end
 
