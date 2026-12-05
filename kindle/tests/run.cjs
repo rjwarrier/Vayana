@@ -50,6 +50,8 @@ execute(path.join(__dirname, 'readingtime_test.lua'));
 execute(path.join(__dirname, 'github_time_test.lua'));
 execute(path.join(plugin, 'covers.lua'), 'Covers');
 execute(path.join(__dirname, 'covers_test.lua'));
+execute(path.join(plugin, 'bulk.lua'), 'Bulk');
+execute(path.join(__dirname, 'bulk_test.lua'));
 execute(path.join(plugin, 'autosync.lua'), 'AutoSync');
 execute(path.join(__dirname, 'autosync_test.lua'));
 execute(path.join(plugin, 'about.lua'), 'About');

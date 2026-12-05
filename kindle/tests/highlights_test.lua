@@ -28,7 +28,8 @@ local remote = H.collect({
     } },
 }, { tombstones = { { syncId = "gone", entityType = "annotation", deletedAt = 5000 }, { syncId = "x", entityType = "shelf", deletedAt = 1 } } }, "book")
 assert(remote.personal.a and remote.personal.a.selectedText == "Remote words")
-assert(not remote.personal["other-book"] and not remote.personal.journal and not remote.personal.mark)
+assert(not remote.personal["other-book"] and not remote.personal.journal)
+assert(remote.personal.mark and remote.personal.mark.type == "BOOKMARK", "bookmarks are synced records")
 assert(remote.community.q1 and not remote.personal.q1)
 assert(remote.tombstones.gone == 5000 and not remote.tombstones.x)
 
@@ -282,5 +283,72 @@ assert(#list == H.MAX_PLACE and not truncated)
 
 assert(H.equal({ a = { 1, 2 }, b = "x" }, { b = "x", a = { 1, 2 } }))
 assert(not H.equal({ a = { 1, 2 } }, { a = { 1 } }) and not H.equal(nil, {}) and not H.equal({ a = 1 }, { a = 1, b = 2 }))
+
+-- Page bookmarks: KOReader items with no drawer, at a page; Android BOOKMARK records with no text.
+do
+    local function bookmark(fields)
+        local b = { page = "/body/DocFragment[3]/body/p[2]/text().0", text = "in Chapter 2", chapter = "Chapter 2",
+            datetime = "2026-12-01 09:00:00", cfi = "epubcfi(/6/6!/4/4/1:0)" }
+        for k, v in pairs(fields or {}) do b[k] = v end
+        return b
+    end
+    assert(H.isBookmark(bookmark()) and not H.isBookmark(item()) and not H.isBookmark({ drawer = "lighten", page = 3 }))
+    -- A Kindle bookmark uploads as a BOOKMARK record at its page's CFI, with Android's bookmark colour and no text.
+    local mark = bookmark()
+    plan = run({ mark }, nil, empty())
+    assert(#plan.push == 1, "the Kindle bookmark was not queued")
+    local out = plan.push[1]
+    assert(out.type == "BOOKMARK" and out.locator == "epubcfi(/6/6!/4/4/1:0)" and out.colorKey == "bookmark")
+    assert(out.selectedText == "" and out.readerNote == nil and out.chapterTitle == "Chapter 2")
+    assert(mark.vayana_id == out.syncId and plan.state.records[out.syncId].position == H.positionKey(mark))
+    -- Unchanged: nothing more to send. KOReader's automatic "in chapter" label is not an edit.
+    local state = plan.state
+    mark.text = "in Chapter Two"
+    plan = run({ mark }, state, nil)
+    assert(#plan.push == 0, "a relabelled bookmark was sent again")
+    -- A note added on the Kindle is sent.
+    mark.note = "Come back here"
+    plan = run({ mark }, state, nil)
+    assert(#plan.push == 1 and plan.push[1].readerNote == "Come back here" and plan.push[1].type == "BOOKMARK")
+    state = plan.state
+    -- Removed on the Kindle: a deletion.
+    plan = run({}, state, nil)
+    assert(#plan.push == 1 and plan.push[1].isDeleted == true and plan.push[1].syncId == mark.vayana_id)
+
+    -- An Android bookmark is added at the page its position was placed on.
+    local cloud = empty()
+    cloud.personal.phone = record("phone", { type = "BOOKMARK", colorKey = "bookmark", selectedText = "",
+        locator = "epubcfi(/6/10!/4/2/1:0)", chapterTitle = "Chapter 5", readerNote = "Ask about this" })
+    local wanted = H.wanted(cloud, H.newState(), {}, true)
+    assert(#wanted == 1 and wanted[1].syncId == "phone", "an Android bookmark was not offered for placement")
+    plan = run({}, nil, cloud, { phone = { page = "/body/DocFragment[5]/body/p[1]/text().0" } }, { phone = true })
+    assert(#plan.add == 1)
+    local added = plan.add[1]
+    assert(H.isBookmark(added) and added.page == "/body/DocFragment[5]/body/p[1]/text().0" and added.vayana_id == "phone")
+    assert(added.chapter == "Chapter 5" and added.text == "in Chapter 5" and added.note == "Ask about this")
+    assert(#plan.push == 0, "a bookmark from Android was sent back")
+    -- Once shown it is linked: a later scan sends nothing, and a note edited on Android updates it.
+    state = plan.state
+    plan = run({ added }, state, nil)
+    assert(#plan.push == 0 and #plan.update == 0)
+    cloud.personal.phone = record("phone", { type = "BOOKMARK", colorKey = "bookmark", selectedText = "",
+        locator = "epubcfi(/6/10!/4/2/1:0)", readerNote = "Answered", updatedAt = 9000 })
+    plan = run({ added }, state, cloud)
+    assert(#plan.update == 1 and plan.update[1].changes.note == "Answered" and plan.update[1].changes.text == nil)
+    -- Deleted on Android: removed here.
+    cloud.tombstones.phone = 20000
+    plan = run({ added }, state, cloud)
+    assert(#plan.remove == 1 and plan.remove[1] == added)
+    -- An unplaceable bookmark is remembered and not searched again until it changes.
+    local lost = empty()
+    lost.personal.far = record("far", { type = "BOOKMARK", selectedText = "", locator = "epubcfi(/6/99!/4/2/1:0)" })
+    plan = run({}, nil, lost, {}, { far = true })
+    assert(#plan.add == 0 and plan.state.unplaced.far)
+    assert(#H.wanted(lost, plan.state, {}, true) == 0)
+    -- PDF bookmarks are at a page number.
+    local pdf_mark = bookmark({ page = 12, cfi = "epubcfi(/6/24)" })
+    plan = run({ pdf_mark }, nil, empty())
+    assert(plan.push[1].type == "BOOKMARK" and plan.push[1].locator == "epubcfi(/6/24)")
+end
 
 print("PASS: highlight merge, Goodreads quotes, outgoing queue and slice publication")

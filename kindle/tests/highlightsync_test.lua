@@ -1,16 +1,17 @@
 -- The plugin's highlight sync end to end: pull from a fake cloud, place in a fake document,
 -- draw in KOReader's annotation list, queue Kindle changes and publish them with automatic sync.
 local modules={Protocol=Protocol,CFI=CFI,Library=Library,AutoSync=AutoSync,ReadingTime=ReadingTime,
- Highlights=Highlights,Placement=Placement}
+ Highlights=Highlights,Placement=Placement,Bulk=Bulk,Covers=Covers}
 local FakeClient,FakeGitHub
 local saved_dofile=dofile
 dofile=function(path)
  for name,module in pairs({protocol="Protocol",cfi="CFI",library="Library",autosync="AutoSync",
-  readingtime="ReadingTime",highlights="Highlights",placement="Placement"})do
+  readingtime="ReadingTime",highlights="Highlights",placement="Placement",bulk="Bulk",covers="Covers"})do
   if path:match("/"..name.."%.lua$")then return modules[module]end
  end
  if path:match("/_meta.lua$")then return {version="test"}end
- if path:match("/crypto.lua$")then return {fileHash=function()return "sha"end,randomId=function()return "rand"..tostring(os.time())end}end
+ if path:match("/crypto.lua$")then return {fileHash=function()return "sha"end,randomId=function()return "rand"..tostring(os.time())end,
+  decryptFile=function(_,partial)DecryptedTo=partial end}end
  if path:match("/github.lua$")then return FakeGitHub end
  if path:match("/slicecache.lua$")then return {new=function()return {}end}end
  if path:match("/connection.lua$")then return {load=function()end}end
@@ -29,7 +30,7 @@ package.loaded["luasettings"]={open=function(_,path)
  if not stores[path]then
   local data={}
   stores[path]={data=data,readSetting=function(_,key,default)if data[key]==nil then return default end;return data[key]end,
-   saveSetting=function(_,key,value)data[key]=value end,flush=function()flushes[path]=(flushes[path] or 0)+1 end}
+   saveSetting=function(_,key,value)data[key]=value end,delSetting=function(_,key)data[key]=nil end,flush=function()flushes[path]=(flushes[path] or 0)+1 end}
  end
  return stores[path]
 end}
@@ -317,6 +318,87 @@ assert(not light.on,"the light changed with \"Don't change\" selected")
 settings.data.reading_light=40;Reader:applyReadingLight();assert(light.on and light.intensity==24)
 package.loaded.device=nil
 
+-- Page bookmarks travel both ways: a Kindle bookmark uploads at its page's CFI, an Android one is placed by page.
+do
+ local pages={"epubcfi(/6/2!/4/2/1:0)","epubcfi(/6/4!/4/2/1:0)","epubcfi(/6/6!/4/2/1:0)"}
+ doc.getPageCount=function()return #pages end
+ doc.getPageEPubCFI=function(_,n)return pages[n] end
+ doc.getPageXPointer=function(_,n)return "/t."..(n*10) end
+ doc.getEPubCFIFromXPointer=function(_,xp)return "epubcfi(/6/"..math.floor(offset(xp)/5).."!/4/2/1:0)" end
+ local dogear=0
+ reader_ui.bookmark.setDogearVisibility=function()dogear=dogear+1 end
+ Reader.reader_ready=true;Reader.awaiting_resume=false
+ annotations[#annotations+1]={page="/t.20",text="in Chapter one",chapter="Chapter one",datetime="2027-01-16 08:00:00"}
+ local mark=annotations[#annotations]
+ Reader:onAnnotationsModified();run(3)
+ assert(mark.vayana_id,"the Kindle bookmark was not linked")
+ Reader:flushAutoSync();finish(pid)
+ local uploaded
+ for _,record in ipairs(cloud.annotations)do if record.syncId==mark.vayana_id then uploaded=record end end
+ assert(uploaded and uploaded.type=="BOOKMARK" and uploaded.locator=="epubcfi(/6/4!/4/2/1:0)","Kindle bookmark not uploaded")
+ assert(uploaded.colorKey=="bookmark" and uploaded.selectedText=="" and uploaded.chapterTitle=="Chapter one")
+ -- An Android bookmark arrives on its page, with KOReader's chapter label, and shows the dog-ear.
+ cloud.annotations[#cloud.annotations+1]={syncId="phone-mark",bookSyncId="book",type="BOOKMARK",colorKey="bookmark",
+  locator=pages[3],selectedText="",chapterTitle="Chapter three",readerNote="Reread",createdAt=1700000000000,
+  updatedAt=1700000000000,isDeleted=false}
+ cloud.commits=cloud.commits+1
+ local seen=dogear
+ Reader:syncHighlights(false);finish(pid)
+ local arrived
+ for _,item in ipairs(annotations)do if item.vayana_id=="phone-mark" then arrived=item end end
+ assert(arrived and arrived.page=="/t.30" and not arrived.drawer and not arrived.pos0,"Android bookmark not placed by page")
+ assert(arrived.text=="in Chapter three" and arrived.note=="Reread" and dogear>seen)
+ assert(Highlights.queued(highlight_store.queue,"reader/library/main")==0,"a bookmark from Android was queued to send back")
+ -- Removing it on the Kindle deletes it everywhere.
+ for i=#annotations,1,-1 do if annotations[i]==arrived then table.remove(annotations,i)end end
+ Reader:onAnnotationsModified();run(3)
+ Reader:flushAutoSync();finish(pid)
+ local gone
+ for _,grave in ipairs(cloud.tombstones)do if grave.syncId=="phone-mark" then gone=grave end end
+ assert(gone,"removing an Android bookmark on the Kindle did not delete it")
+ -- Leave the bookmarks out of the checks that follow.
+ for i=#annotations,1,-1 do if annotations[i]==mark then table.remove(annotations,i)end end
+ Reader:onAnnotationsModified();run(3);Reader:flushAutoSync();finish(pid)
+end
+
+-- Finishing the book in KOReader (Book status: Finished) sends the finish date with the position.
+do
+ local summary={status="reading"}
+ reader_ui.doc_settings={readSetting=function(_,key)if key=="summary" then return summary end end}
+ local sent,saved_snapshot,saved_publish=nil,FakeClient.snapshot,FakeClient.publishPosition
+ FakeClient.snapshot=function()return {commit="c"..cloud.commits,manifest={sliceVersion=2,slices={books="b"}},
+  library={{syncId="book",fileHash="hash",fileAsset={sha256="sha"},lastReadAt=0,lastLocator="earlier",readingPercent=0}}}end
+ FakeClient.publishPosition=function(_,_,_,locator,_,_,_,_,_,finished)sent={locator=locator,finished=finished};return clock*1000 end
+ local binding=Reader.bindings[doc.file]
+ binding.last_synced_cfi=doc:getEPubCFI();binding.finished_at,binding.finish_synced=nil,nil
+ Reader.observed_position=doc:getEPubCFI()
+ -- Not finished: the same page is not queued.
+ Reader:queueCurrentPosition()
+ assert(settings.data.position_queue[doc.file]==nil)
+ -- Marked finished on the same page: queued with the time it was first seen, and sent.
+ summary.status="complete"
+ local marked=clock*1000
+ Reader:queueCurrentPosition()
+ local entry=settings.data.position_queue[doc.file]
+ assert(entry and entry.finishedAt==marked,"a finish on an unchanged page was not queued")
+ clock=clock+30
+ Reader:queueCurrentPosition()
+ assert(settings.data.position_queue[doc.file].finishedAt==marked,"the finish time moved")
+ Reader:flushAutoSync();finish(pid)
+ assert(sent and sent.finished==marked,"the finish date was not sent with the position")
+ assert(settings.data.position_queue[doc.file]==nil and binding.finish_synced==marked)
+ -- Already sent: not queued again.
+ sent=nil
+ Reader:queueCurrentPosition()
+ assert(settings.data.position_queue[doc.file]==nil)
+ -- Marked as reading again: forgotten here (Android keeps its finish).
+ summary.status="reading"
+ Reader:queueCurrentPosition()
+ assert(binding.finished_at==nil)
+ FakeClient.snapshot,FakeClient.publishPosition=saved_snapshot,saved_publish
+ reader_ui.doc_settings=nil
+end
+
 -- Status bars: session time at the top, today's time and sync state at the bottom, for Vayana books.
 local header,footer_items,broadcasts={},{},{}
 reader_ui.crelistener={addAdditionalHeaderContent=function(_,fn)header[#header+1]=fn end,
@@ -441,6 +523,234 @@ assert(#header==0 and #footer_items==0)
 local saved_binding=Reader.bindings[doc.file];Reader.bindings[doc.file]=nil
 Reader:installStatusItems();assert(#header==0 and #footer_items==0)
 Reader.bindings[doc.file]=saved_binding
+
+-- Wi-Fi off after closing a book: opt-in, after the closing upload, and never while Vayana still needs it.
+do
+ local network=package.loaded["ui/network/manager"]
+ local off,wifi_on=0,true
+ network.isWifiOn=function()return wifi_on end
+ network.disableWifi=function(_,_,interactive)off=off+1;wifi_on=false;assert(interactive==false,"turned off as if by the user")end
+ local function close()Reader.reader_ready=true;Reader:onCloseDocument()end
+ -- Start with nothing waiting to upload (earlier checks leave reading time queued).
+ for key in pairs(settings.data.reading_time_queue or {})do settings.data.reading_time_queue[key]=nil end
+ for key in pairs(settings.data.position_queue or {})do settings.data.position_queue[key]=nil end
+ -- No reading in progress: closing must not queue a reading session here.
+ Reader.reading_timer=nil;Reader.observed_position=doc:getEPubCFI()
+ -- Off by default: closing leaves Wi-Fi alone.
+ assert(not Reader:wifiOffEnabled())
+ close();run(5);assert(off==0)
+ -- On: nothing to send, so Wi-Fi goes off shortly after closing.
+ Reader:toggleWifiOff();assert(Reader:wifiOffEnabled() and settings.data.wifi_off_after_close==true)
+ close();run(5)
+ -- A prompt upload still scheduled from before finds nothing to send: Wi-Fi goes off once it has run.
+ run(1);assert(off==1,"Wi-Fi was not turned off after closing")
+ -- Already off: nothing to do.
+ close();run(5);assert(off==1)
+ wifi_on=true
+ -- Something to send: it waits for the closing upload, then turns off.
+ local function queueOne(id)
+  Highlights.enqueue(highlight_store.queue,"reader/library/main",{{syncId=id,bookSyncId="book",type="BOOKMARK",
+   colorKey="bookmark",locator="epubcfi(/6/4!/4/2/1:0)",selectedText="",createdAt=clock*1000,updatedAt=clock*1000,isDeleted=false}})
+ end
+ queueOne("wifi-1")
+ close();run(5)
+ assert(off==1,"Wi-Fi went off before the closing upload")
+ run(1);assert(processes[pid] and not processes[pid].done,"the closing upload did not start")
+ run(5);assert(off==1,"Wi-Fi went off during the closing upload")
+ finish(pid)
+ assert(off==2,"Wi-Fi stayed on after the closing upload")
+ wifi_on=true
+ -- Opening the library or another book first keeps it on.
+ close();Reader:keepWifi();run(5);assert(off==2)
+ close();Reader:onSuspend();Reader:onResume();run(5);assert(off==2,"sleeping left Wi-Fi to be turned off on waking")
+ -- Turning the option off cancels a pending turn-off.
+ close();Reader:toggleWifiOff();run(5);assert(off==2 and not Reader:wifiOffEnabled())
+ network.isWifiOn,network.disableWifi=nil,nil
+end
+
+-- Download all books: on request only, in the background, most recent first, skipping what is here;
+-- it survives sleep, can be stopped, and stops when storage runs low or downloads keep failing.
+do
+ local lfs_stub=package.loaded["libs/libkoreader-lfs"]
+ local saved_attributes,saved_rename,saved_show,saved_snapshot=lfs_stub.attributes,os.rename,ui_manager.show,FakeClient.snapshot
+ local shown
+ ui_manager.show=function(_,widget)shown=widget;ShownMessage=widget and widget.text end
+ os.rename=function(from,to)files[to]=files[from] or "book";files[from]=nil;return true end
+ lfs_stub.attributes=function(path,key)
+  if key=="mode" and files[path] then return "file" end
+  if key=="mode" and (path:match("%.epub$") or path:match("%.pdf$")) then return nil end
+  return "directory"
+ end
+ local function asset(n,size)return {id=string.rep("a",15)..n,sha256=string.rep(tostring(n),64),sizeBytes=size or 1000}end
+ local library={
+  {syncId="b1",title="One",format="EPUB",lastReadAt=1,fileAsset=asset(1)},
+  {syncId="b2",title="Two",format="PDF",lastReadAt=5,fileAsset=asset(2)},
+  {syncId="b3",title="Three",format="EPUB",lastReadAt=0,fileAsset=asset(3)},
+  {syncId="b4",title="Four",format="MOBI",lastReadAt=9,fileAsset=asset(4)},
+ }
+ Reader.state={commit="c0",library=library}
+ FakeClient.snapshot=function()return {commit="c9",library=library}end
+ local downloads,fail={},{}
+ FakeClient.download=function(_,ref,commit,path)
+  assert(commit=="c9","downloaded from an old commit")
+  downloads[#downloads+1]=ref.sha256:sub(1,1)
+  if fail[ref.sha256:sub(1,1)] then error("network down") end
+ end
+ local function reset()
+  for _,b in ipairs(library)do files[Reader:bookPath(b)]=nil end
+  downloads,fail={},{}
+ end
+ local function start()
+  shown=nil
+  Reader:bulkAction("books")
+  assert(shown and shown.ok_callback,"no confirmation before downloading all books")
+  shown.ok_callback()
+  return pid
+ end
+ assert(Reader:bulkButton("books")=="Download all books")
+ -- Start: confirmation with count and size; then a background run with progress.
+ Reader:bulkAction("books")
+ assert(shown.text:find("Download 3 books (3 KB)",1,true),shown.text)
+ shown.ok_callback()
+ local job=pid
+ assert(processes[job] and not processes[job].done and settings.data.bulk_download=="books")
+ assert(Reader:bulkButton("books")=="Downloading all books: 0 of 3 books. Tap to stop",Reader:bulkButton("books"))
+ Reader:bulkAction("covers")
+ assert(ShownMessage:find("still running",1,true),"a second download-all started alongside the first")
+ finish(job)
+ assert(table.concat(downloads,",")=="2,1,3","not most recently read first: "..table.concat(downloads,","))
+ assert(files[Reader:bookPath(library[2])],"the book was not saved")
+ assert(ShownMessage=="Downloaded 3 of 3 books.",ShownMessage)
+ assert(settings.data.bulk_download==nil and files["settings/vayana-cache/"..Bulk.PROGRESS]==nil)
+ -- Nothing left: says so, no run.
+ local before=pid
+ Reader:bulkAction("books")
+ assert(pid==before and ShownMessage:find("already",1,true))
+ -- Sleep interrupts it; waking resumes it, skipping what finished.
+ reset()
+ files[Reader:bookPath(library[2])]="book"
+ job=start()
+ Reader:onSuspend();run(1)
+ assert(processes[job].done and settings.data.bulk_download=="books","sleep cancelled the request")
+ Reader:onResume();run(15)
+ assert(pid>job,"waking did not resume downloading all books")
+ finish(pid)
+ assert(table.concat(downloads,",")=="1,3" and ShownMessage=="Downloaded 2 of 2 books.",ShownMessage)
+ -- Stop: asks, stops the run, keeps the request cleared.
+ reset()
+ job=start()
+ Reader:bulkAction("books")
+ assert(shown.ok_text=="Stop");shown.ok_callback();run(1)
+ assert(processes[job].done and settings.data.bulk_download==nil and ShownMessage:find("Stopped downloading all books",1,true))
+ Reader:onResume();run(15);assert(pid==job,"a stopped download-all resumed")
+ -- Storage: stops before a book that does not fit.
+ reset()
+ io.popen=function()return {read=function()return "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/a 100 50 1000 5% /mnt/us\n" end,close=function()end}end
+ job=start();finish(job)
+ assert(#downloads==0 and ShownMessage:find("nearly full",1,true),ShownMessage)
+ io.popen=nil
+ -- Repeated failures stop it; finished downloads stay.
+ reset()
+ fail={["2"]=true,["1"]=true,["3"]=true}
+ job=start();finish(job)
+ assert(ShownMessage:find("repeated failures",1,true) and settings.data.bulk_download==nil,ShownMessage)
+ -- Wi-Fi lost mid-run: the request is kept quietly and continues on reconnecting.
+ local net=package.loaded["ui/network/manager"]
+ reset();fail={["2"]=true,["1"]=true,["3"]=true}
+ job=start();net.isOnline=function()return false end
+ ShownMessage=nil;finish(job)
+ assert(settings.data.bulk_download=="books" and ShownMessage==nil,"losing Wi-Fi ended the run: "..tostring(ShownMessage))
+ net.isOnline=function()return true end;fail={}
+ Reader:onNetworkConnected();assert(pid>job,"reconnecting did not continue");finish(pid)
+ assert(ShownMessage=="Downloaded 3 of 3 books.",ShownMessage)
+ -- The time limit on one run: it continues by itself, without an error.
+ reset();job=start();ShownMessage=nil
+ clock=clock+3*3600+5;run(1);run(1)
+ assert(processes[job].done and settings.data.bulk_download=="books" and ShownMessage==nil)
+ run(30);assert(pid>job,"a timed-out run did not continue");finish(pid)
+ assert(ShownMessage=="Downloaded 3 of 3 books.",ShownMessage)
+ reset()
+ lfs_stub.attributes,os.rename,ui_manager.show,FakeClient.snapshot=saved_attributes,saved_rename,saved_show,saved_snapshot
+ FakeClient.download=nil
+ Reader.state=nil
+end
+
+-- The saved library is decoded once and reused until the file changes.
+do
+ local lfs_stub=package.loaded["libs/libkoreader-lfs"]
+ local saved_attributes,saved_io=lfs_stub.attributes,io.open
+ local stamp,opens=1,0
+ local path="settings/vayana-cache/library.json"
+ files[path]=package.loaded.json.encode({{syncId="cached"}})
+ lfs_stub.attributes=function(p,key)
+  if p==path then local a={mode="file",modification=stamp,size=10};if key then return a[key] end;return a end
+  return saved_attributes(p,key)
+ end
+ io.open=function(p,mode)if p==path then opens=opens+1 end;return saved_io(p,mode)end
+ Reader.state=nil
+ local first=Reader:cachedLibrary()
+ assert(first and first[1].syncId=="cached" and Reader:cachedLibrary()==first and opens==1,"the saved library was read again")
+ stamp=2;files[path]=package.loaded.json.encode({{syncId="synced"}})
+ assert(Reader:cachedLibrary()[1].syncId=="synced" and opens==2,"a changed library file was not read")
+ lfs_stub.attributes,io.open=saved_attributes,saved_io
+ files[path]=nil
+end
+
+-- Covers: the visible page first, then the rest of the library while the library screen stays open.
+do
+ local lfs_stub=package.loaded["libs/libkoreader-lfs"]
+ local saved_attributes,saved_fetch=lfs_stub.attributes,Covers.fetch
+ lfs_stub.attributes=function(path,key)if key=="mode" and files[path] then return "file" end;return saved_attributes(path,key)end
+ local fetched={}
+ Covers.fetch=function(book,_,directory)
+  fetched[#fetched+1]=book.syncId;files[Covers.path(directory,book,Protocol)]="png";return true
+ end
+ local library={}
+ for n=1,25 do
+  local hex=string.format("%02x",n)
+  library[n]={syncId="c"..n,coverAsset={id="cover_asset_id_"..hex.."xx",sha256=string.rep(hex,32),sizeBytes=100}}
+ end
+ local open,redraws=true,0
+ local function show()Reader:loadCovers({library[1],library[2]},function()redraws=redraws+1 end,library,function()return open end)end
+ local before=pid
+ show()
+ assert(pid==before+1,"the visible page's covers did not load")
+ finish(pid)
+ assert(table.concat(fetched,",")=="c1,c2" and redraws==1)
+ -- Then, with the screen still open, the rest a batch at a time, without redrawing.
+ run(2);assert(pid==before+2,"the rest of the library did not start filling");finish(pid)
+ assert(#fetched==12 and fetched[3]=="c3" and fetched[12]=="c12" and redraws==1,table.concat(fetched,","))
+ run(2);finish(pid)
+ assert(#fetched==22 and redraws==1)
+ -- Closing the library screen stops it.
+ open=false;run(2)
+ assert(pid==before+3,"covers kept downloading after the library closed")
+ -- Reopening continues; a download-all of covers takes over instead.
+ open=true;Reader.cover_fill=nil
+ settings.data.bulk_download="covers";show();assert(pid==before+3,"filled covers alongside Download all covers")
+ settings.data.bulk_download=nil;show();finish(pid)
+ assert(#fetched==25,"the last covers were not fetched")
+ run(2);assert(pid==before+4,"a finished fill kept spawning")
+ -- A page with missing covers interrupts a background fill batch, which is then retried.
+ local more={}
+ for n=1,15 do
+  local hex=string.format("%02x",n+64)
+  more[n]={syncId="m"..n,coverAsset={id="cover_asset_id_"..hex.."xx",sha256=string.rep(hex,32),sizeBytes=100}}
+ end
+ fetched={};redraws=0;Reader.cover_fill=nil
+ files[Covers.path(Reader.cover_dir,more[1],Protocol)]="png"
+ Reader:loadCovers({more[1]},function()redraws=redraws+1 end,more,function()return open end)
+ local batch=pid
+ assert(Reader.cover_filling and processes[batch] and not processes[batch].done,"no fill batch")
+ Reader:loadCovers({more[14]},function()redraws=redraws+1 end,more,function()return open end)
+ assert(processes[batch].done,"the fill batch was not stopped for the visible page")
+ run(1);assert(pid==batch+1,"the visible page was not fetched after stopping the batch");finish(pid)
+ assert(table.concat(fetched,",")=="m14" and redraws==1,table.concat(fetched,","))
+ run(2);finish(pid)
+ assert(fetched[2]=="m2","the interrupted batch was not retried: "..table.concat(fetched,","))
+ open=false
+ lfs_stub.attributes,Covers.fetch=saved_attributes,saved_fetch
+end
 
 dofile,io.open,os.remove,os.time=saved_dofile,saved_open,saved_remove,saved_time
 print("PASS: plugin highlight pull, Goodreads quotes, Kindle uploads, deletions and phone edits")

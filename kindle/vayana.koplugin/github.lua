@@ -267,7 +267,7 @@ function Client:publishTime(state,incoming,device_name,timer)
     return now
 end
 
-function Client:publishPosition(state, book, locator, fraction, baseline, device_name, incoming_sessions, timer)
+function Client:publishPosition(state, book, locator, fraction, baseline, device_name, incoming_sessions, timer, finished_at)
     device_name = self.protocol.deviceName(device_name)
     if state.manifest.sliceVersion ~= 2 or type(state.manifest.slices) ~= "table" or not state.manifest.slices.books then
         error("Run a full sync with current Android Vayana before sending a Kindle position", 0)
@@ -278,7 +278,7 @@ function Client:publishPosition(state, book, locator, fraction, baseline, device
     if stamp > now + 300000 then error("Correct the Kindle's clock before sending a reading position", 0) end
     local timestamp = math.max(now, stamp + 1)
     local documents = self:timeDocuments(state,incoming_sessions,timer,timestamp)
-    local progress = self.protocol.progressDocument(state.progress, book, locator, fraction, timestamp)
+    local progress = self.protocol.progressDocument(state.progress, book, locator, fraction, timestamp, finished_at)
     local path = "vayana/snapshot-slices/" .. string.format("%.0f", timestamp) .. "/reading-progress.json"
     local manifest = state.manifest
     manifest.slices.readingProgress, manifest.exportedAt = path, timestamp

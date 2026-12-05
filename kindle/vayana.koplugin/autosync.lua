@@ -8,12 +8,14 @@ function A.enqueue(queue, path, binding, locator, fraction, timestamp, repositor
         or #locator>16384 or type(fraction)~="number" or fraction~=fraction or fraction<0 or fraction>1 then return false end
     local old=queue[path]
     if old and (old.repository~=repository or old.syncId~=binding.syncId or old.fileHash~=binding.fileHash or old.sha256~=binding.sha256) then old=nil end
-    if old and old.repository==repository and old.locator==locator and old.fraction==fraction then return false end
-    if not old and binding.last_synced_cfi==locator then return false end
+    -- A finish marked in KOReader travels with the position, even when the page did not change.
+    local finished=binding.finished_at
+    if old and old.repository==repository and old.locator==locator and old.fraction==fraction and old.finishedAt==finished then return false end
+    if not old and binding.last_synced_cfi==locator and (finished==nil or binding.finish_synced==finished) then return false end
     local sequence=old and (old.sequence or 0)+1 or 1
     queue[path]={repository=repository,syncId=binding.syncId,fileHash=binding.fileHash,sha256=binding.sha256,
         locator=locator,fraction=fraction,capturedAt=timestamp,baseline=old and old.baseline or binding.baseline or 0,
-        sequence=sequence,blocked=old and old.blocked or nil}
+        sequence=sequence,blocked=old and old.blocked or nil,finishedAt=finished}
     return true
 end
 function A.next(queue, repository)
@@ -46,7 +48,7 @@ function A.prepare(state,entry,protocol)
     if not book or book.fileHash~=entry.fileHash or book.fileAsset.sha256~=entry.sha256 then return nil,"source_changed" end
     local stamp=protocol.progressStamp(book)
     if book.lastLocator==entry.locator and math.abs((tonumber(book.readingPercent) or 0)-entry.fraction)<0.00001
-        and stamp>=entry.baseline then return book,"already_synced" end
+        and stamp>=entry.baseline and (entry.finishedAt==nil or book.finishedReadingAt~=nil) then return book,"already_synced" end
     if stamp>(entry.baseline or 0) then return nil,"conflict" end
     if (tonumber(book.dispositionUpdatedAt) or 0)>(entry.baseline or 0)
         and book.readingDisposition~="ACTIVE" and book.readingDisposition~="READING" then return nil,"conflict" end

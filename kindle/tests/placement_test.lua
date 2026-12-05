@@ -129,4 +129,30 @@ target = P.placeOne(tricky, { syncId = "t", selectedText = "Alpha beta gamma del
     locator = "epubcfi(/6/4!/4/2,/1:24,/1:47)" }, false, CFI, H)
 assert(target and target.pos0 == "/t.0")
 
+-- Bookmarks: placed by page (CFI search for EPUB, page number for PDF), never by text search.
+do
+    local searched = false
+    local pages = { "epubcfi(/6/2!/4/2/1:0)", "epubcfi(/6/4!/4/2/1:0)", "epubcfi(/6/6!/4/2/1:0)", "epubcfi(/6/8!/4/2/1:0)" }
+    local epub = { getPageCount = function() return #pages end,
+        getPageEPubCFI = function(_, n) return pages[n] end,
+        getPageXPointer = function(_, n) return "/page/" .. n end,
+        findAllText = function() searched = true; return {} end }
+    local mark = { syncId = "b1", type = "BOOKMARK", locator = "epubcfi(/6/6!/4/2/1:0)" }
+    local placed, attempted, finished = Placement.run(epub, { mark }, {}, {}, CFI, Highlights)
+    assert(placed.b1 and placed.b1.page == "/page/3" and attempted.b1 and finished, "EPUB bookmark not placed on its page")
+    assert(not searched, "a bookmark was placed by text search")
+    -- PDF: no full-text search, so highlights are skipped (not attempted) and bookmarks still placed.
+    local pdf = { getPageCount = function() return 40 end }
+    local text = { syncId = "h1", type = "HIGHLIGHT", locator = "epubcfi(/6/24)", selectedText = "Some words here" }
+    placed, attempted, finished = Placement.run(pdf, { { syncId = "p1", type = "BOOKMARK", locator = "epubcfi(/6/24)" }, text },
+        {}, {}, CFI, Highlights)
+    assert(placed.p1 and placed.p1.page == 12 and attempted.p1)
+    assert(not attempted.h1 and not placed.h1 and finished, "a PDF highlight was marked attempted")
+    -- Out of range: not placed, but attempted (so it is remembered as unplaced).
+    placed, attempted = Placement.run(pdf, { { syncId = "p2", type = "BOOKMARK", locator = "epubcfi(/6/200)" } }, {}, {}, CFI, Highlights)
+    assert(not placed.p2 and attempted.p2)
+    -- A deadline stops it and reports that not everything was considered.
+    local _, _, done = Placement.run(epub, { mark }, {}, {}, CFI, Highlights, function() return true end)
+    assert(done == false)
+end
 print("PASS: highlight placement by CFI, unique Goodreads matches and paragraph-spanning passages")

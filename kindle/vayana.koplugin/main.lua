@@ -28,10 +28,15 @@ local SliceCache = dofile(directory .. "/slicecache.lua")
 local About = dofile(directory .. "/about.lua")
 local Highlights = dofile(directory .. "/highlights.lua")
 local Placement = dofile(directory .. "/placement.lua")
+local Bulk = dofile(directory .. "/bulk.lua")
 local shared_settings, shared_bindings, position_queue, time_queue
 -- Highlight sync state lives in its own settings file: Goodreads quotes make it larger than the rest.
 local highlight_store, highlight_books, highlight_queue
 local auto_task, auto_worker, active_jobs, last_auto_attempt = nil, nil, 0, 0
+-- auto_final: the scheduled upload is the prompt one after closing a book (not the periodic one).
+local auto_final = false
+-- Set when a book closes with "Wi-Fi off after closing a book" on; cleared by anything that wants Wi-Fi.
+local wifi_off_pending = false
 local AUTO_MINUTES = { 1, 5, 10, 30 }
 local PREFETCH_BOOKS = 3
 -- Named background subprocesses (covers, prefetch, foreground downloads); never serialized.
@@ -43,6 +48,8 @@ local launch_checked = false
 local LAUNCH_FLAG = "vayana-open-library"
 local LAUNCH_MAX_AGE = 120
 local parts_cleaned = false
+-- The decoded library.json, shared by the plugin instances, while the file is unchanged.
+local library_cache
 -- Shared in process by the file manager and reader plugin instances; never serialized.
 local session, pending_open
 local connection_loaded=false
@@ -97,6 +104,7 @@ function Vayana:init()
         self:scheduleAutoSync(false)
         self:removeStaleParts()
         UIManager:nextTick(function() self:promptCompanionCheck() end)
+        if self:bulkKind() then UIManager:scheduleIn(10, function() self:runBulk() end) end
     end
 end
 
@@ -207,6 +215,8 @@ function Vayana:addToMainMenu(items)
             callback = function() self:toggleGoodreads() end },
         { text_func = function() return self:readingLightLabel() end, sub_item_table_func = function() return self:readingLightMenu() end },
         { text = "Status bar", sub_item_table_func = function() return self:statusMenu() end },
+        { text = "Wi-Fi off after closing a book", checked_func = function() return self:wifiOffEnabled() end,
+            callback = function() self:toggleWifiOff() end },
         { text = "Sync status / pending positions", callback=function()self:syncStatus()end },
         { text = "Device name", callback = function() self:editDeviceName() end },
         { text = "Connection and checks", callback = function() self:connectionMenu() end },
@@ -227,6 +237,8 @@ function Vayana:connectionMenu()
             callback=action(function()self:toggleGoodreads()end)}},
         {{text=self:prefetchEnabled() and "Download books I'm reading: ON" or "Download books I'm reading: OFF",
             callback=action(function()self:togglePrefetch()end)}},
+        {{text=self:bulkButton("covers"),callback=action(function()self:bulkAction("covers")end)}},
+        {{text=self:bulkButton("books"),callback=action(function()self:bulkAction("books")end)}},
         {{text="Sync status / pending positions",callback=action(function()self:syncStatus()end)}},
         {{text="Device name",callback=action(function()self:editDeviceName()end)}},
         {{text="Import Android sync setup",callback=action(function()self:chooseSetup(function()self:browse()end)end)}},
@@ -353,21 +365,60 @@ function Vayana:coverPath(book)
     if path and lfs.attributes(path,"mode")=="file" then return path end
 end
 
-function Vayana:loadCovers(books,done)
-    if suspended or not session or not NetworkMgr:isOnline() then return end
-    -- Only the latest visible page matters; a running fetch picks it up when it finishes.
-    self.cover_request={books=books,done=done}
-    if background.covers then return end
-    local wanted,seen={},{}
-    for _,book in ipairs(books)do
+-- Up to limit books from list[first..] with a missing cover not recently failed; and where it stopped.
+function Vayana:missingCovers(list,limit,first)
+    local wanted,seen,index={},{},(first or 1)-1
+    while #wanted<limit and index<#list do
+        index=index+1
+        local book=list[index]
         local asset=Covers.reference(book,Protocol)
-        if #wanted<5 and asset and not seen[asset.sha256] and not self:coverPath(book)
+        if asset and not seen[asset.sha256] and not self:coverPath(book)
             and os.time()-(self.cover_failures[asset.sha256] or 0)>=900 then wanted[#wanted+1]=book;seen[asset.sha256]=true end
     end
-    if #wanted==0 then return end
+    return wanted,index
+end
+
+local COVER_FILL_BATCH, COVER_FILL_PAUSE = 10, 2
+
+-- The visible page first (redrawn when its covers arrive). Then, while the library screen stays open
+-- (open() is true) and Wi-Fi is on, the rest of the library a batch at a time, in library order,
+-- without redrawing: they show when you turn to their page. Closing the screen stops the fill.
+function Vayana:loadCovers(books,done,library,open)
+    if suspended or not session or not NetworkMgr:isOnline() then return end
+    -- Only the latest visible page matters; a running fetch picks it up when it finishes.
+    self.cover_request={books=books,done=done,library=library,open=open}
+    -- Download all covers fetches the same files: two processes must not write one cover at once.
+    if background.bulk and self:bulkKind()=="covers" then return end
+    if background.covers then
+        -- A page with missing covers does not wait behind a background fill batch: stop the batch
+        -- (its covers are retried) and fetch the page.
+        if self.cover_filling and not self.cover_preempting and #self:missingCovers(books,1)>0 then
+            self.cover_preempting=true
+            self:stopBackground("covers",function()
+                self.cover_preempting=false
+                local latest=self.cover_request
+                if latest then self:loadCovers(latest.books,latest.done,latest.library,latest.open)end
+            end)
+        end
+        return
+    end
+    local wanted=self:missingCovers(books,5)
+    local filling,cursor,first=false,nil,nil
+    if #wanted==0 then
+        if not library or not open or not open() or self:bulkKind()=="covers" then return end
+        cursor=self.cover_fill
+        if not cursor or cursor.library~=library then cursor={library=library,next=1};self.cover_fill=cursor end
+        local stop
+        first=cursor.next
+        wanted,stop=self:missingCovers(library,COVER_FILL_BATCH,cursor.next)
+        cursor.next=stop+1
+        if #wanted==0 then return end
+        filling=true
+    end
     local request=self.cover_request
     local commit=self.state and self.state.commit
-    self:background("covers",function()
+    self.cover_filling=filling
+    local started=self:background("covers",function()
         modules();mkdir(self.cache_dir);mkdir(self.cover_dir)
         local client=self:client()
         commit=commit or client:snapshot().commit
@@ -378,15 +429,34 @@ function Vayana:loadCovers(books,done)
         end
         return result
     end,function(result)
+        self.cover_filling=false
+        local latest=self.cover_request
         if type(result)~="table" then
             for _,book in ipairs(wanted)do self.cover_failures[book.coverAsset.sha256]=os.time()end
+            if latest and latest~=request then self:loadCovers(latest.books,latest.done,latest.library,latest.open)end
             return
         end
         for _,sha in ipairs(result.failed or {})do self.cover_failures[sha]=os.time()end
-        if (result.loaded or 0)>0 and done then done()end
-        local latest=self.cover_request
-        if latest and latest~=request then self:loadCovers(latest.books,latest.done)end
-    end,300)
+        if not filling and (result.loaded or 0)>0 and done then done()end
+        if latest and latest~=request then self:loadCovers(latest.books,latest.done,latest.library,latest.open)
+        elseif latest and latest.open and latest.library then
+            -- Same screen: a short pause between batches, then the next one if it is still open.
+            UIManager:scheduleIn(COVER_FILL_PAUSE,function()
+                if self.cover_request==latest and latest.open() then
+                    self:loadCovers(latest.books,latest.done,latest.library,latest.open)
+                end
+            end)
+        end
+    end,300,function()
+        -- Stopped (sleep, a page that needs its covers, lock): remove partial files, retry the batch.
+        self.cover_filling=false
+        if cursor and first and cursor.next>first then cursor.next=first end
+        for _,book in ipairs(wanted)do
+            local target=Covers.path(self.cover_dir,book,Protocol)
+            if target then os.remove(target..".encrypted.part");os.remove(target..".plain.part");os.remove(target..".tmp")end
+        end
+    end)
+    if not started then self.cover_filling=false end
 end
 
 -- Run task in a KOReader subprocess without blocking reading. Results must stay small: the parent
@@ -550,6 +620,7 @@ function Vayana:unlock(path, after)
 end
 
 function Vayana:connected(action)
+    self:keepWifi()
     if not session then
         local path = self.settings:readSetting("setup_path")
         if not path and lfs.attributes("/mnt/us/vayana-sync-settings.vayana-ghsync", "mode") == "file" then
@@ -602,6 +673,7 @@ function Vayana:refresh()
         end, function(state)
             self.state = state
             mkdir(self.cache_dir)
+            library_cache = nil
             local file = assert(io.open(self.cache_dir .. "/library.json", "wb"))
             file:write(json.encode(state.library)); file:close()
             self:browse()
@@ -611,14 +683,28 @@ function Vayana:refresh()
     end)
 end
 
+-- The library from the last sync: in memory, or the copy saved on the Kindle.
+-- The saved copy is decoded once and reused (same table) until it changes on disk, so reopening the
+-- library after a restart does not re-read it and the screen's sort and download checks carry over.
+function Vayana:cachedLibrary()
+    if self.state and self.state.library then return self.state.library end
+    local path = self.cache_dir .. "/library.json"
+    local attributes = lfs.attributes(path)
+    if type(attributes) ~= "table" or attributes.mode ~= "file" then return end
+    if library_cache and library_cache.path == path and library_cache.modified == attributes.modification
+        and library_cache.size == attributes.size then return library_cache.books end
+    local ok, cached = pcall(function() return json.decode(read(path, Protocol.MAX_JSON)) end)
+    if not ok or type(cached) ~= "table" then return end
+    library_cache = { path = path, modified = attributes.modification, size = attributes.size, books = cached }
+    return cached
+end
+
 function Vayana:browse()
+    self:keepWifi()
     self:onReadingPaused()
-    local books = self.state and self.state.library
-    if not books and lfs.attributes(self.cache_dir .. "/library.json", "mode") == "file" then
-        local ok, cached = pcall(function() return json.decode(read(self.cache_dir .. "/library.json", Protocol.MAX_JSON)) end)
-        if ok and type(cached) == "table" then books = cached end
-    end
+    local books = self:cachedLibrary()
     if not books then self:refresh(); return end
+    self.cover_fill = nil
     Home.show(self, books, Library)
 end
 
@@ -746,6 +832,197 @@ function Vayana:prefetchReading(state)
         for _, book in ipairs(wanted) do
             local encrypted, partial = self:partPaths(book, ".prefetch")
             os.remove(encrypted); os.remove(partial)
+        end
+    end)
+end
+
+-- Download all covers or all books (manual) ---------------------------------------------------
+-- One run at a time, in a background subprocess, one item at a time, skipping what is already here.
+-- The request is saved: sleep or a KOReader restart interrupts it, and it picks up after waking.
+-- Progress goes to a small file after each item; the Connection panel shows it when opened.
+
+local function freeSpace(path)
+    local ok, output = pcall(function()
+        local pipe = io.popen and io.popen("df -k '" .. path .. "' 2>/dev/null")
+        if not pipe then return end
+        local text = pipe:read("*a"); pipe:close()
+        return text
+    end)
+    return ok and Bulk.freeBytes(output) or nil
+end
+
+function Vayana:bulkKind()
+    local kind = self.settings:readSetting("bulk_download")
+    return (kind == "covers" or kind == "books") and kind or nil
+end
+
+function Vayana:bulkProgressPath()
+    return self.cache_dir .. "/" .. Bulk.PROGRESS
+end
+
+function Vayana:bulkProgress()
+    local ok, data = pcall(function() return json.decode(read(self:bulkProgressPath(), 4096)) end)
+    return ok and type(data) == "table" and data or nil
+end
+
+function Vayana:bulkButton(kind)
+    if self:bulkKind() ~= kind then return "Download all " .. Bulk.label(kind) end
+    local state = background.bulk and Bulk.progressText(self:bulkProgress(), kind) or "waiting for Wi-Fi"
+    return "Downloading all " .. Bulk.label(kind) .. ": " .. state .. ". Tap to stop"
+end
+
+function Vayana:bulkWanted(kind, books)
+    if kind == "covers" then
+        return Bulk.covers(books, function(book) return Covers.reference(book, Protocol) end,
+            function(book) return self:coverPath(book) ~= nil end)
+    end
+    return Bulk.books(books, function(book) return self:bookPath(book) end,
+        function(path) return self:isDownloaded(path) end)
+end
+
+function Vayana:bulkAction(kind)
+    local running = self:bulkKind()
+    if running == kind then
+        UIManager:show(ConfirmBox:new{ text = "Stop downloading all " .. Bulk.label(kind) .. "?\n\nFinished downloads are kept.",
+            ok_text = "Stop", cancel_text = "Keep going", ok_callback = function() self:stopBulk() end })
+    elseif running then
+        self:message("Downloading all " .. Bulk.label(running) .. " is still running. Stop it first in Connection and checks.")
+    else
+        self:startBulk(kind)
+    end
+end
+
+function Vayana:startBulk(kind)
+    self:connected(function()
+        local books = self:cachedLibrary()
+        if not books then self:message("Sync the library first, then try again.");return end
+        local wanted = self:bulkWanted(kind, books)
+        if #wanted == 0 then self:message(Bulk.summary({ done = 0, failed = 0, total = 0 }, kind));return end
+        local text
+        if kind == "covers" then
+            text = "Download " .. #wanted .. " missing covers?\n\nThey download in the background while Wi-Fi is on. "
+                .. "You can keep reading, and stop it in Connection and checks."
+        else
+            local bytes, free = Bulk.bytes(wanted), freeSpace("/mnt/us")
+            text = "Download " .. #wanted .. (#wanted == 1 and " book (" or " books (") .. Bulk.size(bytes) .. ") to this Kindle?"
+                .. (free and ("\nFree space: " .. Bulk.size(free) .. ".") or "")
+                .. "\n\nThey download one at a time in the background while Wi-Fi is on, most recently read first. "
+                .. "Books already here are skipped. You can keep reading, and stop it in Connection and checks."
+            if free and not Bulk.fits(bytes, free) then
+                text = text .. "\n\nNot all of them fit: it stops when the Kindle is nearly full."
+            end
+        end
+        UIManager:show(ConfirmBox:new{ text = text, ok_text = "Download", ok_callback = function()
+            self.settings:saveSetting("bulk_download", kind)
+            self.settings:flush()
+            self:runBulk()
+        end })
+    end)
+end
+
+function Vayana:stopBulk()
+    local kind = self:bulkKind()
+    self.settings:delSetting("bulk_download")
+    self.settings:flush()
+    local function stopped()
+        local progress = self:bulkProgress()
+        os.remove(self:bulkProgressPath())
+        if kind then self:message("Stopped downloading all " .. Bulk.label(kind) .. ". "
+            .. ((progress and (tonumber(progress.done) or 0) > 0) and (progress.done .. " finished downloads are kept.") or "")) end
+    end
+    if background.bulk then self:stopBackground("bulk", stopped) else stopped() end
+end
+
+function Vayana:finishBulk(kind, result)
+    self.settings:delSetting("bulk_download")
+    self.settings:flush()
+    os.remove(self:bulkProgressPath())
+    self:message(Bulk.summary(result, kind))
+    self:maybeTurnOffWifi()
+end
+
+-- Starts (or resumes) the saved request when the Kindle is awake, connected and online.
+function Vayana:runBulk()
+    local kind = self:bulkKind()
+    if not kind or suspended or not session or background.bulk or not NetworkMgr:isOnline() then return end
+    local books = self:cachedLibrary()
+    if not books then return end
+    local wanted = self:bulkWanted(kind, books)
+    if #wanted == 0 then self:finishBulk(kind, { done = 0, failed = 0, total = 0 });return end
+    local total, progress_path = #wanted, self:bulkProgressPath()
+    local function write(progress)
+        pcall(function()
+            local file = assert(io.open(progress_path .. ".tmp", "wb"))
+            file:write(json.encode(progress));file:close()
+            assert(os.rename(progress_path .. ".tmp", progress_path))
+        end)
+    end
+    pcall(mkdir, self.cache_dir)
+    write({ done = 0, failed = 0, total = total })
+    self:background("bulk", function()
+        modules();mkdir(self.cache_dir);mkdir(kind == "covers" and self.cover_dir or self.book_dir)
+        local client = self:client()
+        -- The cloud's current library: a book changed or removed since the last sync is skipped.
+        local state = client:snapshot()
+        local fresh = {}
+        for _, book in ipairs(state.library or {}) do fresh[book.syncId] = book end
+        local result, streak = { done = 0, failed = 0, total = total }, 0
+        -- df is a fork per call: measure at the start, every 10 books, and when the estimate is tight.
+        local free, since_measured, written = nil, 0, os.time()
+        for _, old in ipairs(wanted) do
+            local book, status = fresh[old.syncId], nil
+            if kind == "covers" then
+                if book and Covers.reference(book, Protocol) then
+                    if self:coverPath(book) then status = true
+                    else
+                        local ok, loaded = pcall(Covers.fetch, book, state.commit, self.cover_dir, client, crypto, Protocol)
+                        status = ok and loaded and true or false
+                    end
+                end
+            elseif book and type(book.fileAsset) == "table" and book.fileAsset.sha256 == old.fileAsset.sha256 then
+                local path = self:bookPath(book)
+                if lfs.attributes(path, "mode") == "file" then status = true
+                else
+                    local size = tonumber(book.fileAsset.sizeBytes) or 0
+                    if free == nil or since_measured >= 10 or not Bulk.fits(size, free) then
+                        free, since_measured = freeSpace(self.book_dir), 0
+                    end
+                    if not Bulk.fits(size, free) then result.stopped = "storage";break end
+                    status = pcall(self.downloadVerified, self, client, book, state.commit, path, ".bulk")
+                    since_measured = since_measured + 1
+                    if status and free then free = free - size end
+                end
+            end
+            if status == nil then result.total = result.total - 1
+            elseif status then result.done = result.done + 1;streak = 0
+            else result.failed = result.failed + 1;streak = streak + 1 end
+            if os.time() - written >= 5 then write(result);written = os.time() end
+            if streak >= Bulk.MAX_FAILURES then result.stopped = "failures";break end
+        end
+        return result
+    end, function(result, ok, reason)
+        local offline = not NetworkMgr:isOnline()
+        -- Wi-Fi went away: keep the request quietly; it continues when the Kindle reconnects.
+        if offline and (not ok or (type(result) == "table" and result.stopped == "failures")) then return end
+        if ok and type(result) == "table" then self:finishBulk(kind, result);return end
+        -- The time limit on one run (a very large library): carry on once the old process has exited.
+        if tostring(reason):find("timed out", 1, true) then
+            UIManager:scheduleIn(30, function() self:runBulk() end)
+            return
+        end
+        self.settings:delSetting("bulk_download")
+        self.settings:flush()
+        os.remove(progress_path)
+        self:message("Downloading all " .. Bulk.label(kind) .. " stopped: " .. self:friendlyError(reason)
+            .. "\nFinished downloads are kept; start it again to continue.")
+        self:maybeTurnOffWifi()
+    end, 3 * 3600, function()
+        -- Sleep, lock or Stop: remove partial files. The saved request (if any) resumes it later.
+        for _, book in ipairs(wanted) do
+            if type(book.fileAsset) == "table" and book.fileAsset.sha256 then
+                local encrypted, partial = self:partPaths(book, ".bulk")
+                os.remove(encrypted);os.remove(partial)
+            end
         end
     end)
 end
@@ -1107,6 +1384,7 @@ function Vayana:cancelReadingLight()
 end
 
 function Vayana:onReaderReady()
+    self:keepWifi()
     self:scheduleReadingLight(1)
     self.session_counts={}
     self.reader_ready=true
@@ -1234,10 +1512,26 @@ function Vayana:rememberObservedPosition()
     if ok then self.observed_position=locator end
 end
 
+-- KOReader's Book status (Finished, from its end-of-book dialog or the status screen). The finish time
+-- is when the companion first sees it; marking the book as reading again forgets it here only.
+function Vayana:readFinished(binding)
+    local ok,summary=pcall(function()return self.ui.doc_settings:readSetting("summary")end)
+    if ok and type(summary)=="table" and summary.status=="complete" then
+        binding.finished_at=binding.finished_at or os.time()*1000
+    else
+        binding.finished_at=nil
+    end
+    return binding.finished_at
+end
+
 function Vayana:queueCurrentPosition(soon)
     if not self.reader_ready or self.awaiting_resume or self.suppress_capture then return end
     local ok,locator,fraction,path,binding=pcall(self.capturePosition,self)
-    if not ok or not locator or locator==self.observed_position then return end
+    if not ok or not locator then return end
+    local finished=self:readFinished(binding)
+    -- Unsent until acknowledged, including a finish marked while the book was closed.
+    local finish_pending=finished~=nil and binding.finish_synced~=finished
+    if locator==self.observed_position and not finish_pending then return end
     self.observed_position=locator
     local now=os.time()*1000
     binding.local_fraction,binding.local_read_at=fraction,now
@@ -1323,7 +1617,9 @@ function Vayana:scheduleAutoSync(final)
     if not AutoSync.next(position_queue,repository) and not ReadingTime.hasPending(time_queue,repository)
         and not (self:highlightsEnabled() and Highlights.queued(highlight_queue or {},repository)>0) then return end
     if auto_task then UIManager:unschedule(auto_task);auto_task=nil end
-    auto_task=function()auto_task=nil;self:flushAutoSync()end
+    auto_final=final and true or false
+    -- When nothing turns out to need sending, no upload starts to check Wi-Fi afterwards: check here.
+    auto_task=function()auto_task=nil;auto_final=false;self:flushAutoSync();if not auto_worker then self:maybeTurnOffWifi()end end
     UIManager:scheduleIn(final and 1 or math.max(2,self:autoMinutes()*60-(os.time()-last_auto_attempt)),auto_task)
 end
 
@@ -1377,7 +1673,7 @@ function Vayana:flushAutoSync()
                 result=client:retrying(state,function(current)
                     local book,current_decision=AutoSync.prepare(current,entry,Protocol)
                     if current_decision=="send" then
-                        return {timestamp=client:publishPosition(current,book,entry.locator,entry.fraction,entry.baseline,name,sessions,ReadingTime),
+                        return {timestamp=client:publishPosition(current,book,entry.locator,entry.fraction,entry.baseline,name,sessions,ReadingTime,entry.finishedAt),
                             time_sent=#sessions>0}
                     end
                     if current_decision=="already_synced" then
@@ -1453,6 +1749,7 @@ function Vayana:flushAutoSync()
                 if binding and (binding.repository or self.settings:readSetting("repository_key"))==entry.repository then
                     binding.baseline=math.max(binding.baseline or 0,result.timestamp)
                     binding.last_synced_cfi=entry.locator
+                    if entry.finishedAt then binding.finish_synced=entry.finishedAt end
                 end
             end
             if result.blocked then
@@ -1469,8 +1766,45 @@ function Vayana:flushAutoSync()
             self.settings:saveSetting("auto_sync_error","Reading state queued: sync failed. It will retry while online.")
         end
         self:save();self:scheduleAutoSync(false)
+        self:maybeTurnOffWifi()
     end
     UIManager:scheduleIn(1,worker.poll)
+end
+
+-- Wi-Fi off after closing a book (opt-in) ------------------------------------------------------
+-- Once the closing upload has run (sent, or failed and queued for next time), and nothing else of
+-- Vayana's is using the network, Wi-Fi is turned off the way KOReader's own menu does, quietly.
+-- Opening a book or the library, or any download or sync, keeps it on.
+
+function Vayana:wifiOffEnabled()
+    return self.settings:readSetting("wifi_off_after_close",false)==true
+end
+
+function Vayana:toggleWifiOff()
+    local enabled=not self:wifiOffEnabled()
+    self.settings:saveSetting("wifi_off_after_close",enabled)
+    self.settings:flush()
+    if not enabled then wifi_off_pending=false end
+    self:message(enabled and ("After you close a book, Vayana sends your reading position, time, highlights and bookmarks, "
+        .."then turns Wi-Fi off to save battery. Opening the Vayana library or another book keeps it on. "
+        .."Wi-Fi is shared: anything else in KOReader that needs it will have to turn it on again.")
+        or "Vayana no longer turns Wi-Fi off after you close a book.")
+end
+
+function Vayana:keepWifi()
+    wifi_off_pending=false
+end
+
+function Vayana:maybeTurnOffWifi()
+    if not wifi_off_pending then return end
+    -- Wait for the closing upload and any running download, sync or cover fetch.
+    if auto_worker or (auto_task and auto_final) or next(background) or active_jobs>0 then return end
+    wifi_off_pending=false
+    local ok,on=pcall(function()return NetworkMgr:isWifiOn()end)
+    if ok and on==false then return end
+    pcall(function()
+        if NetworkMgr.disableWifi then NetworkMgr:disableWifi(nil,false) else NetworkMgr:turnOffWifi() end
+    end)
 end
 
 function Vayana:onPageUpdate(page)
@@ -1502,6 +1836,11 @@ function Vayana:onCloseDocument()
     self:savePending()
     self.reader_ready=false
     self:scheduleAutoSync(true)
+    if self:wifiOffEnabled() then
+        wifi_off_pending=true
+        -- Covers the case with nothing to send; otherwise the finished upload calls it again.
+        UIManager:scheduleIn(5,function()self:maybeTurnOffWifi()end)
+    end
 end
 
 -- KOReader broadcasts this when a highlight or note is added, edited or removed.
@@ -1515,9 +1854,11 @@ function Vayana:onAnnotationsModified()
     UIManager:scheduleIn(3,self.highlight_scan_task)
 end
 
-function Vayana:onNetworkConnected()self:scheduleAutoSync(true)end
+function Vayana:onNetworkConnected()self:scheduleAutoSync(true);self:runBulk()end
 function Vayana:onResume()
     suspended=false
+    -- An interrupted "download all" continues once Wi-Fi is back (or here, if it already is).
+    if self:bulkKind() then UIManager:scheduleIn(15,function()self:runBulk()end) end
     if self.reader_ready then self:scheduleReadingLight(2) end
     -- Waking is not reading: the timer starts now and counts from the next page turn.
     if self.reader_ready and not self.reading_paused and not self.awaiting_resume then self:startReadingTimer() end
@@ -1530,6 +1871,7 @@ function Vayana:onReadingResumed()
 end
 function Vayana:onSuspend()
     suspended=true
+    wifi_off_pending=false
     self:cancelReadingLight()
     self:checkpointReadingTime(false,true)
     self.reading_timer=nil
@@ -1619,14 +1961,16 @@ function Vayana:sendPosition(replace)
         end
         local baseline = replace and stamp or (binding.baseline or 0)
         local sessions=ReadingTime.pending(time_queue,AutoSync.repository(session))
+        local finished=binding.finished_at
         self:job("Sending Kindle reading position…", function()
             local client = self:client()
             return client:retrying(state, function(current)
                 local fresh = GitHub.findBook(current, binding.syncId, binding.fileHash, binding.sha256)
-                return client:publishPosition(current, fresh, locator, fraction, baseline, self:deviceName(), sessions, ReadingTime)
+                return client:publishPosition(current, fresh, locator, fraction, baseline, self:deviceName(), sessions, ReadingTime, finished)
             end)
         end, function(timestamp)
             binding.baseline, binding.last_synced_cfi = timestamp, locator
+            if finished then binding.finish_synced = finished end
             ReadingTime.ack(time_queue,sessions)
             if send_entry then
                 AutoSync.ack(position_queue,document.file,send_entry,timestamp)
@@ -1693,6 +2037,25 @@ end
 -- EPUB highlights travel as CFI ranges; PDF highlights (and EPUBs on builds without CFI) as text Android finds.
 function Vayana:locateHighlight(item,id)
     local document,binding=self.ui.document,self:currentBinding()
+    if Highlights.isBookmark(item) then
+        if binding and binding.format=="PDF" then
+            local page=tonumber(item.page)
+            return page and CFI.pdfLocator(page) or nil
+        end
+        if binding and binding.format=="EPUB" and type(item.page)=="string" then
+            local cfi
+            if document.getEPubCFIFromXPointer then
+                local ok,value=pcall(document.getEPubCFIFromXPointer,document,item.page)
+                cfi=ok and value
+            end
+            if (type(cfi)~="string" or not CFI.steps(cfi)) and document.getPageFromXPointer and document.getPageEPubCFI then
+                local ok,value=pcall(function()return document:getPageEPubCFI(document:getPageFromXPointer(item.page))end)
+                cfi=ok and value
+            end
+            if type(cfi)=="string" and CFI.steps(cfi) then return cfi end
+        end
+        return id and ("text:kindle:"..id) or nil
+    end
     if binding and binding.format=="EPUB" and type(item.pos0)=="string" and document.getEPubCFIRangeFromXPointers then
         local cfi=type(item.epubcfi)=="string" and item.epubcfi
         if not cfi then
@@ -1758,6 +2121,12 @@ function Vayana:applyHighlightPlan(plan,document,closing)
         end
     end
     local function add(item)
+        if Highlights.isBookmark(item) then
+            if type(item.page)=="string" and document.isXPointerInDocument and not document:isXPointerInDocument(item.page) then return false end
+            local index=annotation:addItem(item)
+            self.ui:handleEvent(Event:new("AnnotationsModified",{item,index_modified=index}))
+            return true
+        end
         if document.isXPointerInDocument and not (document:isXPointerInDocument(item.pos0) and document:isXPointerInDocument(item.pos1)) then
             return false
         end
@@ -1777,7 +2146,8 @@ function Vayana:applyHighlightPlan(plan,document,closing)
         for _,item in ipairs(plan.remove)do remove(item)end
         for _,update in ipairs(plan.update)do
             local item,changes=update.item,update.changes
-            if changes.pos0 and (changes.pos0~=item.pos0 or changes.pos1~=item.pos1) then
+            if (changes.pos0 and (changes.pos0~=item.pos0 or changes.pos1~=item.pos1))
+                or (changes.page~=nil and changes.page~=item.page) then
                 -- Moved on another device: replace the item so KOReader re-sorts and redraws it.
                 local moved={}
                 for k,v in pairs(item)do moved[k]=v end
@@ -1790,7 +2160,7 @@ function Vayana:applyHighlightPlan(plan,document,closing)
                     if base then base.fp,base.position=Highlights.fingerprint(item),Highlights.positionKey(item) end
                 end
             else
-                changes.pos0,changes.pos1=nil,nil
+                changes.pos0,changes.pos1,changes.page=nil,nil,nil
                 Highlights.applyChanges(item,changes)
                 self.ui:handleEvent(Event:new("AnnotationsModified",{item}))
             end
@@ -1807,6 +2177,8 @@ function Vayana:applyHighlightPlan(plan,document,closing)
     self.applying_highlights=false
     if changed then
         pcall(function()self.ui.view.footer:maybeUpdateFooter()end)
+        -- A bookmark added or removed on this page shows or hides the corner dog-ear.
+        pcall(function()self.ui.bookmark:setDogearVisibility()end)
         UIManager:setDirty(self.ui,"ui")
     end
     -- Persist the Vayana IDs on KOReader's items now, so a crash cannot unlink them.
@@ -1850,7 +2222,8 @@ function Vayana:syncHighlights(manual)
     local state=highlight_books[key] or Highlights.newState()
     local linked=Highlights.index(self.ui.annotation.annotations)
     local community=self:goodreadsEnabled() and binding.format=="EPUB"
-    local place=binding.format=="EPUB" and document.findAllText~=nil
+    -- EPUB highlights need full-text search; bookmarks (EPUB and PDF) are placed by page.
+    local place=(binding.format=="EPUB" and (document.findAllText~=nil or document.getPageEPubCFI~=nil)) or binding.format=="PDF"
     local taken={}
     for _,item in ipairs(self.ui.annotation.annotations)do
         if item.vayana_community and type(item.pos0)=="string" then taken[item.pos0]=true end
@@ -1875,8 +2248,9 @@ function Vayana:syncHighlights(manual)
                 for id in pairs(remote.community)do quotes[id]=true end
                 local deadline=os.time()+240
                 local wanted,truncated=Highlights.wanted(remote,state,linked,community)
-                placements,attempted=Placement.run(document,wanted,quotes,taken,CFI,Highlights,function()return os.time()>deadline end)
-                complete=not truncated and (#wanted==0 or attempted[wanted[#wanted].syncId]==true)
+                local finished
+                placements,attempted,finished=Placement.run(document,wanted,quotes,taken,CFI,Highlights,function()return os.time()>deadline end)
+                complete=not truncated and finished
             end
             result={remote=remote,placements=placements,attempted=attempted,source=complete and source or nil}
         end

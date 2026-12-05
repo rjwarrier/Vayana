@@ -2,7 +2,8 @@
 -- Pure data logic: no UI, network or document access. placement.lua finds text in the
 -- open document; main.lua applies the plans this module makes.
 --
--- Records follow Android's PortableAnnotation. Personal highlights travel in the
+-- Records follow Android's PortableAnnotation. Page bookmarks are BOOKMARK records with no
+-- text, whose locator is the page's position. Personal highlights travel in the
 -- "annotations" slice; Goodreads popular quotes travel in "communityQuotes.<hex>" shards
 -- and are shown on the Kindle read-only. Deletions are annotation tombstones.
 local H = { MAX_PLACE = 150, MAX_PUSH = 100, RESET_GUARD = 5,
@@ -79,13 +80,30 @@ local function note(value)
     if type(value) == "string" and value:match("%S") then return value end
 end
 
+-- KOReader page bookmarks: annotations without a drawer, at a page (an xpointer, or a PDF page number).
+H.BOOKMARK_COLOR = "bookmark"
+function H.isBookmark(item)
+    return type(item) == "table" and not item.drawer and item.page ~= nil and item.pos0 == nil
+end
+
+-- A bookmark's text is KOReader's own "in <chapter>" label: only its note and page are the user's.
 function H.fingerprint(item)
+    if H.isBookmark(item) then
+        return table.concat({ "bookmark", note(item.note) or "", position(item.page) }, "\31")
+    end
     return table.concat({ item.drawer or "", item.color or "", note(item.note) or "", item.text or "",
         position(item.pos0), position(item.pos1) }, "\31")
 end
 
 function H.positionKey(item)
+    if H.isBookmark(item) then return "page\31" .. position(item.page) end
     return position(item.pos0) .. "\31" .. position(item.pos1)
+end
+
+-- The fields of an item that a plan reads, so a planned change can be applied to a copy.
+function H.snapshot(item)
+    return { drawer = item.drawer, color = item.color, note = item.note, text = item.text,
+        pos0 = item.pos0, pos1 = item.pos1, page = item.page }
 end
 
 -- KOReader stores "%Y-%m-%d %H:%M:%S" local times.
@@ -123,6 +141,8 @@ function H.collect(documents, tombstones, book_sync_id)
                         or (record.type == "NOTE" and record.colorKey ~= "journal"))
                     and (record.isDeleted == true or (type(record.selectedText) == "string" and record.selectedText:match("%S"))) then
                     newer(result.personal, record)
+                elseif record.type == "BOOKMARK" and #record.locator > 0 then
+                    newer(result.personal, record)
                 end
             end
         end
@@ -145,11 +165,11 @@ function H.count(record)
     return tonumber(tostring(record.readerNote or ""):match("^%s*(%d+)%s+highlights?")) or 0
 end
 
--- Highlights KOReader shows as annotations (page bookmarks have no drawer).
+-- Highlights and page bookmarks KOReader shows as annotations.
 function H.index(items)
     local linked, unlinked = {}, {}
     for _, item in ipairs(items or {}) do
-        if item.drawer then
+        if item.drawer or H.isBookmark(item) then
             local id = item.vayana_id
             if type(id) == "string" and not linked[id] then linked[id] = item
             else item.vayana_id = nil; item.vayana_community = nil; unlinked[#unlinked + 1] = item end
@@ -232,6 +252,7 @@ local function drawerFor(record, current)
 end
 
 local function typeFor(item, previous)
+    if H.isBookmark(item) then return "BOOKMARK" end
     if item.drawer == "underscore" then return "UNDERLINE" end
     if previous == "NOTE" then return "NOTE" end
     return "HIGHLIGHT"
@@ -244,6 +265,12 @@ end
 
 -- The KOReader item (without document-derived fields) that shows a remote record.
 function H.itemFor(record, placement, community, datetime)
+    if record.type == "BOOKMARK" then
+        local chapter = type(record.chapterTitle) == "string" and record.chapterTitle ~= "" and record.chapterTitle or nil
+        return { page = placement.page, vayana_id = record.syncId, chapter = chapter,
+            text = chapter and ("in " .. chapter) or nil, note = note(record.readerNote),
+            datetime = datetime(record.createdAt or record.updatedAt) }
+    end
     local item = { pos0 = placement.pos0, pos1 = placement.pos1, vayana_id = record.syncId,
         datetime = datetime(record.createdAt or record.updatedAt) }
     if community then
@@ -259,6 +286,11 @@ end
 
 -- Field changes that bring a linked item to a remote record. note=false clears the note.
 function H.changesFor(item, record, placement)
+    if H.isBookmark(item) then
+        local changes = { note = note(record.readerNote) or false }
+        if placement and placement.page ~= nil then changes.page = placement.page end
+        return changes
+    end
     local changes = { text = record.selectedText, note = note(record.readerNote) or false,
         drawer = drawerFor(record, item.drawer) }
     if H.colorFromKindle(item.color, record.colorKey) ~= record.colorKey then changes.color = H.colorToKindle(record.colorKey) end
@@ -280,6 +312,18 @@ function H.recordFor(item, id, base, remote, ctx)
     local locator = base and base.locator and base.position == H.positionKey(item) and base.locator
         or ctx.locate(item, id)
     local stamp = math.max(ctx.now, (remote and remote.updatedAt or 0) + 1, (base and base.updatedAt or 0) + 1)
+    if H.isBookmark(item) then
+        return {
+            syncId = id, bookSyncId = ctx.book, type = "BOOKMARK", colorKey = previous.colorKey or H.BOOKMARK_COLOR,
+            locator = locator,
+            chapterTitle = type(item.chapter) == "string" and item.chapter ~= "" and item.chapter or previous.chapterTitle,
+            chapterHref = remote and type(remote.chapterHref) == "string" and remote.chapterHref or nil,
+            selectedText = type(previous.selectedText) == "string" and previous.selectedText or "",
+            readerNote = note(item.note),
+            createdAt = (remote and remote.createdAt) or (base and base.createdAt) or H.parseDatetime(item.datetime) or ctx.now,
+            updatedAt = stamp, isDeleted = false,
+        }
+    end
     return {
         syncId = id, bookSyncId = ctx.book, type = typeFor(item, previous.type),
         colorKey = H.colorFromKindle(item.color, previous.colorKey), locator = locator,
@@ -362,8 +406,7 @@ function H.plan(input)
             elseif remote_changed then
                 local changes = H.changesFor(item, record, placement)
                 plan.update[#plan.update + 1] = { item = item, changes = changes }
-                local after = H.applyChanges({ drawer = item.drawer, color = item.color, note = item.note, text = item.text,
-                    pos0 = item.pos0, pos1 = item.pos1 }, changes)
+                local after = H.applyChanges(H.snapshot(item), changes)
                 state.records[id] = baseFor(after, record)
             else
                 state.records[id] = base
@@ -401,11 +444,10 @@ function H.plan(input)
             by_locator[locator] = nil
             item.vayana_id = record.syncId
             local changes = H.changesFor(item, record, nil)
-            changes.pos0, changes.pos1 = nil, nil
+            changes.pos0, changes.pos1, changes.page = nil, nil, nil
             plan.update[#plan.update + 1] = { item = item, changes = changes }
             for i = #plan.add, 1, -1 do if plan.add[i].vayana_id == record.syncId then table.remove(plan.add, i) end end
-            local after = H.applyChanges({ drawer = item.drawer, color = item.color, note = item.note, text = item.text,
-                pos0 = item.pos0, pos1 = item.pos1 }, changes)
+            local after = H.applyChanges(H.snapshot(item), changes)
             state.records[record.syncId] = baseFor(after, record)
         else
             local id = input.newId()

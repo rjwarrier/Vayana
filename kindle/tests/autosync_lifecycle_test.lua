@@ -15,6 +15,7 @@ dofile=function(path)
  if path:match("/highlights.lua$")then return Highlights end
  if path:match("/placement.lua$")then return Placement end
  if path:match("/home.lua$")then return {}end
+ if path:match("/bulk.lua$")then return Bulk end
  if path:match("/crypto.lua$")then return {fileHash=function()return "sha"end,randomId=function()random_counter=random_counter+1;return "fixture-session-"..random_counter end}end
  if path:match("/zip.lua$")then return {}end
  if path:match("/_meta.lua$")then return {version="test"}end

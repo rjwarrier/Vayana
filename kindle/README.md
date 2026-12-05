@@ -77,7 +77,7 @@ Highlights and notes sync both ways between KOReader and Android Vayana for book
 - **Android → Kindle.** When you open a book (and with **Sync highlights now**), the companion fetches that book's highlights and draws new ones, edits and deletions in KOReader. A forked background process finds each passage with KOReader's own full-text search, then picks the occurrence whose CFI matches the phone's range, so reading is not blocked. Passages it cannot find in this edition are listed in the sync summary and not searched again until they change.
 - **Goodreads popular highlights.** Goodreads popular quotes imported in Android Vayana show in EPUBs as underlines with the number of readers in the note (for example *Goodreads: 120 highlights*). As on Android, a quote is drawn only where its text appears exactly once; near-identical variants show once. They are read-only: removing one hides it on this Kindle only, and edits are never uploaded. Turn them off with **Goodreads popular highlights**. Pushing highlights *to* Goodreads is not possible: Goodreads has no public API for it.
 - **Conflicts.** Each highlight keeps one identity across devices. When both sides edit the same highlight between syncs, the later edit wins. A deletion on either side wins over an edit. Kindle deletions are written as annotation tombstones, the same way Android deletes. If a book's KOReader highlights are wiped (five or more synced highlights disappear at once and none remain), the companion re-adds them from the cloud instead of deleting them everywhere.
-- **Not synced.** Page bookmarks, Android journal notes, and Android PDF highlights on the Kindle (KOReader cannot yet place a phone's PDF range; Kindle PDF highlights do reach Android). Highlights need a KOReader build with the annotation module and, for EPUB ranges, `getEPubCFIRangeFromXPointers` (the approved nightly has both).
+- **Not synced.** Android journal notes, and Android PDF highlights on the Kindle (KOReader cannot yet place a phone's PDF range; Kindle PDF highlights do reach Android). Highlights need a KOReader build with the annotation module and, for EPUB ranges, `getEPubCFIRangeFromXPointers` (the approved nightly has both).
 
 Highlight uploads use a fresh `annotations.json` (and `tombstones.json` for deletions) slice and an updated manifest in one commit, like positions. They follow the same rules: held until Check companion passes, retried after a concurrent phone sync, and never touching unrelated records. Sync state is kept in `koreader/settings/vayana-highlights.lua`; each highlight's Vayana ID is stored on the KOReader annotation itself. Sync status shows queued highlight changes and the last highlight sync.
 
@@ -108,6 +108,32 @@ The Java generator uses a public dummy passphrase and token, never the user's cr
 Fixed manual-send queue acknowledgement, preserving a later page turn while acknowledging an earlier send. Background workers retry after launch failures/timeouts. Locking the connection cancels its authenticated worker; late network/page events cannot restart work while suspended. Newer Android reading dispositions, restarts and read-next state merge using their independent clocks. Queue identity checks prevent an old repository/book from leaking its conflict or baseline into a replacement. The native self-check now exercises random session-ID generation as well as crypto and ZIP fixtures.
 
 Regression checks cover these failures, Android active-interval compatibility, offline checkpointing, concurrent page turns, deletion/reset handling and atomic publication. All host checks pass. A live Kindle-to-Android sync and the extended native self-check still need on-device confirmation.
+
+## Covers while the library is open, and a debug pass, 0.6.3
+
+- **Covers fill in while you browse.** With the Vayana library screen open and Wi-Fi on, once the page you are looking at has its covers, the rest of the library's covers download quietly a few at a time. They show when you turn to their page. Closing the library stops it; turning to a page that is missing covers fetches that page first. **Download all covers** is still there to get them all in one go.
+- **Download all keeps going through Wi-Fi drops.** If Wi-Fi goes away during **Download all books** or **covers**, the run waits and continues when the Kindle reconnects, instead of stopping with an error. A very large library that runs past three hours carries on by itself.
+- **Fixed:** the library page and **Download all covers** could fetch the same cover at the same moment and spoil it. The page now waits while Download all covers runs.
+
+## Optimization pass, 0.6.2
+
+- **Faster library after a restart.** The saved library is read once and kept while it is unchanged, so going back to the Vayana library no longer re-reads and re-sorts it each time.
+- **Lighter download-all runs.** Free space is checked at the start, every 10 books and whenever it gets tight, not before every book, and the progress shown in Connection and checks is saved every few seconds instead of after every cover or book, so there are fewer flash writes.
+
+## Download all covers or books, 0.6.1
+
+Normally the companion fetches only the covers on the library page you are looking at and the three books you are reading. To have everything ready offline, open **Tools → Vayana → Connection and checks** and choose:
+
+- **Download all covers.** Fetches every missing cover thumbnail. They are small; they show the next time you open or turn a library page.
+- **Download all books.** First shows how many books are missing, their total size and the Kindle's free space, and asks before starting. Books download one at a time, most recently read first; books already on the Kindle are skipped. Before each book it checks that there is room for it (twice its size plus 50 MB while it downloads and decrypts) and stops when the Kindle is nearly full.
+
+Both run in the background while Wi-Fi is on, so you can keep reading. Reopen **Connection and checks** to see progress ("12 of 80 books"); tap the same button to stop. Finished downloads are always kept. Sleep or restarting KOReader interrupts a run, and it continues after the Kindle wakes and Wi-Fi is back. A book that fails is retried the next time you start; three failures in a row stop the run. Only one of the two runs at a time. Nothing downloads in bulk unless you start it.
+
+## Finished books, bookmarks and Wi-Fi off, 0.6.0
+
+- **Finished books.** Mark a Vayana book **Finished** in KOReader's Book status: from the end-of-book dialog, **Book status**, or **Mark book as finished**. The companion records the time it first sees this and sends it with the next position upload, automatic or manual, even if the page did not change; it also catches a book marked finished while closed, the next time it is opened. Android Vayana shows the book as finished after its next sync and keeps the earliest finish date it has (a re-read keeps the first finish). Marking the book as reading again only affects the Kindle. **Ratings are not sent:** the reading-progress data the Kindle writes has no rating field, so KOReader's stars stay on the Kindle.
+- **Bookmarks.** Page bookmarks (KOReader's dog-ear) now sync both ways with Android Vayana, alongside highlights and with the same rules: one identity per bookmark, later edits win, deletions win and travel as tombstones. A Kindle bookmark uploads at its page's position, with its note; an Android bookmark is placed on the Kindle page holding its position (EPUB by position lookup, PDF by page number), with no text search. Turn both highlight and bookmark sync on or off with **Highlight sync**. Bookmarks made on the Kindle before 0.6.0 upload once, on the first sync after updating.
+- **Wi-Fi off after closing a book** (Tools → Vayana, off by default). After you close a Vayana book, the companion sends your position, reading time, highlights and bookmarks, then turns Wi-Fi off the way KOReader's own menu does. It waits for the closing upload (or, with nothing to send, about five seconds) and for any download, sync or cover fetch; opening the Vayana library or another book before then keeps Wi-Fi on. An upload that fails stays queued for next time. Wi-Fi is shared, so anything else in KOReader that needs it has to turn it on again.
 
 ## Optimize and debug pass, 0.5.7
 

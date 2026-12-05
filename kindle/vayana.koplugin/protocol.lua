@@ -167,7 +167,9 @@ function P.overlay(document, progress)
     return document
 end
 
-function P.progressDocument(previous, book, locator, fraction, timestamp)
+-- finished_at: when KOReader's book status became Finished on this Kindle. Android keeps the earliest
+-- finish it has seen, so a finish already in the cloud (an earlier read) is kept as it is.
+function P.progressDocument(previous, book, locator, fraction, timestamp, finished_at)
     check(type(locator) == "string" and #locator > 0 and #locator <= 16384, "Invalid reading position")
     check(type(fraction) == "number" and fraction >= 0 and fraction <= 1, "Invalid reading percentage")
     check(type(timestamp) == "number" and timestamp > P.progressStamp(book), "Reading timestamp is not newer")
@@ -191,6 +193,10 @@ function P.progressDocument(previous, book, locator, fraction, timestamp)
         "readNextAddedAt", "readNextUpdatedAt", "readNextPinned", "readingDisposition", "dispositionReason",
         "dispositionUpdatedAt" }) do updated[field] = book[field] end
     updated.lastLocator, updated.readingPercent = locator, fraction
+    if type(finished_at) == "number" and finished_at > 0 and not updated.finishedReadingAt then
+        updated.finishedReadingAt = math.min(finished_at, timestamp)
+        updated.startedReadingAt = updated.startedReadingAt or updated.finishedReadingAt
+    end
     updated.lastReadAt, updated.updatedAt = timestamp, math.max(timestamp, tonumber(book.updatedAt) or 0)
     local result = {}
     for key, value in pairs(previous or {}) do result[key] = value end

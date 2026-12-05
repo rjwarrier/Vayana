@@ -42,4 +42,35 @@ test("changed identity cannot be acknowledged by old upload",function()
  q[path].syncId="replacement"
  assert(not AutoSync.ack(q,path,e,40) and q[path])
 end)
+-- A finish marked in KOReader is queued with the position, even when the page has not changed.
+local function finishing(fields)
+ local t={};for k,v in pairs(binding)do t[k]=v end
+ for k,v in pairs(fields or {})do t[k]=v end
+ return t
+end
+test("finish queues an already-sent page",function()
+ local q={}
+ local b=finishing{last_synced_cfi="position1",finished_at=500}
+ assert(AutoSync.enqueue(q,"book.epub",b,"position1",.3,20,repo) and q["book.epub"].finishedAt==500)
+end)
+test("finish already sent is not queued again",function()
+ local b=finishing{last_synced_cfi="position1",finished_at=500,finish_synced=500}
+ assert(not AutoSync.enqueue({},"book.epub",b,"position1",.3,20,repo))
+end)
+test("finish on a queued page updates the entry",function()
+ local q={};enqueue(q)
+ local b=finishing{finished_at=500}
+ assert(AutoSync.enqueue(q,"book.epub",b,"position1",.3,21,repo) and q["book.epub"].finishedAt==500 and q["book.epub"].sequence==2)
+ assert(not AutoSync.enqueue(q,"book.epub",b,"position1",.3,22,repo),"an unchanged finish was queued twice")
+end)
+test("unsent finish is not already synced",function()
+ local q={};AutoSync.enqueue(q,"book.epub",finishing{finished_at=500},"remote",.3,20,repo)
+ local _,e=AutoSync.next(q,repo)
+ local s=state(10,"remote")
+ local book,decision=AutoSync.prepare(s,e,Protocol)
+ assert(book and decision=="send","a finish missing from the cloud counted as synced")
+ s.library[1].finishedReadingAt=400
+ book,decision=AutoSync.prepare(s,e,Protocol)
+ assert(decision=="already_synced")
+end)
 print("PASS: "..count.." automatic-sync queue and conflict tests")

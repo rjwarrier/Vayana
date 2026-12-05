@@ -189,7 +189,8 @@ function H.show(controller, books, library, memo)
     UIManager:show(panel)
     if controller.loadCovers then
         UIManager:nextTick(function()
-            if panel then controller:loadCovers(visible,function()if panel then redraw()end end)end
+            if panel then controller:loadCovers(visible,function()if panel then redraw()end end,books,
+                function()return panel~=nil end)end
         end)
     end
 end

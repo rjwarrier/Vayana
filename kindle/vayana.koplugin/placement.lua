@@ -157,17 +157,45 @@ function P.placeOne(doc, record, community, CFI, H)
     end
 end
 
+-- Page bookmarks: the page holding the bookmark's position. EPUB: binary search of page-start CFIs,
+-- as when resuming a position (a few dozen calls, no text search); PDF: the page in the locator.
+function P.placeBookmark(doc, record, CFI)
+    local locator = record.locator
+    if type(locator) ~= "string" then return end
+    local count = doc.getPageCount and doc:getPageCount()
+    if type(count) ~= "number" or count < 1 then return end
+    if doc.getPageEPubCFI and doc.getPageXPointer and locator:sub(1, 8) == "epubcfi(" and CFI.steps(locator) then
+        local ok, page = pcall(CFI.pageFor, locator, count, function(number) return doc:getPageEPubCFI(number) end)
+        if not ok or type(page) ~= "number" then return end
+        local xp_ok, xpointer = pcall(doc.getPageXPointer, doc, page)
+        if xp_ok and type(xpointer) == "string" and xpointer ~= "" then return { page = xpointer } end
+        return
+    end
+    if not doc.getPageEPubCFI and CFI.pdfPage then
+        local page = CFI.pdfPage(locator, count)
+        if type(page) == "number" then return { page = page } end
+    end
+end
+
 --[[ Place records in order until expired() says to stop.
 community: { [syncId] = true } for Goodreads quotes; taken: start xpointers already showing a quote.
-Returns placements { [id] = {pos0,pos1,text} } and attempted { [id] = true }. ]]
+Returns placements { [id] = {pos0,pos1,text} or {page} }, attempted { [id] = true } and whether every
+record was considered (false when expired() stopped it). Highlights need full-text search; without it
+(PDFs) only bookmarks are placed. ]]
 function P.run(doc, records, community, taken, CFI, H, expired)
     local placements, attempted = {}, {}
     taken = taken or {}
     for _, record in ipairs(records) do
-        if expired and expired() then break end
+        if expired and expired() then return placements, attempted, false end
         local id = record.syncId
-        attempted[id] = true
-        local ok, placement = pcall(P.placeOne, doc, record, community[id], CFI, H)
+        local ok, placement
+        if record.type == "BOOKMARK" then
+            attempted[id] = true
+            ok, placement = pcall(P.placeBookmark, doc, record, CFI)
+        elseif doc.findAllText then
+            attempted[id] = true
+            ok, placement = pcall(P.placeOne, doc, record, community[id], CFI, H)
+        end
         if ok and placement then
             -- Goodreads lists near-identical variants separately; show one underline per passage.
             if not community[id] or not taken[placement.pos0] then
@@ -176,7 +204,7 @@ function P.run(doc, records, community, taken, CFI, H, expired)
             end
         end
     end
-    return placements, attempted
+    return placements, attempted, true
 end
 
 return P
