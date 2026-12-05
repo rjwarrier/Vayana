@@ -61,6 +61,8 @@ In Vayana books, the companion adds three short items to KOReader's status bars:
 - **Today's reading** (`Today 47m`): today's reading time on this Kindle. Time after midnight counts for the new day. Bottom bar by default.
 - **Sync state**: hidden while all is well. Shows `3 unsent` when highlight changes wait to upload, `Sync retrying` after a failed upload, and `Review position` or `Refresh book` when a position needs attention. Bottom bar by default.
 
+**If you don't see them:** KOReader's bottom bar shows one item at a time by default (tap the bar to step through them), and its top bar is off, so all three items start out on a page of the bottom bar you reach only by tapping. The first time this hides them in a Vayana book (0.5.6), the companion asks once whether to show all bottom bar items at once; this is KOReader's own **Status bar → Show all selected items at once** setting. Turn it on or off later with **Vayana → Status bar → Show all bottom bar items at once**. To use the top bar, turn on KOReader's top status bar (the Alt status bar) from the bottom menu while reading an EPUB.
+
 Tap an item under Vayana → Status bar to move it between top, bottom and off. Top items use KOReader's top status bar (the Alt status bar), which exists only for EPUBs in page mode; when it is off, or in PDFs, they show at the bottom. Bottom items appear as the status bar's External content item, which you can move with the status bar's Arrange items setting. Times follow the page-turn rules above, and they update when the bars redraw on page turns, so they add no screen refreshes. While a page is being read, the shown time grows by at most one typical page.
 
 ## Reading light, 0.5.1
@@ -106,6 +108,12 @@ The Java generator uses a public dummy passphrase and token, never the user's cr
 Fixed manual-send queue acknowledgement, preserving a later page turn while acknowledging an earlier send. Background workers retry after launch failures/timeouts. Locking the connection cancels its authenticated worker; late network/page events cannot restart work while suspended. Newer Android reading dispositions, restarts and read-next state merge using their independent clocks. Queue identity checks prevent an old repository/book from leaking its conflict or baseline into a replacement. The native self-check now exercises random session-ID generation as well as crypto and ZIP fixtures.
 
 Regression checks cover these failures, Android active-interval compatibility, offline checkpointing, concurrent page turns, deletion/reset handling and atomic publication. All host checks pass. A live Kindle-to-Android sync and the extended native self-check still need on-device confirmation.
+
+## Optimize and debug pass, 0.5.7
+
+- **Faster library paging.** A page flip, filter or sort change, or cover refresh no longer checks every downloaded book on Kindle storage and re-sorts the whole library. The screen keeps both until it closes; opening the library again (after a download, removal or sync) checks afresh.
+- **Lighter page turns.** The automatic-upload check after each page turn stops at once when an upload is already scheduled, and no longer builds and sorts the upload queues just to see whether they are empty.
+- **Status bar switch.** Turning **Show all bottom bar items at once** off while KOReader's bottom bar was hidden could bring the bar back without re-laying out the page or remembering it. Both now happen.
 
 ## Remembered connection, 0.3.3
 

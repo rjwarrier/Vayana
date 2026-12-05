@@ -946,6 +946,54 @@ function Vayana:installStatusItems()
     self:refreshStatusBars()
 end
 
+-- KOReader's bottom bar shows one item at a time unless "Show all selected items at once" is on
+-- (off by default). Vayana's bottom items are then one more page, reached only by tapping the bar.
+function Vayana:bottomItemsHidden()
+    local view=self.ui.view
+    local footer=view and view.footer
+    if not footer or type(footer.settings)~="table" then return false end
+    local bottom=false
+    for _,entry in ipairs(self.status_funcs or {})do if entry.where=="bottom" then bottom=true end end
+    if not bottom then return false end
+    if view.footer_visible==false then return true end
+    if footer.settings.all_at_once then return false end
+    return not (footer.mode_list and footer.mode==footer.mode_list.additional_content)
+end
+
+-- What KOReader's own "Show all selected items at once" toggle does; also shows the bar if hidden.
+function Vayana:setAllFooterItems(on)
+    local view=self.ui.view
+    local footer=view and view.footer
+    if not footer or type(footer.settings)~="table" or not footer.updateFooterTextGenerator then return false end
+    local was_visible,old_mode=view.footer_visible,footer.mode
+    footer.settings.all_at_once=on and true or false
+    if footer.set_has_no_mode then footer:set_has_no_mode() end
+    -- With all-at-once off, this also picks the first enabled item as the bar's mode.
+    footer:updateFooterTextGenerator()
+    if footer.applyFooterMode then
+        if on and view.footer_visible==false and footer.mode_list then footer:applyFooterMode(footer.mode_list.page_progress)
+        else footer:applyFooterMode() end
+    end
+    if footer.mode~=old_mode and G_reader_settings then G_reader_settings:saveSetting("reader_footer_mode",footer.mode) end
+    -- A bar that appears or disappears changes the page height: KOReader re-lays out the page then.
+    if footer.refreshFooter then footer:refreshFooter(true,view.footer_visible~=was_visible) end
+    return true
+end
+
+-- Asked once, on the first Vayana book whose items would be hidden; never over the resume prompt.
+function Vayana:offerStatusBarFix()
+    if self.settings:readSetting("status_bar_offered") or self.awaiting_resume or not self:bottomItemsHidden() then return end
+    self.settings:saveSetting("status_bar_offered",true)
+    self.settings:flush()
+    UIManager:show(ConfirmBox:new{
+        text="Vayana adds today's reading time and sync state to KOReader's bottom status bar, but the bar "
+            .."shows one item at a time, so you would see them only by tapping it.\n\nShow all status bar items at once?"
+            .."\n\nYou can change this later under Vayana → Status bar.",
+        ok_text="Show all", cancel_text="Not now",
+        ok_callback=function()self:setAllFooterItems(true)end,
+    })
+end
+
 function Vayana:statusMenu()
     local items={}
     for _,item in ipairs(STATUS_ITEMS)do
@@ -960,11 +1008,17 @@ function Vayana:statusMenu()
                 self:installStatusItems()
             end}
     end
+    local function footerSettings()local f=self.ui.view and self.ui.view.footer;return f and type(f.settings)=="table" and f.settings end
+    items[#items+1]={text="Show all bottom bar items at once",keep_menu_open=true,
+        enabled_func=function()return footerSettings() and true or false end,
+        checked_func=function()local f=footerSettings();return f and f.all_at_once==true or false end,
+        callback=function()local f=footerSettings();if f then self:setAllFooterItems(not f.all_at_once)end end}
     items[#items+1]={text="About these items",keep_menu_open=true,callback=function()
         self:message("Tap an item to move it between the top bar, the bottom bar and off.\n\n"
             .."Top items show in KOReader's top status bar (the Alt status bar) in EPUBs in page mode; "
             .."when it is off, or in PDFs, they show at the bottom instead. Bottom items show as the "
-            .."status bar's External content item, which you can move with its Arrange items setting.\n\n"
+            .."status bar's External content item, which you can move with its Arrange items setting. "
+            .."KOReader shows one bottom item at a time unless Show all bottom bar items at once is on.\n\n"
             .."Session and today's time count page turns only, and update as you turn pages. "
             .."Sync state shows only when changes wait to upload or something needs attention.")
     end}
@@ -1063,6 +1117,8 @@ function Vayana:onReaderReady()
     self:scheduleAutoSync(false)
     self:scheduleHighlightPull()
     pcall(self.installStatusItems,self)
+    -- Later than the resume prompt below, which comes first.
+    UIManager:scheduleIn(2,function()if self.reader_ready and self.ui.document then pcall(self.offerStatusBarFix,self)end end)
     if pending_open and self.ui.document and pending_open.path == self.ui.document.file then
         local book, offer = pending_open.book, pending_open.offer
         pending_open = nil
@@ -1258,15 +1314,15 @@ function Vayana:syncStatus()
     self:message(text)
 end
 
+-- Runs after every page turn: an upload already scheduled is the common case, so check that first,
+-- and test the queues for anything pending without building or sorting them.
 function Vayana:scheduleAutoSync(final)
+    if auto_task and not final then return end
     if suspended or position_prompt or not session or not self:autoEnabled() or auto_worker then return end
     local repository=AutoSync.repository(session)
-    if not AutoSync.next(position_queue,repository) and #ReadingTime.pending(time_queue,repository)==0
-        and #self:pendingHighlights(repository)==0 then return end
-    if auto_task then
-        if not final then return end
-        UIManager:unschedule(auto_task);auto_task=nil
-    end
+    if not AutoSync.next(position_queue,repository) and not ReadingTime.hasPending(time_queue,repository)
+        and not (self:highlightsEnabled() and Highlights.queued(highlight_queue or {},repository)>0) then return end
+    if auto_task then UIManager:unschedule(auto_task);auto_task=nil end
     auto_task=function()auto_task=nil;self:flushAutoSync()end
     UIManager:scheduleIn(final and 1 or math.max(2,self:autoMinutes()*60-(os.time()-last_auto_attempt)),auto_task)
 end

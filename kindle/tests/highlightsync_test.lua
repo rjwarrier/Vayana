@@ -370,6 +370,71 @@ Reader:onSetStatusLine()
 assert(#header==0 and #footer_items==3,"top items were lost with the top bar off")
 doc.configurable.status_line=0;Reader:onSetStatusLine()
 assert(#header==1 and #footer_items==2)
+-- KOReader's default bottom bar shows one item at a time: the Vayana items are hidden behind a tap.
+do
+ local footer=reader_ui.view.footer
+ local calls={}
+ footer.settings={all_at_once=false}
+ footer.mode_list={off=0,page_progress=1,additional_content=22}
+ footer.mode=1
+ footer.updateFooterTextGenerator=function()calls[#calls+1]="generator"end
+ footer.set_has_no_mode=function()calls[#calls+1]="has_no_mode"end
+ footer.applyFooterMode=function(self,mode)if mode~=nil then self.mode=mode end;reader_ui.view.footer_visible=self.mode~=0 end
+ footer.refreshFooter=function(_,refresh,signal)calls[#calls+1]="refresh:"..tostring(refresh)..":"..tostring(signal)end
+ reader_ui.view.footer_visible=true
+ assert(Reader:bottomItemsHidden(),"one-item-at-a-time bar not detected")
+ footer.mode=22;assert(not Reader:bottomItemsHidden(),"the External content page shows the items")
+ footer.mode=1
+ -- Asked once; "Not now" changes nothing and is not asked again.
+ local shown={}
+ local saved_show=ui_manager.show
+ ui_manager.show=function(_,w)shown[#shown+1]=w end
+ settings.data.status_bar_offered=nil
+ Reader.awaiting_resume=true;Reader:offerStatusBarFix();assert(#shown==0,"asked over the resume prompt")
+ Reader.awaiting_resume=false;Reader:offerStatusBarFix()
+ assert(#shown==1 and shown[1].ok_text=="Show all" and settings.data.status_bar_offered==true)
+ Reader:offerStatusBarFix();assert(#shown==1,"asked twice")
+ assert(footer.settings.all_at_once==false and #calls==0)
+ -- "Show all" turns on KOReader's all-at-once setting and redraws the bar.
+ shown[1].ok_callback()
+ assert(footer.settings.all_at_once==true and not Reader:bottomItemsHidden())
+ assert(calls[1]=="has_no_mode" and calls[2]=="generator" and calls[#calls]=="refresh:true:false")
+ -- A hidden bar counts as hidden, and showing all items also shows the bar.
+ footer.mode=0;reader_ui.view.footer_visible=false
+ assert(Reader:bottomItemsHidden())
+ local saved_global=G_reader_settings
+ local saved_mode
+ G_reader_settings={saveSetting=function(_,k,v)if k=="reader_footer_mode"then saved_mode=v end end}
+ Reader:setAllFooterItems(true)
+ assert(reader_ui.view.footer_visible and footer.mode==1 and saved_mode==1 and calls[#calls]=="refresh:true:true")
+ G_reader_settings=saved_global
+ -- The Status bar menu switch reflects and toggles the same setting.
+ local switch
+ for _,entry in ipairs(Reader:statusMenu())do if entry.text=="Show all bottom bar items at once" then switch=entry end end
+ assert(switch and switch.enabled_func() and switch.checked_func()==true)
+ switch.callback();assert(footer.settings.all_at_once==false and switch.checked_func()==false)
+ switch.callback();assert(footer.settings.all_at_once==true)
+ -- Turning it off while the bar is hidden: when KOReader shows the bar again, the page is re-laid out.
+ footer.mode=0;reader_ui.view.footer_visible=false
+ footer.updateFooterTextGenerator=function(self)if not self.settings.all_at_once then self.mode=1 end end
+ G_reader_settings={saveSetting=function(_,k,v)if k=="reader_footer_mode"then saved_mode=v end end}
+ saved_mode=nil;switch.callback()
+ assert(footer.settings.all_at_once==false and reader_ui.view.footer_visible and saved_mode==1)
+ assert(calls[#calls]=="refresh:true:true","a bar that reappeared was not re-laid out")
+ G_reader_settings=saved_global
+ footer.updateFooterTextGenerator=function()calls[#calls+1]="generator"end
+ switch.callback();assert(footer.settings.all_at_once==true and calls[#calls]=="refresh:true:false")
+ -- With no bottom items there is nothing to offer.
+ settings.data.status_bar_offered=nil;footer.settings.all_at_once=false
+ local saved_places={settings.data.status_today,settings.data.status_sync}
+ settings.data.status_today="off";settings.data.status_sync="off"
+ Reader:installStatusItems();assert(not Reader:bottomItemsHidden())
+ Reader:offerStatusBarFix();assert(#shown==1)
+ settings.data.status_today,settings.data.status_sync=saved_places[1],saved_places[2]
+ Reader:installStatusItems()
+ ui_manager.show=saved_show
+ footer.settings=nil
+end
 -- Closing the book removes them; books outside Vayana get none.
 Reader:onCloseDocument()
 assert(#header==0 and #footer_items==0)

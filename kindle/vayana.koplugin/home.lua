@@ -21,18 +21,31 @@ local InputDialog = require("ui/widget/inputdialog")
 local Screen = Device.screen
 local H = {}
 
-function H.show(controller, books, library)
+-- memo: kept across redraws of one library screen (page flips, filters, covers), so a redraw
+-- neither checks every download on flash again nor re-sorts a view it has already sorted.
+-- Opening the library again (after a download, removal or sync) starts a new one.
+function H.show(controller, books, library, memo)
     local state=controller.library_view or {filter="all",sort="recent",query="",page=1,layout="grid"}
     controller.library_view=state
     local Page=controller.panel_class or fullScreen()
-    local downloaded={}
-    for _,book in ipairs(books) do
-        local path=controller:bookPath(book)
-        downloaded[path]=controller:isDownloaded(path)
+    if not memo or memo.books~=books then
+        memo={books=books,views={}}
+        local downloaded={}
+        for _,book in ipairs(books) do
+            local path=controller:bookPath(book)
+            downloaded[path]=controller:isDownloaded(path)
+        end
+        memo.downloaded=downloaded
     end
+    local downloaded=memo.downloaded
     local function selected(filter)
-        return library.select(books,{filter=filter or state.filter,sort=state.sort,query=state.query},downloaded,
-            controller.bindings,function(book)return controller:bookPath(book)end)
+        filter=filter or state.filter
+        local key=filter.."|"..state.sort.."|"..state.query
+        if not memo.views[key] then
+            memo.views[key]=library.select(books,{filter=filter,sort=state.sort,query=state.query},downloaded,
+                controller.bindings,function(book)return controller:bookPath(book)end)
+        end
+        return memo.views[key]
     end
     local filtered=selected()
     local panel
@@ -40,7 +53,7 @@ function H.show(controller, books, library)
         if panel then UIManager:close(panel);panel=nil end
         if not keep_paused and controller.onReadingResumed then controller:onReadingResumed()end
     end
-    local function redraw() close(true);H.show(controller,books,library) end
+    local function redraw() close(true);H.show(controller,books,library,memo) end
     local function action(fn,resume) return function()close(not resume);fn()end end
     local function button(text,callback,extra)
         local item={text=text,callback=callback,text_font_size=18}

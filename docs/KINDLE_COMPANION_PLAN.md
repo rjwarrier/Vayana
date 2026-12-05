@@ -6,7 +6,7 @@ Target device: Kindle Paperwhite 3 (2015, Wi-Fi), firmware 5.16.2.1.1, jailbroke
 
 Never put the sync passphrase, GitHub token, sync repository name or any decrypted setup in source, logs, docs or GitHub. Credentials stay on the device (`koreader/settings/vayana-connection.json`, gitignored).
 
-## Current status (0.5.5 preview)
+## Current status (0.5.7 preview)
 
 Done and confirmed on the Kindle (with 0.1):
 
@@ -39,6 +39,8 @@ Host checks: `node kindle/tests/run.cjs` (see `kindle/README.md`). All suites pa
 
 ## Version history
 
+- **0.5.7: Optimize and debug pass.** Library page flips, filter and sort changes and cover refreshes redraw from the open screen's memo instead of checking every download on flash and re-sorting the library each time; sort keys are computed once per book. The page-turn upload check returns at once when an upload is already scheduled and no longer builds and sorts the queues to see whether they are empty. Turning "Show all bottom bar items at once" off while the bar was hidden now re-lays out the page and saves the bar's mode.
+- **0.5.6: Status bar items you can see.** KOReader's bottom bar shows one item at a time by default, and its top bar is off, so the 0.5.2 items were only a page reached by tapping the bar. The first Vayana book that would hide them asks once to show all bottom bar items at once (KOReader's own setting); Vayana → Status bar has the same switch.
 - **0.5.5: Home-screen tile and library action.** `kindle/launcher/Vayana.sh` is a Kindle scriptlet beside KOReader's own: tapping the Vayana tile starts KOReader and opens the Vayana library. It writes a timestamped flag that the plugin removes at start-up and honours only when under two minutes old. "Open Vayana library" is also a KOReader action, so it can be assigned to a gesture.
 - **0.5.4: Fewer flash writes; quotes with soft hyphens.** Page turns update the companion settings in memory and write them to flash at most every 30 seconds, instead of twice per turn; pausing, closing, sleeping and exiting still write at once. Goodreads quotes copied with soft hyphens or zero-width spaces (from another edition) are searched without them, so they can be placed.
 - **0.5.3: Positions land where they were read.** Android Vayana now reopens a book at its saved CFI rather than its percent, so a position from the Kindle (whose percent is by KOReader page, not by Foliate section size) opens on the right page; the percent is only the fallback for a CFI the book cannot resolve, and a KOReader offset past the source text opens at the start of that text. The Kindle steps past pages with no exportable CFI (image pages) instead of refusing to resume.

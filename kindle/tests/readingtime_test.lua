@@ -38,6 +38,10 @@ test("changed source excluded",function()local s=record(60);s.bookFileHash="othe
 test("wrong identity cannot extend",function()local s=record(120);s.bookSyncId="other";local m=ReadingTime.merge({readingSessions={record(60)}},{s},nil,{{syncId="other",fileHash="hash"}});assert(m.readingSessions[1].bookSyncId=="book")end)
 test("ack retains later checkpoint",function()local q={id={session=record(120)}};local s=record(60);s.syncId="id";ReadingTime.ack(q,{s});assert(q.id)end)
 test("ack removes sent checkpoint",function()local q={["kindle-unique"]={session=record(60)}};ReadingTime.ack(q,{record(60)});assert(next(q)==nil)end)
+test("hasPending matches pending without building it",function()
+ local q={a={repository="a",session=record(60)}}
+ assert(ReadingTime.hasPending(q,"a")==true and ReadingTime.hasPending(q,"b")==false and ReadingTime.hasPending({},"a")==false)
+end)
 test("pending respects repository",function()local q={a={repository="a",session=record(60)},b={repository="b",session=record(60)}};assert(#ReadingTime.pending(q,"a")==1)end)
 test("idle does not extend active end timestamp",function()local t=start();ReadingTime.checkpoint(t,160,true,false);local s=ReadingTime.checkpoint(t,1000,false,true);assert(s.endedAt==220000)end)
 test("prior tombstoned session removed from totals",function()local m=ReadingTime.merge({readingSessions={record(60)}},{},{tombstones={{syncId="kindle-unique",entityType="reading_session",deletedAt=200000}}},books);assert(#m.readingSessions==0)end)

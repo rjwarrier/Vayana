@@ -67,4 +67,29 @@ home.show(full_controller,many,Library)
 book_rows=0
 for _,row in ipairs(made.buttons)do if row[1].text and row[1].text:find("^Book ") then book_rows=book_rows+1 end end
 assert(book_rows==6,"Expected six list rows (130 high) in 800, got "..book_rows)
+-- Page flips and filters redraw from the same screen's memo: downloads are checked once, views sorted once.
+do
+ local checks,sorts=0,0
+ local counting={bindings={},bookPath=function(_,b)return b.syncId end,
+  isDownloaded=function(_,path)checks=checks+1;return path=="s2" end,
+  currentBinding=function()return nil end,panel_class=FakePage,onReadingResumed=function()end,bookDetails=function()end}
+ local counted={}
+ for k,v in pairs(Library)do counted[k]=v end
+ counted.select=function(...)sorts=sorts+1;return Library.select(...)end
+ home.show(counting,many,counted)
+ assert(checks==30,"each download checked once on opening, got "..checks)
+ local opened_sorts=sorts
+ made.next_page();made.next_page();made.previous_page()
+ assert(checks==30,"a page flip checked downloads again")
+ assert(sorts==opened_sorts,"a page flip filtered and sorted the library again")
+ -- A new filter is computed once, then reused; downloads stay as checked.
+ for _,row in ipairs(made.buttons)do for _,b in ipairs(row)do if b.text=="Downloaded" then b.callback() end end end
+ assert(made.subtitle=="1 books" or made.subtitle=="1 book","Downloaded filter: "..tostring(made.subtitle))
+ assert(checks==30 and sorts==opened_sorts+1)
+ for _,row in ipairs(made.buttons)do for _,b in ipairs(row)do if b.text=="All books" then b.callback() end end end
+ assert(sorts==opened_sorts+1 and made.subtitle=="30 books","returning to All books sorted again")
+ -- Opening the library again starts fresh, so a new download shows.
+ home.show(counting,many,counted)
+ assert(checks==60)
+end
 print("PASS: full-screen library fills the screen height, pages by swipe and resumes reading on close")

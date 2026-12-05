@@ -25,13 +25,16 @@ function L.select(books, state, downloaded, bindings, path_for)
             result[#result+1] = book
         end
     end
+    -- Sort keys computed once per book, not on every comparison.
+    local stamp, title = {}, {}
+    for _, book in ipairs(result) do
+        stamp[book] = tonumber(book.lastReadAt) or 0
+        title[book] = (book.title or ""):lower()
+    end
+    local recent = state.sort == "recent"
     table.sort(result, function(a,b)
-        if state.sort == "recent" then
-            local at,bt = tonumber(a.lastReadAt) or 0, tonumber(b.lastReadAt) or 0
-            if at ~= bt then return at > bt end
-        end
-        local at,bt = (a.title or ""):lower(), (b.title or ""):lower()
-        if at ~= bt then return at < bt end
+        if recent and stamp[a] ~= stamp[b] then return stamp[a] > stamp[b] end
+        if title[a] ~= title[b] then return title[a] < title[b] end
         return a.syncId < b.syncId
     end)
     return result

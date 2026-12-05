@@ -127,6 +127,10 @@ function T.pending(queue,repository)
     while #items>64 do table.remove(items)end
     return items
 end
+function T.hasPending(queue,repository)
+    for _,entry in pairs(queue)do if entry.repository==repository then return true end end
+    return false
+end
 function T.ack(queue,sent)
     for _,s in ipairs(sent)do
         local current=queue[s.syncId]
