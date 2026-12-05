@@ -14,6 +14,14 @@ While a Vayana book is open, its library panel also shows Resume cloud position 
 
 Local reading progress updates Continue Reading. Automatic reading sync is enabled by default; manual Send Kindle position remains available and sends pending reading time too. The passed native crypto check from the 0.1 preview is preserved because the underlying crypto/sync implementation is unchanged. New library navigation is checked in host tests and still needs visual confirmation on the Kindle.
 
+## Home-screen tile and gesture, 0.5.5
+
+**Vayana on the Kindle home screen.** Copy `kindle/launcher/Vayana.sh` into the Kindle's `documents/` folder, next to `KOReader.sh`. A **Vayana** book with the Vayana cover appears in the Kindle library. Tapping it starts KOReader and opens the Vayana library at once; closing the library leaves you in KOReader as usual. Launching KOReader from its own tile is unchanged.
+
+The tile writes `koreader/settings/vayana-open-library` with the time it was tapped and starts KOReader the same way `KOReader.sh` does (`kpm launch koreader --asap`, or `koreader.sh --asap` if the KindleModding package manager is absent). At start-up the plugin always removes the file, and opens the library only if it is under two minutes old, so a launch that failed never opens the library on a later start. To change the cover, edit and run `python kindle/launcher/make_scriptlet.py`; keep the script's Unix line endings (`.gitattributes` enforces them).
+
+**Open the library with a gesture.** "Open Vayana library" is a KOReader action. Assign it under **Settings → Taps and gestures → Gesture manager**, for example to a two-finger tap, in the file browser, the reader or both. It also appears wherever KOReader offers actions, such as Profiles and QuickMenus.
+
 ## Device name
 
 Set **Tools → Vayana → Device name**, or **Library → Connection → Device name**. The name is stored locally and used as `deviceLabel` in both the sync manifest and reading-progress document when sending a Kindle position. It defaults to **Kindle (KOReader)**. Importing Android sync setup never copies the phone's device identity. Give each device a distinct name. Blank, overlong and control-character names are rejected.

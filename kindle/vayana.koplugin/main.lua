@@ -37,6 +37,11 @@ local PREFETCH_BOOKS = 3
 -- Named background subprocesses (covers, prefetch, foreground downloads); never serialized.
 local background = {}
 local check_prompted = false
+local launch_checked = false
+-- The Vayana home-screen tile (Vayana.sh) writes this file with the time it was tapped, then starts
+-- KOReader. A flag older than this is left over from a launch that failed and is ignored.
+local LAUNCH_FLAG = "vayana-open-library"
+local LAUNCH_MAX_AGE = 120
 local parts_cleaned = false
 -- Shared in process by the file manager and reader plugin instances; never serialized.
 local session, pending_open
@@ -85,11 +90,42 @@ function Vayana:init()
     self.cover_failures={}
     self.book_dir = "/mnt/us/documents/Vayana"
     self.ui.menu:registerToMainMenu(self)
+    self:onDispatcherRegisterActions()
+    -- Before the companion check prompt, so the prompt shows on top of the library.
+    if self:takeLaunchFlag() then UIManager:nextTick(function() self:browse() end) end
     if not self.ui.document then
         self:scheduleAutoSync(false)
         self:removeStaleParts()
         UIManager:nextTick(function() self:promptCompanionCheck() end)
     end
+end
+
+-- "Open Vayana library" as a KOReader action, for gestures and other Dispatcher shortcuts.
+function Vayana:onDispatcherRegisterActions()
+    local ok, Dispatcher = pcall(require, "dispatcher")
+    if not ok or type(Dispatcher) ~= "table" or not Dispatcher.registerAction then return end
+    Dispatcher:registerAction("vayana_open_library", { category = "none", event = "ShowVayanaLibrary",
+        title = "Open Vayana library", general = true })
+end
+
+function Vayana:onShowVayanaLibrary()
+    self:browse()
+    return true
+end
+
+-- True once per KOReader start when the home-screen tile launched it. The flag is removed either way.
+function Vayana:takeLaunchFlag()
+    if launch_checked then return false end
+    launch_checked = true
+    local path = DataStorage:getSettingsDir() .. "/" .. LAUNCH_FLAG
+    local file = io.open(path, "rb")
+    if not file then return false end
+    local content = file:read(64) or ""
+    file:close()
+    os.remove(path)
+    local tapped = tonumber(content:match("%d+"))
+    local now = os.time()
+    return tapped ~= nil and tapped <= now + 5 and now - tapped <= LAUNCH_MAX_AGE
 end
 
 -- Workers killed by sleep, lock or a KOReader exit can leave partial downloads behind. No worker is

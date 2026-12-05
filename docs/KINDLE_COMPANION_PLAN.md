@@ -6,7 +6,7 @@ Target device: Kindle Paperwhite 3 (2015, Wi-Fi), firmware 5.16.2.1.1, jailbroke
 
 Never put the sync passphrase, GitHub token, sync repository name or any decrypted setup in source, logs, docs or GitHub. Credentials stay on the device (`koreader/settings/vayana-connection.json`, gitignored).
 
-## Current status (0.5.4 preview)
+## Current status (0.5.5 preview)
 
 Done and confirmed on the Kindle (with 0.1):
 
@@ -39,6 +39,7 @@ Host checks: `node kindle/tests/run.cjs` (see `kindle/README.md`). All suites pa
 
 ## Version history
 
+- **0.5.5: Home-screen tile and library action.** `kindle/launcher/Vayana.sh` is a Kindle scriptlet beside KOReader's own: tapping the Vayana tile starts KOReader and opens the Vayana library. It writes a timestamped flag that the plugin removes at start-up and honours only when under two minutes old. "Open Vayana library" is also a KOReader action, so it can be assigned to a gesture.
 - **0.5.4: Fewer flash writes; quotes with soft hyphens.** Page turns update the companion settings in memory and write them to flash at most every 30 seconds, instead of twice per turn; pausing, closing, sleeping and exiting still write at once. Goodreads quotes copied with soft hyphens or zero-width spaces (from another edition) are searched without them, so they can be placed.
 - **0.5.3: Positions land where they were read.** Android Vayana now reopens a book at its saved CFI rather than its percent, so a position from the Kindle (whose percent is by KOReader page, not by Foliate section size) opens on the right page; the percent is only the fallback for a CFI the book cannot resolve, and a KOReader offset past the source text opens at the start of that text. The Kindle steps past pages with no exportable CFI (image pages) instead of refusing to resume.
 - **0.5.2: Status bar items.** Session time (top bar by default), today's reading time on this Kindle and sync state (bottom bar) for Vayana books, each movable between top, bottom and off under Vayana → Status bar. They update as the bars redraw, so they add no e-ink refreshes.

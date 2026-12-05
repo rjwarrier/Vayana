@@ -73,11 +73,20 @@ code("function LoadMain() return require('main_for_test') end");
 const mainSource = fs.readFileSync(path.join(plugin, 'main.lua'), 'utf8');
 // Give debug.getinfo a file-shaped source name while loading through the test module.
 code("package.preload['main_for_test']=assert(load(" + JSON.stringify(mainSource) + ", '@plugin/main.lua'))");
+// fengari has no file I/O: plugin start-up reads of absent files (the tile's launch flag) find none.
+code("io.open = io.open or function() return nil end");
 execute(path.join(__dirname, 'autosync_lifecycle_test.lua'));
+execute(path.join(__dirname, 'launch_test.lua'));
 execute(path.join(__dirname, 'highlightsync_test.lua'));
 const icon = fs.readFileSync(path.join(plugin, 'vayana-icon.svg'), 'utf8');
 if (!/^<\?xml[^>]*>\s*(<!--[\s\S]*?-->\s*)?<svg [^>]*viewBox="14 14 80 80"/.test(icon) || !icon.trim().endsWith('</svg>')) {
   throw new Error('vayana-icon.svg is missing or malformed');
 }
 console.log('PASS: Vayana icon SVG ships with the plugin');
+const tile = fs.readFileSync(path.join(root, 'kindle/launcher/Vayana.sh'), 'latin1');
+if (tile.includes('\r') || !/^#!\/bin\/sh\n# Name: Vayana\n# Author: [^\n]+\n# Icon: data:image\/png;base64,[A-Za-z0-9+\/=]+\n/.test(tile)
+  || !tile.includes('date +%s > /mnt/us/koreader/settings/vayana-open-library') || !tile.includes('kpm launch koreader')) {
+  throw new Error('kindle/launcher/Vayana.sh is missing, malformed or has CRLF line endings');
+}
+console.log('PASS: Vayana home-screen tile script');
 console.log('PASS: all companion modules parse as Lua 5.1');

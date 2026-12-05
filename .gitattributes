@@ -1,0 +1,2 @@
+# Kindle shell scripts run under /bin/sh on the device: carriage returns break them.
+*.sh text eol=lf
