@@ -1,25 +1,60 @@
 -- Active-reading checkpoints, with a stable ID for idempotent Android imports.
-local T = { IDLE_SECONDS = 120 }
+--
+-- Time counts only between page turns, so a reader left open (or a book opened and put
+-- down, or a Kindle woken and left) adds nothing. A gap longer than IDLE_SECONDS counts as
+-- one typical page. After the last turn, closing, sleeping or pausing adds at most one
+-- typical page: the median of recent page times, PAGE_SECONDS until there are some.
+local T = { IDLE_SECONDS = 120, MIN_TURN = 2, PAGE_SECONDS = 30, HISTORY = 8 }
 function T.start(binding,id,now,device_name)
     return {session={syncId="kindle-"..id,bookSyncId=binding.syncId,bookFileHash=binding.fileHash,
         startedAt=now*1000,endedAt=now*1000,durationSeconds=0,deviceName=device_name},
-        last_tick=now,last_activity=now,elapsed=0,intervals={},paused=false}
+        last_tick=now,last_activity=now,elapsed=0,intervals={},paused=false,turns=0,gaps={}}
 end
+function T.typical(tracker)
+    local gaps=tracker.gaps or {}
+    if #gaps==0 then return T.PAGE_SECONDS end
+    local sorted={};for i,gap in ipairs(gaps)do sorted[i]=gap end
+    table.sort(sorted)
+    return sorted[math.ceil(#sorted/2)]
+end
+local function credit(tracker,from,to)
+    if to<=from then return end
+    tracker.elapsed=tracker.elapsed+(to-from)
+    tracker.active_ended=to
+    local last=tracker.intervals[#tracker.intervals]
+    if last and last[2]==from*1000 then last[2]=to*1000
+    else tracker.intervals[#tracker.intervals+1]={from*1000,to*1000}end
+end
+-- activity: a page turn at now. pause: reading stops now (close, sleep, library, foreground job).
 function T.checkpoint(tracker,now,activity,pause)
     if not tracker or now<tracker.last_tick then return end
-    if not tracker.paused and now>=tracker.last_tick then
-        local finish=math.min(now,tracker.last_activity+T.IDLE_SECONDS)
-        local added=math.max(0,finish-tracker.last_tick)
-        tracker.elapsed=tracker.elapsed+added
-        if added>0 then
-            tracker.active_ended=finish
-            local last=tracker.intervals[#tracker.intervals]
-            if last and last[2]==tracker.last_tick*1000 then last[2]=finish*1000
-            else tracker.intervals[#tracker.intervals+1]={tracker.last_tick*1000,finish*1000}end
-        end
-    end
     tracker.last_tick=now
-    if activity then tracker.last_activity=now;tracker.paused=false end
+    tracker.turns,tracker.gaps=tracker.turns or 0,tracker.gaps or {}
+    local anchor=tracker.last_activity
+    if activity then
+        if tracker.paused then
+            tracker.paused=false;tracker.last_activity=now
+        else
+            local gap=now-anchor
+            -- A page update right after opening or waking is the reader settling, not a turn.
+            if gap>=T.MIN_TURN or tracker.turns>0 then
+                if gap<=T.IDLE_SECONDS then
+                    credit(tracker,anchor,now)
+                    if gap>=T.MIN_TURN then
+                        table.insert(tracker.gaps,gap)
+                        while #tracker.gaps>T.HISTORY do table.remove(tracker.gaps,1)end
+                    end
+                else
+                    credit(tracker,anchor,anchor+math.min(T.typical(tracker),T.IDLE_SECONDS))
+                end
+                if gap>=T.MIN_TURN then tracker.turns=tracker.turns+1 end
+                tracker.last_activity=now
+            end
+        end
+    elseif pause and not tracker.paused then
+        if tracker.turns>0 then credit(tracker,anchor,anchor+math.min(now-anchor,T.typical(tracker),T.IDLE_SECONDS))end
+        tracker.last_activity=now
+    end
     if pause then tracker.paused=true end
     local seconds=math.floor(tracker.elapsed)
     if seconds<1 or now*1000<tracker.session.startedAt then return end

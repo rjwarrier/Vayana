@@ -210,6 +210,12 @@ assert(fresh.reading_timer==nil,"Waking while browsing counted library time as r
 fresh:onReadingResumed();now=now+20
 local wake_record=ReadingTime.checkpoint(fresh.reading_timer,now,true,false)
 assert(wake_record.durationSeconds==20,"Sleep time entered the reading session")
+-- Waking the Kindle and leaving the book open counts nothing, now or when it sleeps again.
+fresh:onSuspend();now=now+60;fresh:onResume()
+assert(fresh.reading_timer,"Waking did not restart the reading timer")
+now=now+600
+assert(ReadingTime.checkpoint(fresh.reading_timer,now,false,true)==nil,"A reader left open was counted as reading")
+fresh:onSuspend();now=now+60;fresh:onResume()
 -- The cloud-resume prompt holds position uploads and excludes time until a choice.
 local prompt
 ui.show=function(_,widget)prompt=widget end

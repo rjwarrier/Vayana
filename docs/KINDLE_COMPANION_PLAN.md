@@ -6,7 +6,7 @@ Target device: Kindle Paperwhite 3 (2015, Wi-Fi), firmware 5.16.2.1.1, jailbroke
 
 Never put the sync passphrase, GitHub token, sync repository name or any decrypted setup in source, logs, docs or GitHub. Credentials stay on the device (`koreader/settings/vayana-connection.json`, gitignored).
 
-## Current status (0.5.0 preview)
+## Current status (0.5.1 preview)
 
 Done and confirmed on the Kindle (with 0.1):
 
@@ -39,6 +39,7 @@ Host checks: `node kindle/tests/run.cjs` (see `kindle/README.md`). All suites pa
 
 ## Version history
 
+- **0.5.1: Reading time counts page turns.** Time counts only between page turns. A reader left open, a book opened and put down, or a woken Kindle adds nothing. A long gap counts as one typical page, and after the last turn at most one typical page counts (the median of recent page times). The once-a-minute checkpoint timer is gone. Opening a book or waking with one open sets the front light to a chosen level (6 by default; Vayana → Reading light). Faster highlight placement and a clear message when Android must be updated before highlights can upload.
 - **0.5.0: Highlights.** Two-way sync of highlights, underlines, notes, colours and deletions per book, with a three-way merge against the last synced state, a durable upload queue and placement of incoming passages by full-text search verified against the CFI. Goodreads quotes from the book's quote shard show as read-only underlines. See `kindle/README.md`.
 - **0.4.3: Full-screen library and About layout.** The library is a full-screen page that fits as many books per page as the screen holds, with swipe paging. The About panel shows the Vayana mark, a centred title, a two-column status table and a licence footer.
 - **0.4.2: About panel.** Version, KOReader and sync status, with QR codes for source, guide and support.

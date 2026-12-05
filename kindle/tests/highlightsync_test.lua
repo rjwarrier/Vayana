@@ -279,5 +279,43 @@ finish(pid)
 assert(cloud.reads==reads+1,"re-enabling Goodreads quotes did not read the cloud again")
 assert(#annotations==1,"a hidden quote stays hidden after re-enabling")
 
+-- Reading light: set on waking with a book open, after KOReader's own restore; left alone while reading.
+local light={on=false,intensity=0}
+local powerd={fl_min=0,fl_max=24}
+function powerd:frontlightIntensity()return light.on and light.intensity or 0 end
+function powerd:isFrontlightOn()return light.on end
+function powerd:setIntensity(n)light.intensity=n;light.on=n>0;return true end
+function powerd:turnOnFrontlight()light.on=true end
+function powerd:updateResumeFrontlightState()light.saved=light.on end
+package.loaded.device={hasFrontlight=function()return true end,getPowerDevice=function()return powerd end}
+assert(Reader:readingLight()==6 and Reader:readingLightLabel()=="Reading light: 6")
+Reader:onSuspend();Reader:onResume()
+assert(not light.on,"the light changed before KOReader's own restore")
+run(2)
+assert(light.on and light.intensity==6 and light.saved,"waking with a book open did not set the reading light")
+light.intensity=3;run(2)
+assert(light.intensity==3,"a brightness change while reading was overridden")
+-- Sleeping before the delay cancels it; the next wake sets it again.
+Reader:onSuspend();Reader:onResume();Reader:onSuspend();run(2)
+assert(light.intensity==3)
+Reader:onResume();run(2)
+assert(light.intensity==6)
+-- Choosing a level from the menu applies and remembers it; "Don't change" leaves the light alone.
+local chosen
+for _,entry in ipairs(Reader:readingLightMenu())do if entry.text=="Light 8" then chosen=entry end end
+chosen.callback()
+assert(light.intensity==8 and settings.data.reading_light==8 and chosen.checked_func())
+light.intensity=10
+local current
+for _,entry in ipairs(Reader:readingLightMenu())do if entry.text=="Use current brightness (10)" then current=entry end end
+current.callback();assert(settings.data.reading_light==10)
+Reader:readingLightMenu()[1].callback()
+assert(Reader:readingLight()==nil and Reader:readingLightLabel()=="Reading light: don't change")
+light.on=false;Reader:onSuspend();Reader:onResume();run(2)
+assert(not light.on,"the light changed with \"Don't change\" selected")
+-- Out-of-range levels are clamped to the device's scale.
+settings.data.reading_light=40;Reader:applyReadingLight();assert(light.on and light.intensity==24)
+package.loaded.device=nil
+
 dofile,io.open,os.remove,os.time=saved_dofile,saved_open,saved_remove,saved_time
 print("PASS: plugin highlight pull, Goodreads quotes, Kindle uploads, deletions and phone edits")

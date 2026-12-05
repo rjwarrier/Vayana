@@ -148,6 +148,7 @@ function Vayana:addToMainMenu(items)
             callback = function() self:toggleHighlights() end },
         { text = "Goodreads popular highlights", checked_func = function() return self:goodreadsEnabled() end,
             callback = function() self:toggleGoodreads() end },
+        { text_func = function() return self:readingLightLabel() end, sub_item_table_func = function() return self:readingLightMenu() end },
         { text = "Sync status / pending positions", callback=function()self:syncStatus()end },
         { text = "Device name", callback = function() self:editDeviceName() end },
         { text = "Connection and checks", callback = function() self:connectionMenu() end },
@@ -760,7 +761,83 @@ function Vayana:friendlyError(reason)
     return reason
 end
 
+-- Reading light ---------------------------------------------------------------------------------
+-- On opening a book and on waking with a book open, the front light is set to one level
+-- (KOReader's own 0-24 scale, as in its frontlight panel). Changes while reading are left alone.
+
+local LIGHT_LEVELS={2,4,6,8,10,12,16,20,24}
+
+function Vayana:readingLight()
+    local level=tonumber(self.settings:readSetting("reading_light",6))
+    return level and level>0 and math.floor(level) or nil
+end
+
+function Vayana:readingLightLabel()
+    local level=self:readingLight()
+    return level and ("Reading light: "..level) or "Reading light: don't change"
+end
+
+local function frontlight()
+    local ok,Device=pcall(require,"device")
+    if not ok or type(Device)~="table" or not Device.hasFrontlight or not Device:hasFrontlight() then return end
+    local powerd=Device:getPowerDevice()
+    if type(powerd)~="table" or not powerd.setIntensity then return end
+    return powerd
+end
+
+function Vayana:setReadingLight(level)
+    self.settings:saveSetting("reading_light",level or 0)
+    self.settings:flush()
+    if level then self:applyReadingLight() end
+end
+
+function Vayana:readingLightMenu()
+    local items={{text="Don't change",checked_func=function()return self:readingLight()==nil end,
+        callback=function()self:setReadingLight(nil)end}}
+    local powerd=frontlight()
+    if powerd then
+        local current=powerd:frontlightIntensity()
+        if current and current>0 then
+            items[#items+1]={text="Use current brightness ("..current..")",callback=function()self:setReadingLight(current)end}
+        end
+    end
+    for _,level in ipairs(LIGHT_LEVELS)do
+        items[#items+1]={text="Light "..level,checked_func=function()return self:readingLight()==level end,
+            callback=function()self:setReadingLight(level)end}
+    end
+    return items
+end
+
+-- Set the light for reading; the same calls as KOReader's own brightness control.
+function Vayana:applyReadingLight()
+    local level=self:readingLight()
+    if not level or suspended or not self.ui or not self.ui.document then return end
+    local powerd=frontlight()
+    if not powerd then return end
+    level=math.max((powerd.fl_min or 0)+1,math.min(powerd.fl_max or level,level))
+    if powerd:isFrontlightOn() and powerd:frontlightIntensity()==level then return end
+    pcall(function()
+        powerd:setIntensity(level)
+        if not powerd:isFrontlightOn() and powerd.turnOnFrontlight then powerd:turnOnFrontlight() end
+        -- Keep it on across KOReader's own restore after the next sleep.
+        if powerd.updateResumeFrontlightState then powerd:updateResumeFrontlightState() end
+    end)
+end
+
+-- After waking, KOReader restores the previous light on a later tick: apply ours after that.
+function Vayana:scheduleReadingLight(delay)
+    if self.light_task then UIManager:unschedule(self.light_task) end
+    if not self:readingLight() then self.light_task=nil;return end
+    self.light_task=function()self.light_task=nil;self:applyReadingLight()end
+    UIManager:scheduleIn(delay,self.light_task)
+end
+
+function Vayana:cancelReadingLight()
+    if self.light_task then UIManager:unschedule(self.light_task);self.light_task=nil end
+end
+
 function Vayana:onReaderReady()
+    self:scheduleReadingLight(1)
     self.reader_ready=true
     self.reading_paused=false
     self.last_observed_page=nil
@@ -836,20 +913,8 @@ function Vayana:startReadingTimer()
     if suspended or active_jobs>0 or not binding or self.reading_timer then return end
     local ok,id=pcall(function()modules();return crypto.randomId()end)
     if not ok or type(id)~="string" then return end
+    -- Time is credited on page turns and pauses (see readingtime.lua): no periodic wakeups.
     self.reading_timer=ReadingTime.start(binding,id,os.time(),self:deviceName())
-    self:scheduleReadingCheckpoint()
-end
-
-function Vayana:scheduleReadingCheckpoint()
-    if self.reading_checkpoint_task or not self.reader_ready or not self.reading_timer or self.reading_timer.paused
-        or os.time()>self.reading_timer.last_activity+ReadingTime.IDLE_SECONDS then return end
-    self.reading_checkpoint_task=function()
-        self.reading_checkpoint_task=nil
-        self:checkpointReadingTime(false,false)
-        self:scheduleAutoSync(false)
-        self:scheduleReadingCheckpoint()
-    end
-    UIManager:scheduleIn(60,self.reading_checkpoint_task)
 end
 
 function Vayana:checkpointReadingTime(activity,pause)
@@ -864,11 +929,13 @@ function Vayana:checkpointReadingTime(activity,pause)
         end
     end
     if not pause and self.reading_timer and #self.reading_timer.intervals>=900 then
+        -- The next session keeps this reader's page times, so its last page is not dropped.
+        local previous=self.reading_timer
         self.reading_timer=nil
         self:startReadingTimer()
-    end
-    if pause and self.reading_checkpoint_task then
-        UIManager:unschedule(self.reading_checkpoint_task);self.reading_checkpoint_task=nil
+        if self.reading_timer then
+            self.reading_timer.gaps,self.reading_timer.turns=previous.gaps,previous.turns
+        end
     end
 end
 
@@ -1136,7 +1203,7 @@ function Vayana:onPageUpdate(page)
     self.last_observed_page=page
     if self.reader_ready and not self.awaiting_resume and not self.suppress_capture then
         self.reading_paused=false
-        self:startReadingTimer();self:checkpointReadingTime(true,false);self:scheduleReadingCheckpoint()
+        self:startReadingTimer();self:checkpointReadingTime(true,false)
     end
     if self.capture_task then return end
     self.capture_task=function()
@@ -1149,6 +1216,7 @@ end
 
 function Vayana:onCloseDocument()
     position_prompt=false;self.awaiting_resume=false
+    self:cancelReadingLight()
     self:checkpointReadingTime(false,true)
     self.reading_timer=nil
     if self.capture_task then UIManager:unschedule(self.capture_task);self.capture_task=nil end
@@ -1173,18 +1241,19 @@ end
 function Vayana:onNetworkConnected()self:scheduleAutoSync(true)end
 function Vayana:onResume()
     suspended=false
-    if self.reader_ready and not self.reading_paused and not self.awaiting_resume then
-        self:startReadingTimer();self:checkpointReadingTime(true,false);self:scheduleReadingCheckpoint()
-    end
+    if self.reader_ready then self:scheduleReadingLight(2) end
+    -- Waking is not reading: the timer starts now and counts from the next page turn.
+    if self.reader_ready and not self.reading_paused and not self.awaiting_resume then self:startReadingTimer() end
     self:scheduleAutoSync(false)
 end
 function Vayana:onReadingPaused()self.reading_paused=true;self:checkpointReadingTime(false,true);self.reading_timer=nil end
 function Vayana:onReadingResumed()
     self.reading_paused=false
-    if self.reader_ready then self:startReadingTimer();self:checkpointReadingTime(true,false);self:scheduleReadingCheckpoint()end
+    if self.reader_ready then self:startReadingTimer() end
 end
 function Vayana:onSuspend()
     suspended=true
+    self:cancelReadingLight()
     self:checkpointReadingTime(false,true)
     self.reading_timer=nil
     if self.capture_task then UIManager:unschedule(self.capture_task);self.capture_task=nil end
