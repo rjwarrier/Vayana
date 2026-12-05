@@ -38,7 +38,8 @@ end
 -- Search patterns for a passage: its first clean run, and its last when it is long or broken up.
 function P.patterns(text)
     if type(text) ~= "string" then return end
-    local marked = text
+    -- Soft hyphens and zero-width spaces copied from another edition never occur as typed text.
+    local marked = text:gsub("\194\173", ""):gsub("\226\128\139", "")
     for _, pattern in ipairs(BREAKS) do marked = marked:gsub(pattern, "\1") end
     local runs = {}
     for run in (marked .. "\1"):gmatch("([^\1]*)\1") do

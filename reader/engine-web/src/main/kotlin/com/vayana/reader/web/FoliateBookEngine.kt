@@ -386,8 +386,8 @@ class FoliateBookEngine(private val webView: WebView, context: Context) : BookEn
             // A position with a fraction is a saved or synced one: the fraction is its fallback.
             is NavTarget.ToLocator -> target.locator.cfi?.let { cfi ->
                 val fraction = target.locator.progression
-                if (cfi.startsWith("epubcfi(") && fraction > 0f && fraction.isFinite()) {
-                    "window.VayanaReader.goToSavedLocation(${JSONObject.quote(cfi)}, $fraction)"
+                if (cfi.startsWith("epubcfi(") && fraction.isFinite() && (fraction > 0f || target.restore)) {
+                    "window.VayanaReader.goToSavedLocation(${JSONObject.quote(cfi)}, $fraction, ${target.restore})"
                 } else {
                     "window.VayanaReader.goToHref(${JSONObject.quote(cfi)})"
                 }
@@ -715,6 +715,7 @@ class FoliateBookEngine(private val webView: WebView, context: Context) : BookEn
                     bookMinutesLeftExact = payload.optExactMinutesOrNull("bookMinutesLeft"),
                     tocPages = payload.optJSONObject("tocPages")?.toIntMap()?.also { lastTocPages = it } ?: lastTocPages,
                     printedPageIndex = payload.optIntOrNull("printedPage"),
+                    restored = payload.optBoolean("restored"),
                 )
                 _location.value = locator
                 _events.tryEmit(EngineEvent.Relocated(locator))

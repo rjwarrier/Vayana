@@ -37,6 +37,9 @@ first, last = P.patterns(long)
 assert(#first <= P.RUN and first:sub(1, 5) == "word " and not first:find(" $"))
 assert(#last <= P.RUN and last:sub(-11) == "ending here" and not last:find("^ "))
 assert(P.patterns("Hi") == nil)
+-- Goodreads quotes copied from another edition carry soft hyphens the book text lacks.
+assert(P.patterns("It had come about ex\194\173act\194\173ly in the way") == "It had come about exactly in the way")
+assert(P.patterns("zero\226\128\139width join") == "zerowidth join")
 
 -- Personal highlights: the occurrence whose CFI matches wins over an earlier identical one.
 local doc = document("Call me Ishmael. Some years ago. Call me Ishmael. The end.")

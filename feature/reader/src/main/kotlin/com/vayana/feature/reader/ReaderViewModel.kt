@@ -517,11 +517,12 @@ class ReaderViewModel @Inject constructor(
                         }
                     } else if (!fromStart && savedLocator != null && book.readingPercent > 0.001f) {
                         val fraction = book.readingPercent.coerceIn(0f, 0.999f)
+                        awaitOpenRestore()
                         // The saved CFI, not the fraction: a position synced from KOReader carries
                         // KOReader's page-based percent, which lands elsewhere in foliate's layout.
                         engine.goTo(
                             if (book.format != BookFormat.PDF && savedLocator.startsWith("epubcfi(")) {
-                                NavTarget.ToLocator(Locator(cfi = savedLocator, href = null, progression = fraction, chapterTitle = null))
+                                NavTarget.ToLocator(Locator(cfi = savedLocator, href = null, progression = fraction, chapterTitle = null), restore = true)
                             } else {
                                 NavTarget.ToFraction(fraction)
                             },
@@ -552,7 +553,19 @@ class ReaderViewModel @Inject constructor(
                     pendingRemoteReadingPosition = null
                     showRemoteReadingPositionPromptIfNeeded(remotePosition, locator)
                 }
-                if (_readingPositionPrompt.value == null) {
+                if (shown.restored) {
+                    // Still the stored position just opened: saving it back would stamp it as newer,
+                    // and another device would then see a conflict. Drop any open-time write too
+                    // (the book start shown before the jump).
+                    openRestoreJob?.cancel()
+                    openRestoreJob = null
+                    locatorDeferredByOpenRestore = null
+                    discardPendingLocatorWrite()
+                    locatorDeferredByResumeSync = null
+                } else if (openRestoreJob?.isActive == true) {
+                    // The jump to the stored position is still under way: keep only the newest place.
+                    locatorDeferredByOpenRestore = locator
+                } else if (_readingPositionPrompt.value == null) {
                     if (resumeProgressSyncGate.blocksPositionWrites) {
                         // Keep only the newest relocation. If the sync finds no remote conflict it
                         // still needs to be persisted; dropping it can lose a page turn made while
@@ -1798,7 +1811,7 @@ class ReaderViewModel @Inject constructor(
             // The reader may have switched views, or kept its current position, while the page map was read.
             if (boundEngine !== engine || textView != readingText || _readingPositionPrompt.value != null) return@launch
             lastReaderWrittenLocator = prompt.targetLocator
-            engine.goTo(NavTarget.ToLocator(Locator(cfi = target, href = null, progression = prompt.targetProgress, chapterTitle = null)))
+            engine.goTo(NavTarget.ToLocator(Locator(cfi = target, href = null, progression = prompt.targetProgress, chapterTitle = null), restore = !readingText))
         }
     }
 
@@ -1837,6 +1850,30 @@ class ReaderViewModel @Inject constructor(
             }
         }
         onPageMoved(locator)
+    }
+
+    private var openRestoreJob: Job? = null
+    private var locatorDeferredByOpenRestore: Locator? = null
+
+    /** Holds position writes while the reader jumps to the stored position; saves the newest if it never lands. */
+    private fun awaitOpenRestore() {
+        discardPendingLocatorWrite()
+        locatorDeferredByOpenRestore = null
+        openRestoreJob?.cancel()
+        openRestoreJob = viewModelScope.launch {
+            delay(OpenRestoreTimeoutMillis)
+            openRestoreJob = null
+            val locator = locatorDeferredByOpenRestore ?: return@launch
+            locatorDeferredByOpenRestore = null
+            if (_readingPositionPrompt.value != null) return@launch
+            if (resumeProgressSyncGate.blocksPositionWrites) locatorDeferredByResumeSync = locator else persistReaderLocator(locator)
+        }
+    }
+
+    private fun discardPendingLocatorWrite() {
+        locatorPersistJob?.cancel()
+        locatorPersistJob = null
+        pendingLocatorWrite = null
     }
 
     private suspend fun saveLocator(write: PendingLocatorWrite) {
@@ -2331,6 +2368,7 @@ private const val DefaultBookmarkColor = "bookmark"
 private const val StyleUpdateDebounceMillis = 80L
 private const val PaceSaveDebounceMillis = 10_000L
 private const val LocatorPersistDebounceMillis = 400L
+private const val OpenRestoreTimeoutMillis = 3_000L
 private const val RecentLookupsLimit = 5
 private const val MaxPdfThumbnailCache = 72
 private const val PdfPreferencesFile = "pdf_reader_preferences"

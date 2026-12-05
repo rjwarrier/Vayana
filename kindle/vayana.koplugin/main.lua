@@ -121,11 +121,32 @@ function Vayana:message(text)
     UIManager:show(InfoMessage:new{ text = text })
 end
 
-function Vayana:save()
+local SAVE_DELAY = 30
+
+local function stage(self)
     self.settings:saveSetting("bindings", self.bindings)
     self.settings:saveSetting("position_queue", position_queue)
     self.settings:saveSetting("reading_time_queue", time_queue)
+end
+
+function Vayana:save()
+    if self.save_task then UIManager:unschedule(self.save_task); self.save_task = nil end
+    stage(self)
     self.settings:flush()
+end
+
+-- Page turns update the settings at once but write them to flash at most every SAVE_DELAY
+-- seconds: one write for many turns, not two per turn. Pausing, closing, sleeping and exiting
+-- write at once (savePending), so only a crash can lose that last half minute.
+function Vayana:saveSoon()
+    stage(self)
+    if self.save_task then return end
+    self.save_task = function() self.save_task = nil; self:save() end
+    UIManager:scheduleIn(SAVE_DELAY, self.save_task)
+end
+
+function Vayana:savePending()
+    if self.save_task then self:save() end
 end
 
 function Vayana:currentBinding()
@@ -1087,7 +1108,7 @@ function Vayana:checkpointReadingTime(activity,pause)
         if repository then
             self.reading_timer.last_queued_seconds=session_record.durationSeconds
             time_queue[session_record.syncId]={repository=repository,session=session_record}
-            self:save()
+            if pause then self:save() else self:saveSoon() end
         end
     end
     if not pause and self.reading_timer and #self.reading_timer.intervals>=900 then
@@ -1121,7 +1142,7 @@ function Vayana:rememberObservedPosition()
     if ok then self.observed_position=locator end
 end
 
-function Vayana:queueCurrentPosition()
+function Vayana:queueCurrentPosition(soon)
     if not self.reader_ready or self.awaiting_resume or self.suppress_capture then return end
     local ok,locator,fraction,path,binding=pcall(self.capturePosition,self)
     if not ok or not locator or locator==self.observed_position then return end
@@ -1132,7 +1153,7 @@ function Vayana:queueCurrentPosition()
         local repository=binding.repository or self.settings:readSetting("repository_key")
         AutoSync.enqueue(position_queue,path,binding,locator,fraction,now,repository)
     end
-    self:save()
+    if soon then self:saveSoon() else self:save() end
     return true
 end
 
@@ -1370,7 +1391,7 @@ function Vayana:onPageUpdate(page)
     if self.capture_task then return end
     self.capture_task=function()
         self.capture_task=nil
-        self:queueCurrentPosition()
+        self:queueCurrentPosition(true)
         self:scheduleAutoSync(false)
     end
     UIManager:scheduleIn(2,self.capture_task)
@@ -1386,6 +1407,7 @@ function Vayana:onCloseDocument()
     self:cancelHighlightTasks()
     pcall(self.scanHighlights,self,true)
     self:queueCurrentPosition()
+    self:savePending()
     self.reader_ready=false
     self:scheduleAutoSync(true)
 end
@@ -1409,7 +1431,7 @@ function Vayana:onResume()
     if self.reader_ready and not self.reading_paused and not self.awaiting_resume then self:startReadingTimer() end
     self:scheduleAutoSync(false)
 end
-function Vayana:onReadingPaused()self.reading_paused=true;self:checkpointReadingTime(false,true);self.reading_timer=nil end
+function Vayana:onReadingPaused()self.reading_paused=true;self:checkpointReadingTime(false,true);self.reading_timer=nil;self:savePending()end
 function Vayana:onReadingResumed()
     self.reading_paused=false
     if self.reader_ready then self:startReadingTimer() end
@@ -1423,6 +1445,7 @@ function Vayana:onSuspend()
     self:cancelHighlightTasks()
     pcall(self.scanHighlights,self,true)
     self:queueCurrentPosition()
+    self:savePending()
     self:stopAutomaticWorker()
     self:stopBackground()
 end

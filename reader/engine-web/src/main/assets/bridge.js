@@ -3,6 +3,7 @@
 // `AndroidBridge` @JavascriptInterface (see FoliateBookEngine.kt).
 import './foliate/view.js'
 import { Overlayer } from './foliate/overlayer.js'
+import { collapse as collapseCFI, compare as compareCFI } from './foliate/epubcfi.js'
 import { layoutPageCounts, measureBookPages, pageLayoutKey } from './page-count.js'
 
 const DefaultAnnotationColor = '#6366f1'
@@ -557,6 +558,7 @@ async function open(bookUrl, lastLocatorCfi, savedPageCounts) {
                 chapterMinutesLeft: Number.isFinite(time?.section) ? time.section : null,
                 bookMinutesLeft: Number.isFinite(time?.total) ? time.total : null,
                 printedPage: fixedLayout ? null : printedPageAt(e.detail.range),
+                restored: showsRestoredLocation(cfi),
             })
             if (tocChanged) lastSentTocRevision = pageStats.tocRevision
             markFirstRender('relocate')
@@ -1021,12 +1023,37 @@ function goToFraction(fraction) {
     view?.goToFraction(fraction)
 }
 
+// The stored position a restore opened, while the page shown still holds it. Relocations
+// then report `restored`, so the reader does not save it back as a new position: opening a
+// book synced from the Kindle would otherwise make it look newer on every other device.
+let restoredLocation = null
+
+function showsRestoredLocation(cfi) {
+    if (!restoredLocation) return false
+    try {
+        const target = collapseCFI(restoredLocation)
+        if (typeof cfi === 'string' && compareCFI(collapseCFI(cfi), target) <= 0
+            && compareCFI(target, collapseCFI(cfi, true)) <= 0) return true
+    } catch (_) {}
+    restoredLocation = null
+    return false
+}
+
 // Resume a saved or synced position: its CFI names the same text on every device, while a
 // fraction does not (KOReader's is by rendered page, foliate's by section size). The fraction
-// is only the fallback for a CFI this book cannot resolve.
-async function goToSavedLocation(cfi, fraction) {
+// is only the fallback for a CFI this book cannot resolve. restore: it is the stored position.
+async function goToSavedLocation(cfi, fraction, restore = false) {
     if (!view) return
-    if (!fixedLayout && typeof cfi === 'string' && cfi.startsWith('epubcfi(')) {
+    restoredLocation = null
+    if (fixedLayout && typeof cfi === 'string' && cfi.startsWith('epubcfi(')) {
+        // A fixed-layout CFI names its page exactly; nothing in the page needs resolving.
+        const resolved = view.resolveNavigation(cfi)
+        if (Number.isInteger(resolved?.index) && view.book.sections[resolved.index]) {
+            if (restore) restoredLocation = cfi
+            await view.goTo(cfi)
+            return
+        }
+    } else if (typeof cfi === 'string' && cfi.startsWith('epubcfi(')) {
         // A renderer that collapses whitespace (KOReader) can count a character offset past
         // the end of the source text node: the start of that node is then the closest point.
         const candidates = [cfi]
@@ -1040,6 +1067,7 @@ async function goToSavedLocation(cfi, fraction) {
                 if (!section) break
                 doc ??= await section.createDocument?.()
                 if (doc && typeof resolved.anchor === 'function' && resolved.anchor(doc)) {
+                    if (restore) restoredLocation = candidate
                     await view.goTo(candidate)
                     return
                 }

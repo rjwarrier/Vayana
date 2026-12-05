@@ -63,9 +63,13 @@ test('a CFI the book cannot resolve falls back to the fraction', async () => {
     }
 })
 
-test('fixed-layout books keep fraction navigation', async () => {
+test('fixed-layout pages open at their own page, else by fraction', async () => {
     const f = fixture({ fixed: true })
-    await f.go('epubcfi(/6/22!/4/2/6/1:0)', 0.5)
-    assert.deepEqual(f.navigated, [])
-    assert.deepEqual(f.fractions, [0.5])
+    await f.go('epubcfi(/6/24)', 0.5)
+    assert.deepEqual(f.navigated, ['epubcfi(/6/24)'])
+    assert.deepEqual(f.fractions, [])
+    const g = fixture({ fixed: true })
+    await g.go('epubcfi(/6/400)', 0.5)
+    assert.deepEqual(g.navigated, [])
+    assert.deepEqual(g.fractions, [0.5])
 })

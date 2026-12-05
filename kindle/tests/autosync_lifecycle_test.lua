@@ -112,6 +112,19 @@ reader:toggleAutoSync();assert(data.auto_position_sync==false)
 local manager={ui={menu={registerToMainMenu=function()end}}};setmetatable(manager,{__index=plugin});manager:init()
 assert(manager:autoEnabled()==false and manager.bindings==reader.bindings)
 assert(flushes>0)
+-- Page turns stage settings in memory and write flash once per batch; pausing writes at once.
+do
+ reader.ui.document=doc;reader.reader_ready=true
+ local before=flushes
+ page=8;reader.observed_position=nil;assert(reader:queueCurrentPosition(true))
+ local task=reader.save_task
+ page=9;reader.observed_position=nil;assert(reader:queueCurrentPosition(true))
+ assert(flushes==before and task and reader.save_task==task and scheduled[task]==30,"Page turns wrote flash each time")
+ assert(data.bindings[doc.file].local_fraction,"Staged settings missed the new position")
+ reader:onReadingPaused()
+ assert(flushes==before+1 and reader.save_task==nil and scheduled[task]==nil,"Pausing did not write pending settings")
+ reader:savePending();assert(flushes==before+1,"An idle savePending wrote flash")
+end
 -- Manual sends acknowledge the exact queued revision, including conflict resolution.
 reader.ui.document=doc;reader.reader_ready=true
 page=5;reader:queueCurrentPosition()

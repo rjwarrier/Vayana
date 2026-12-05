@@ -26,6 +26,8 @@ data class Locator(
     val tocPages: Map<String, Int> = emptyMap(),
     /** In a scanned book's text view, the index of the printed page being read; null otherwise. */
     val printedPageIndex: Int? = null,
+    /** The page still shows the stored position a restore opened: nothing new to save. */
+    val restored: Boolean = false,
 )
 
 data class TocEntry(
@@ -72,7 +74,8 @@ data class MergedRange(
 data class BookSource(val absoluteFilePath: String, val contentSha256: String? = null)
 
 sealed interface NavTarget {
-    data class ToLocator(val locator: Locator) : NavTarget
+    /** restore: the locator is the stored position, so the page it shows is not saved back as new. */
+    data class ToLocator(val locator: Locator, val restore: Boolean = false) : NavTarget
     data class ToHref(val href: String) : NavTarget
     data class ToFraction(val fraction: Float) : NavTarget
     /** Zero-based page index; reflowable books use the current layout's page estimate. */
