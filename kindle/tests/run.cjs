@@ -41,6 +41,11 @@ execute(path.join(__dirname, 'github_test.lua'));
 execute(path.join(plugin, 'selftest.lua'), 'RunSelfTest');
 execute(path.join(__dirname, 'selftest_contract_test.lua'));
 execute(path.join(plugin, 'readingtime.lua'), 'ReadingTime');
+execute(path.join(plugin, 'highlights.lua'), 'Highlights');
+execute(path.join(plugin, 'placement.lua'), 'Placement');
+execute(path.join(__dirname, 'highlights_test.lua'));
+execute(path.join(__dirname, 'placement_test.lua'));
+execute(path.join(__dirname, 'github_annotations_test.lua'));
 execute(path.join(__dirname, 'readingtime_test.lua'));
 execute(path.join(__dirname, 'github_time_test.lua'));
 execute(path.join(plugin, 'covers.lua'), 'Covers');
@@ -69,6 +74,7 @@ const mainSource = fs.readFileSync(path.join(plugin, 'main.lua'), 'utf8');
 // Give debug.getinfo a file-shaped source name while loading through the test module.
 code("package.preload['main_for_test']=assert(load(" + JSON.stringify(mainSource) + ", '@plugin/main.lua'))");
 execute(path.join(__dirname, 'autosync_lifecycle_test.lua'));
+execute(path.join(__dirname, 'highlightsync_test.lua'));
 const icon = fs.readFileSync(path.join(plugin, 'vayana-icon.svg'), 'utf8');
 if (!/^<\?xml[^>]*>\s*(<!--[\s\S]*?-->\s*)?<svg [^>]*viewBox="14 14 80 80"/.test(icon) || !icon.trim().endsWith('</svg>')) {
   throw new Error('vayana-icon.svg is missing or malformed');

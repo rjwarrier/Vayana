@@ -1,0 +1,259 @@
+-- The plugin's highlight sync end to end: pull from a fake cloud, place in a fake document,
+-- draw in KOReader's annotation list, queue Kindle changes and publish them with automatic sync.
+local modules={Protocol=Protocol,CFI=CFI,Library=Library,AutoSync=AutoSync,ReadingTime=ReadingTime,
+ Highlights=Highlights,Placement=Placement}
+local FakeClient,FakeGitHub
+local saved_dofile=dofile
+dofile=function(path)
+ for name,module in pairs({protocol="Protocol",cfi="CFI",library="Library",autosync="AutoSync",
+  readingtime="ReadingTime",highlights="Highlights",placement="Placement"})do
+  if path:match("/"..name.."%.lua$")then return modules[module]end
+ end
+ if path:match("/_meta.lua$")then return {version="test"}end
+ if path:match("/crypto.lua$")then return {fileHash=function()return "sha"end,randomId=function()return "rand"..tostring(os.time())end}end
+ if path:match("/github.lua$")then return FakeGitHub end
+ if path:match("/slicecache.lua$")then return {new=function()return {}end}end
+ if path:match("/connection.lua$")then return {load=function()end}end
+ return {}
+end
+local scheduled={}
+local ui_manager={scheduleIn=function(_,delay,fn)scheduled[fn]=delay end,unschedule=function(_,fn)scheduled[fn]=nil end,
+ nextTick=function(_,fn)fn()end,show=function(_,widget)ShownMessage=widget and widget.text end,close=function()end,setDirty=function()end}
+local function widget()return {new=function(_,args)return args end,extend=function(_,args)return args end}end
+for _,name in ipairs({"ui/widget/container/widgetcontainer","ui/widget/infomessage","ui/widget/inputdialog",
+ "ui/widget/confirmbox","ui/widget/menu","ui/widget/pathchooser"})do package.loaded[name]=widget()end
+package.loaded["ui/uimanager"]=ui_manager
+package.loaded["datastorage"]={getSettingsDir=function()return "settings"end,getDataDir=function()return "data"end}
+local stores,flushes={},{}
+package.loaded["luasettings"]={open=function(_,path)
+ if not stores[path]then
+  local data={}
+  stores[path]={data=data,readSetting=function(_,key,default)if data[key]==nil then return default end;return data[key]end,
+   saveSetting=function(_,key,value)data[key]=value end,flush=function()flushes[path]=(flushes[path] or 0)+1 end}
+ end
+ return stores[path]
+end}
+package.loaded["ui/network/manager"]={isOnline=function()return true end,willRerunWhenOnline=function()return false end}
+package.loaded["ui/trapper"]={}
+package.loaded["ui/event"]={new=function(_,name,args)return {name=name,args=args}end}
+package.loaded["libs/libkoreader-lfs"]={attributes=function()return "directory"end,mkdir=function()return true end,dir=function()return function()end end}
+local values,serial={},0
+package.loaded.json={encode=function(value)serial=serial+1;values["v"..serial]=value;return "v"..serial end,
+ decode=function(text)return assert(values[text],"unknown json "..tostring(text))end}
+local processes,pid=({}),0
+package.loaded["ffi/util"]={runInSubProcess=function(fn)pid=pid+1;processes[pid]={fn=fn};return pid,pid end,
+ writeToFD=function(fd,text)processes[fd].output=text end,readAllFromFD=function(fd)return processes[fd].output end,
+ isSubProcessDone=function(p)return processes[p].done==true end,terminateSubProcess=function(p)processes[p].done=true end}
+local files={}
+local saved_open,saved_remove,saved_time=io.open,os.remove,os.time
+io.open=function(path,mode)
+ if mode:sub(1,1)=="w" then
+  local parts={}
+  return {write=function(_,text)parts[#parts+1]=text;return true end,close=function()files[path]=table.concat(parts);return true end}
+ end
+ if not files[path]then return nil end
+ local text=files[path]
+ return {read=function()return text end,close=function()end}
+end
+os.remove=function(path)files[path]=nil;return true end
+local clock=1800000000
+os.time=function(t)if t then return saved_time(t)end;return clock end
+
+-- The cloud: one phone highlight, one Goodreads quote and the book.
+local text="Chapter one. The quick brown fox jumps over the lazy dog. Then it was gone, as foxes go. The end of it all."
+local cloud={
+ annotations={{syncId="phone-1",bookSyncId="book",type="HIGHLIGHT",colorKey="green",
+  locator="epubcfi(/6/4!/4/2,/1:13,/1:57)",selectedText="The quick brown fox jumps over the lazy dog.",readerNote="From the phone",
+  createdAt=1700000000000,updatedAt=1700000000000,isDeleted=false}},
+ quotes={{syncId="gr-1",bookSyncId="book",type="UNDERLINE",colorKey="popular",locator="goodreads-quote:1",
+  selectedText="\226\128\156Then it was gone, as foxes go.\226\128\157",readerNote="7 highlights",createdAt=1,updatedAt=1}},
+ tombstones={},commits=0,reads=0,
+}
+FakeClient={
+ snapshot=function()return {commit="c"..cloud.commits,manifest={sliceVersion=2,slices={books="b"}},library={{syncId="book"}}}end,
+ retrying=function(self,state,publish)return publish(state)end,
+ annotationSource=function()return "slices@"..cloud.commits end,
+ bookAnnotations=function(_,_,book,H)
+  cloud.reads=cloud.reads+1
+  return H.collect({{annotations=cloud.annotations},{annotations=cloud.quotes}},{tombstones=cloud.tombstones},book)
+ end,
+ publishAnnotations=function(_,_,entries,name,H)
+  assert(name=="Paperwhite")
+  local result=H.publish({annotations=cloud.annotations},{tombstones=cloud.tombstones},entries,{book=true},clock*1000)
+  if result.annotations then cloud.annotations=result.annotations.annotations end
+  if result.tombstones then cloud.tombstones=result.tombstones.tombstones end
+  if result.annotations or result.tombstones then cloud.commits=cloud.commits+1 end
+  return result.settled
+ end,
+}
+FakeGitHub={new=function()return FakeClient end,findBook=function(state,id)assert(id=="book")return state.library[1]end}
+
+-- A document that finds text by character offsets ("/t.N"), like the placement test double.
+local function offset(xp)return tonumber(xp:match("^/t%.(%d+)$"))end
+local doc={file="/mnt/us/documents/Vayana/sha.epub",info={has_pages=false}}
+function doc:getEPubCFI()return "epubcfi(/6/4!/4/2/1:0)"end
+local searches=0
+function doc:findAllText(pattern,_,_,max)
+ searches=searches+1
+ local hits,from={},1
+ while #hits<max do
+  local s,e=text:find(pattern,from,true);if not s then break end
+  hits[#hits+1]={start="/t."..(s-1),["end"]="/t."..e};from=s+1
+ end
+ return #hits>0 and hits or nil
+end
+function doc:getTextFromXPointers(a,b)return text:sub(offset(a)+1,offset(b))end
+function doc:compareXPointers(a,b)local x,y=offset(a),offset(b);return x<y and 1 or (x==y and 0 or -1)end
+function doc:getEPubCFIRangeFromXPointers(a,b)return "epubcfi(/6/4!/4/2,/1:"..offset(a)..",/1:"..offset(b)..")"end
+local stale={}
+function doc:isXPointerInDocument(xp)return offset(xp)~=nil and not stale[xp] end
+
+local annotations={}
+local events,saves={},0
+local reader_ui={document=doc,rolling={getLastPercent=function()return .1 end},menu={registerToMainMenu=function()end},
+ annotation={annotations=annotations,addItem=function(self,item)self.annotations[#self.annotations+1]=item;return #self.annotations end},
+ bookmark={removeItemByIndex=function(_,index)table.remove(annotations,index)end},
+ highlight={getHighlightChapter=function()return "Chapter one"end},
+ view={footer={maybeUpdateFooter=function()end}},
+ saveSettings=function()saves=saves+1 end}
+function reader_ui:handleEvent(event)events[#events+1]=event;if event.name=="AnnotationsModified" then Reader:onAnnotationsModified()end end
+
+local plugin=package.preload["main_for_test"]()
+Reader=setmetatable({ui=reader_ui},{__index=plugin})
+for i=1,40 do
+ local name=debug.getupvalue(plugin.flushAutoSync,i)
+ if name=="session" then debug.setupvalue(plugin.flushAutoSync,i,{owner="reader",repository="library",branch="main",token="t"});break end
+ assert(name,"session upvalue not found")
+end
+local settings=stores["settings/vayana-companion.lua"] or package.loaded.luasettings:open("settings/vayana-companion.lua")
+settings.data.selftest_version="0.1.0-preview"
+settings.data.device_name="Paperwhite"
+settings.data.repository_key="reader/library/main"
+Reader:init()
+Reader.bindings[doc.file]={syncId="book",fileHash="hash",sha256="sha",format="EPUB",baseline=0,repository="reader/library/main"}
+local function run(delay)
+ local ready={};for fn,d in pairs(scheduled)do if d==delay then ready[#ready+1]=fn end end
+ for _,fn in ipairs(ready)do if scheduled[fn]then scheduled[fn]=nil;fn()end end
+end
+local function finish(p)processes[p].fn(p,p);processes[p].done=true;run(1)end
+local highlight_store=stores["settings/vayana-highlights.lua"].data
+
+-- A highlight made on the Kindle before the first sync.
+annotations[1]={drawer="lighten",color="gray",text="The end of it all.",pos0="/t.90",pos1="/t.108",datetime="2027-01-15 08:00:00"}
+
+-- Opening the book pulls in the background: the phone highlight and the Goodreads quote are drawn.
+Reader:onReaderReady()
+run(5)
+assert(pid==1,"opening a book should start the highlight pull")
+finish(1)
+assert(#annotations==3,"phone highlight and Goodreads quote were not drawn")
+local phone,quote,mine
+for _,item in ipairs(annotations)do
+ if item.vayana_id=="phone-1" then phone=item elseif item.vayana_id=="gr-1" then quote=item else mine=item end
+end
+assert(phone and phone.pos0=="/t.13" and phone.pos1=="/t.57" and phone.color=="green" and phone.note=="From the phone")
+assert(phone.chapter=="Chapter one" and phone.epubcfi=="epubcfi(/6/4!/4/2,/1:13,/1:57)" and phone.page=="/t.13")
+assert(quote and quote.vayana_community and quote.drawer=="underscore" and quote.note=="Goodreads: 7 highlights")
+assert(quote.pos0=="/t.58" and quote.pos1=="/t.88")
+assert(mine.vayana_id and mine.vayana_id:find("^kindle%-"),"the Kindle highlight was not given a sync ID")
+assert(saves>0,"new sync IDs were not saved to the book's sidecar")
+local queue=highlight_store.queue
+assert(Highlights.queued(queue,"reader/library/main")==1)
+assert(files["settings/vayana-cache/highlights-pull.json"]==nil)
+
+-- Automatic sync uploads the Kindle highlight with its CFI.
+run(1)
+assert(pid==2,"queued highlight did not start an upload")
+finish(2)
+assert(Highlights.queued(queue,"reader/library/main")==0 and cloud.commits==1)
+local uploaded
+for _,record in ipairs(cloud.annotations)do if record.syncId==mine.vayana_id then uploaded=record end end
+assert(uploaded and uploaded.locator=="epubcfi(/6/4!/4/2,/1:90,/1:108)" and uploaded.selectedText=="The end of it all.")
+assert(uploaded.colorKey=="yellow" and uploaded.chapterTitle==nil and uploaded.updatedAt==clock*1000)
+
+-- Pulling again changes nothing.
+clock=clock+60
+local before=#events
+Reader:syncHighlights(true)
+finish(3)
+assert(#annotations==3 and #events==before and Highlights.queued(queue,"reader/library/main")==0)
+assert(ShownMessage=="Highlights are up to date.")
+
+-- Nothing changed in the cloud since that complete pull: the next one downloads and searches nothing.
+local reads,searched,flushed=cloud.reads,searches,flushes["settings/vayana-highlights.lua"] or 0
+Reader:syncHighlights(true)
+finish(pid)
+assert(cloud.reads==reads and searches==searched,"an unchanged cloud was downloaded or searched again")
+assert(ShownMessage=="Highlights are up to date." and #annotations==3)
+assert((flushes["settings/vayana-highlights.lua"] or 0)==flushed,"a scan that changed nothing rewrote the state file")
+
+-- The scan run on close and suspend does not rewrite the state file when nothing changed.
+local before_saves=saves
+assert(Reader:scanHighlights(true)==0)
+assert((flushes["settings/vayana-highlights.lua"] or 0)==flushed and saves==before_saves)
+
+-- Removing the phone highlight on the Kindle deletes it everywhere; removing the quote only hides it.
+for i=#annotations,1,-1 do if annotations[i]==phone or annotations[i]==quote then table.remove(annotations,i)end end
+Reader:onAnnotationsModified()
+run(3)
+assert(Highlights.queued(queue,"reader/library/main")==1,"only the personal deletion is queued")
+-- A pull before the deletion is sent must not bring the highlight back from the older cloud copy.
+cloud.commits=cloud.commits+1
+local pulls=pid
+Reader:syncHighlights(false)
+assert(pid==pulls+1)
+finish(pid)
+assert(#annotations==1,"a queued deletion was undone by a pull")
+assert(Highlights.queued(queue,"reader/library/main")==1)
+for fn in pairs(scheduled)do scheduled[fn]=nil end
+Reader:flushAutoSync()
+finish(pid)
+local deleted,grave
+for _,record in ipairs(cloud.annotations)do if record.syncId=="phone-1" then deleted=record end end
+for _,t in ipairs(cloud.tombstones)do if t.syncId=="phone-1" then grave=t end end
+assert(deleted.isDeleted==true and grave and grave.entityType=="annotation")
+clock=clock+60
+Reader:syncHighlights(false)
+finish(pid)
+assert(#annotations==1,"a hidden Goodreads quote or deleted highlight came back")
+
+-- An edit on the phone reaches the Kindle highlight.
+for _,record in ipairs(cloud.annotations)do
+ if record.syncId==mine.vayana_id then record.readerNote="Added on the phone";record.updatedAt=clock*1000+5 end
+end
+cloud.commits=cloud.commits+1
+clock=clock+60
+Reader:syncHighlights(false)
+finish(pid)
+assert(mine.note=="Added on the phone" and Highlights.queued(queue,"reader/library/main")==0)
+
+-- A highlight KOReader refuses to draw is remembered as unplaced, so later pulls do not search for it again.
+cloud.annotations[#cloud.annotations+1]={syncId="phone-2",bookSyncId="book",type="HIGHLIGHT",colorKey="blue",
+ locator="epubcfi(/6/4!/4/2,/1:0,/1:12)",selectedText="Chapter one.",createdAt=clock*1000,updatedAt=clock*1000,isDeleted=false}
+cloud.commits=cloud.commits+1
+stale["/t.0"]=true
+Reader:syncHighlights(false)
+finish(pid)
+assert(#annotations==1,"a highlight outside the document was drawn")
+local book_state
+for _,state in pairs(highlight_store.books)do book_state=state end
+assert(book_state.unplaced["phone-2"] and not book_state.records["phone-2"])
+cloud.commits=cloud.commits+1
+searched=searches
+Reader:syncHighlights(false)
+finish(pid)
+assert(searches==searched,"an unplaced highlight was searched for again")
+stale["/t.0"]=nil
+
+-- Turning Goodreads highlights off and on.
+Reader:toggleGoodreads()
+assert(settings.data.goodreads_highlights==false)
+Reader:toggleGoodreads()
+-- Re-enabling forgets the last complete pull, so the cloud is read again for the quotes.
+reads=cloud.reads
+finish(pid)
+assert(cloud.reads==reads+1,"re-enabling Goodreads quotes did not read the cloud again")
+assert(#annotations==1,"a hidden quote stays hidden after re-enabling")
+
+dofile,io.open,os.remove,os.time=saved_dofile,saved_open,saved_remove,saved_time
+print("PASS: plugin highlight pull, Goodreads quotes, Kindle uploads, deletions and phone edits")

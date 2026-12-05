@@ -196,6 +196,65 @@ function Client:commitDocuments(state,documents,message)
     self:api("PATCH","git/refs/heads/"..self.protocol.encode(self.config.branch),{sha=commit.sha,force=false})
 end
 
+-- One book's annotation records: personal highlights from the annotations slice, Goodreads quotes
+-- from the book's quote shard (or the legacy single slice), and annotation tombstones.
+-- Names the cloud files bookAnnotations reads for a book: when it is unchanged since a complete
+-- pull, the book's cloud highlights are too, and the pull can skip downloading and searching.
+function Client:annotationSource(state, book_sync_id, highlights)
+    local slices = type(state.manifest.slices) == "table" and state.manifest.slices or {}
+    local annotations = slices.annotations
+        or (type(state.manifest.annotations) == "table" and ("inline:" .. tostring(state.manifest.exportedAt)))
+    local quotes = slices[highlights.shardKey(book_sync_id)] or slices.communityQuotes
+    return table.concat({ tostring(annotations or "-"), tostring(quotes or "-"), tostring(slices.tombstones or "-") }, "|")
+end
+
+function Client:bookAnnotations(state, book_sync_id, highlights)
+    local slices = type(state.manifest.slices) == "table" and state.manifest.slices or {}
+    local documents = {}
+    if slices.annotations then
+        documents[#documents + 1] = self:document(self.protocol.snapshotPath(slices.annotations), state.commit)
+    elseif type(state.manifest.annotations) == "table" then
+        documents[#documents + 1] = state.manifest
+    end
+    local quotes = slices[highlights.shardKey(book_sync_id)] or slices.communityQuotes
+    if quotes then documents[#documents + 1] = self:document(self.protocol.snapshotPath(quotes), state.commit) end
+    local tombstones = slices.tombstones and self:document(self.protocol.snapshotPath(slices.tombstones), state.commit)
+    return highlights.collect(documents, tombstones, book_sync_id)
+end
+
+-- Merge queued Kindle highlight changes into fresh annotations and tombstones slices, in one commit.
+-- Returns the settled queue entries (written, or superseded by newer cloud changes).
+function Client:publishAnnotations(state, entries, device_name, highlights)
+    device_name = self.protocol.deviceName(device_name)
+    local slices = state.manifest.slices
+    if state.manifest.sliceVersion ~= 2 or type(slices) ~= "table" or not slices.books then
+        error("Run a full sync with current Android Vayana before sending Kindle highlights", 0)
+    end
+    local annotations = slices.annotations and self:document(self.protocol.snapshotPath(slices.annotations), state.commit)
+    local tombstones = slices.tombstones and self:document(self.protocol.snapshotPath(slices.tombstones), state.commit)
+    local books = {}
+    for _, book in ipairs(state.library) do books[book.syncId] = true end
+    local result = highlights.publish(annotations, tombstones, entries, books, os.time() * 1000,
+        { annotations = slices.annotations, tombstones = slices.tombstones })
+    if not result.annotations and not result.tombstones then return result.settled end
+    local folder = "vayana/snapshot-slices/" .. string.format("%.0f", result.timestamp) .. "/"
+    local documents = {}
+    for _, key in ipairs({ "annotations", "tombstones" }) do
+        local document = result[key]
+        if document then
+            document.exportedAt, document.deviceLabel = result.timestamp, device_name
+            if document.formatVersion == nil then document.formatVersion = 1 end
+            slices[key] = folder .. key .. ".json"
+            documents[#documents + 1] = { path = slices[key], content = json.encode(document) }
+        end
+    end
+    state.manifest.exportedAt = math.max(tonumber(state.manifest.exportedAt) or 0, result.timestamp)
+    state.manifest.deviceLabel, state.manifest.appBuild = device_name, nil
+    documents[#documents + 1] = { path = "vayana/snapshot-latest.json", content = json.encode(state.manifest) }
+    self:commitDocuments(state, documents, "Sync Kindle highlights")
+    return result.settled
+end
+
 function Client:publishTime(state,incoming,device_name,timer)
     assert(state.manifest.sliceVersion==2 and type(state.manifest.slices)=="table","Update Android Vayana and run full sync first")
     local now=os.time()*1000

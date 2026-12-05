@@ -26,7 +26,11 @@ local Connection = dofile(directory .. "/connection.lua")
 local Covers = dofile(directory .. "/covers.lua")
 local SliceCache = dofile(directory .. "/slicecache.lua")
 local About = dofile(directory .. "/about.lua")
+local Highlights = dofile(directory .. "/highlights.lua")
+local Placement = dofile(directory .. "/placement.lua")
 local shared_settings, shared_bindings, position_queue, time_queue
+-- Highlight sync state lives in its own settings file: Goodreads quotes make it larger than the rest.
+local highlight_store, highlight_books, highlight_queue
 local auto_task, auto_worker, active_jobs, last_auto_attempt = nil, nil, 0, 0
 local AUTO_MINUTES = { 1, 5, 10, 30 }
 local PREFETCH_BOOKS = 3
@@ -67,6 +71,9 @@ function Vayana:init()
     shared_bindings = shared_bindings or self.settings:readSetting("bindings", {})
     position_queue = position_queue or self.settings:readSetting("position_queue", {})
     time_queue = time_queue or self.settings:readSetting("reading_time_queue", {})
+    highlight_store = highlight_store or LuaSettings:open(DataStorage:getSettingsDir() .. "/vayana-highlights.lua")
+    highlight_books = highlight_books or highlight_store:readSetting("books", {})
+    highlight_queue = highlight_queue or highlight_store:readSetting("queue", {})
     self.bindings = shared_bindings
     self.connection_path=DataStorage:getSettingsDir().."/vayana-connection.json"
     if not connection_loaded then
@@ -133,8 +140,14 @@ function Vayana:addToMainMenu(items)
             callback = function() self:pullPosition() end },
         { text = "Send Kindle position", enabled_func = function() return self:currentBinding() ~= nil end,
             callback = function() self:sendPosition(false) end },
+        { text = "Sync highlights now", enabled_func = function() return self:currentBinding() ~= nil end,
+            callback = function() self:syncHighlights(true) end },
         { text = "Automatic reading sync", checked_func=function()return self:autoEnabled()end,
             callback=function()self:toggleAutoSync()end },
+        { text = "Highlight sync", checked_func = function() return self:highlightsEnabled() end,
+            callback = function() self:toggleHighlights() end },
+        { text = "Goodreads popular highlights", checked_func = function() return self:goodreadsEnabled() end,
+            callback = function() self:toggleGoodreads() end },
         { text = "Sync status / pending positions", callback=function()self:syncStatus()end },
         { text = "Device name", callback = function() self:editDeviceName() end },
         { text = "Connection and checks", callback = function() self:connectionMenu() end },
@@ -150,6 +163,9 @@ function Vayana:connectionMenu()
     panel=ButtonDialog:new{title="Vayana connection\n" .. self:deviceName(),tap_close_callback=function()self:onReadingResumed()end,buttons={
         {{text=self:autoEnabled() and "Automatic reading sync: ON" or "Automatic reading sync: OFF",callback=action(function()self:toggleAutoSync()end)}},
         {{text="Upload interval: "..self:autoMinutes().." min",callback=action(function()self:cycleAutoMinutes()end)}},
+        {{text=self:highlightsEnabled() and "Highlight sync: ON" or "Highlight sync: OFF",callback=action(function()self:toggleHighlights()end)}},
+        {{text=self:goodreadsEnabled() and "Goodreads popular highlights: ON" or "Goodreads popular highlights: OFF",
+            callback=action(function()self:toggleGoodreads()end)}},
         {{text=self:prefetchEnabled() and "Download books I'm reading: ON" or "Download books I'm reading: OFF",
             callback=action(function()self:togglePrefetch()end)}},
         {{text="Sync status / pending positions",callback=action(function()self:syncStatus()end)}},
@@ -751,6 +767,7 @@ function Vayana:onReaderReady()
     self:startReadingTimer()
     self:rememberObservedPosition()
     self:scheduleAutoSync(false)
+    self:scheduleHighlightPull()
     if pending_open and self.ui.document and pending_open.path == self.ui.document.file then
         local book, offer = pending_open.book, pending_open.offer
         pending_open = nil
@@ -944,13 +961,22 @@ function Vayana:syncStatus()
     end
     local error_text=self.settings:readSetting("auto_sync_error")
     if error_text then text=text.."\n"..error_text end
+    text=text.."\n\nHighlight sync: "..(self:highlightsEnabled() and "ON" or "OFF")
+        .."\nGoodreads popular highlights: "..(self:goodreadsEnabled() and "ON" or "OFF")
+    if session then text=text.."\nQueued highlight changes: "..Highlights.queued(highlight_queue,AutoSync.repository(session)) end
+    if self.settings:readSetting("last_highlight_sync") then
+        text=text.."\nLast highlight sync: "..os.date("%d %b %H:%M",self.settings:readSetting("last_highlight_sync"))
+    end
+    local highlight_error=self.settings:readSetting("highlight_error")
+    if highlight_error then text=text.."\n"..highlight_error end
     self:message(text)
 end
 
 function Vayana:scheduleAutoSync(final)
     if suspended or position_prompt or not session or not self:autoEnabled() or auto_worker then return end
     local repository=AutoSync.repository(session)
-    if not AutoSync.next(position_queue,repository) and #ReadingTime.pending(time_queue,repository)==0 then return end
+    if not AutoSync.next(position_queue,repository) and #ReadingTime.pending(time_queue,repository)==0
+        and #self:pendingHighlights(repository)==0 then return end
     if auto_task then
         if not final then return end
         UIManager:unschedule(auto_task);auto_task=nil
@@ -986,7 +1012,8 @@ function Vayana:flushAutoSync()
     local repository=AutoSync.repository(session)
     local path,entry=AutoSync.next(position_queue,repository)
     local sessions=ReadingTime.pending(time_queue,repository)
-    if not entry and #sessions==0 then return end
+    local marks=self:pendingHighlights(repository)
+    if not entry and #sessions==0 and #marks==0 then return end
     local ok=pcall(modules)
     if not ok then return end
     local ffiutil=require("ffi/util")
@@ -1002,9 +1029,10 @@ function Vayana:flushAutoSync()
                 if lfs.attributes(path,"mode")=="file" and crypto.fileHash(path)~=entry.sha256 then decision="source_changed"
                 else local _;_,decision=AutoSync.prepare(state,entry,Protocol) end
             end
+            local result={}
             if decision=="send" or decision=="already_synced" then
                 -- Re-decide against each fresh snapshot when another device commits first.
-                return client:retrying(state,function(current)
+                result=client:retrying(state,function(current)
                     local book,current_decision=AutoSync.prepare(current,entry,Protocol)
                     if current_decision=="send" then
                         return {timestamp=client:publishPosition(current,book,entry.locator,entry.fraction,entry.baseline,name,sessions,ReadingTime),
@@ -1016,13 +1044,24 @@ function Vayana:flushAutoSync()
                     end
                     error(current_decision=="conflict" and "REMOTE_POSITION_CHANGED" or "SOURCE_CHANGED",0)
                 end)
+                state=nil
+            else
+                if #sessions>0 then
+                    client:retrying(state,function(current)client:publishTime(current,sessions,name,ReadingTime)end)
+                    result.time_sent=true
+                    state=nil
+                end
+                if decision then result.blocked=decision end
             end
-            local result={}
-            if #sessions>0 then
-                client:retrying(state,function(current)client:publishTime(current,sessions,name,ReadingTime)end)
-                result.time_sent=true
+            if #marks>0 then
+                -- Highlights publish in their own commit so a failure never holds back positions or time.
+                local sent,settled=pcall(function()
+                    return client:retrying(state or client:snapshot(),function(current)
+                        return client:publishAnnotations(current,marks,name,Highlights)
+                    end)
+                end)
+                if sent then result.highlights=settled else result.highlight_failed=true end
             end
-            if decision then result.blocked=decision end
             return result
         end)
         -- Never serialize server bodies or credentials back into logs/status.
@@ -1053,6 +1092,14 @@ function Vayana:flushAutoSync()
         local parsed,result=pcall(json.decode,output or "")
         if parsed and type(result)=="table" then
             if result.time_sent then ReadingTime.ack(time_queue,sessions) end
+            if type(result.highlights)=="table" then
+                Highlights.ack(highlight_queue,result.highlights)
+                self.settings:saveSetting("last_highlight_sync",os.time())
+                self.settings:saveSetting("highlight_error",nil)
+                self:saveHighlights()
+            elseif result.highlight_failed then
+                self.settings:saveSetting("highlight_error","Highlight changes queued: sync failed. They will retry while online.")
+            end
             if type(result.timestamp)=="number" and entry then
                 AutoSync.ack(position_queue,path,entry,result.timestamp)
                 local binding=self.bindings[path]
@@ -1065,7 +1112,7 @@ function Vayana:flushAutoSync()
                 if path and position_queue[path] then position_queue[path].blocked=result.blocked end
                 self.settings:saveSetting("auto_sync_error",result.blocked=="conflict" and
                     "A newer cloud position needs your review; it was not overwritten." or "The synced book changed; refresh its download before sending progress.")
-            elseif result.timestamp or result.time_sent then
+            elseif result.timestamp or result.time_sent or result.highlights or result.highlight_failed then
                 self.settings:saveSetting("auto_sync_error",nil)
             else
                 self.settings:saveSetting("auto_sync_error","Reading state queued: sync failed. It will retry while online.")
@@ -1100,9 +1147,22 @@ function Vayana:onCloseDocument()
     self:checkpointReadingTime(false,true)
     self.reading_timer=nil
     if self.capture_task then UIManager:unschedule(self.capture_task);self.capture_task=nil end
+    self:cancelHighlightTasks()
+    pcall(self.scanHighlights,self,true)
     self:queueCurrentPosition()
     self.reader_ready=false
     self:scheduleAutoSync(true)
+end
+
+-- KOReader broadcasts this when a highlight or note is added, edited or removed.
+function Vayana:onAnnotationsModified()
+    if self.applying_highlights or self.highlight_scan_task or not self:highlightsEnabled() or not self:currentBinding() then return end
+    self.highlight_scan_task=function()
+        self.highlight_scan_task=nil
+        local ok,count=pcall(self.scanHighlights,self)
+        if ok and (count or 0)>0 then self:scheduleAutoSync(false) end
+    end
+    UIManager:scheduleIn(3,self.highlight_scan_task)
 end
 
 function Vayana:onNetworkConnected()self:scheduleAutoSync(true)end
@@ -1123,6 +1183,8 @@ function Vayana:onSuspend()
     self:checkpointReadingTime(false,true)
     self.reading_timer=nil
     if self.capture_task then UIManager:unschedule(self.capture_task);self.capture_task=nil end
+    self:cancelHighlightTasks()
+    pcall(self.scanHighlights,self,true)
     self:queueCurrentPosition()
     self:stopAutomaticWorker()
     self:stopBackground()
@@ -1225,6 +1287,367 @@ function Vayana:sendPosition(replace)
             self:message("Kindle position sent. Sync in Android Vayana to resume there.")
         end)
     end)
+end
+
+-- Highlights ---------------------------------------------------------------------------------
+
+function Vayana:highlightsEnabled()
+    return self.settings:readSetting("highlight_sync",true)==true
+end
+
+function Vayana:goodreadsEnabled()
+    return self.settings:readSetting("goodreads_highlights",true)==true
+end
+
+function Vayana:saveHighlights()
+    highlight_store:saveSetting("books",highlight_books)
+    highlight_store:saveSetting("queue",highlight_queue)
+    highlight_store:flush()
+end
+
+function Vayana:pendingHighlights(repository)
+    if not self:highlightsEnabled() or not highlight_queue then return {} end
+    return Highlights.pending(highlight_queue,repository)
+end
+
+-- Every queued change for a repository (pendingHighlights caps one upload's worth).
+local function queuedHighlights(repository)
+    local entries={}
+    for key,entry in pairs(highlight_queue or {})do
+        if entry.repository==repository then entries[#entries+1]={key=key,record=entry.record} end
+    end
+    return entries
+end
+
+-- Forget every book's last complete pull, so the next pull downloads and places again.
+local function forgetHighlightSources()
+    for _,state in pairs(highlight_books or {})do state.source=nil end
+end
+
+function Vayana:cancelHighlightTasks()
+    if self.highlight_scan_task then UIManager:unschedule(self.highlight_scan_task);self.highlight_scan_task=nil end
+    if self.highlight_pull_task then UIManager:unschedule(self.highlight_pull_task);self.highlight_pull_task=nil end
+end
+
+-- The open Vayana book, when KOReader's annotation module is available.
+function Vayana:highlightBook()
+    local document,binding=self.ui.document,self:currentBinding()
+    if not document or not binding or not self.ui.annotation or type(self.ui.annotation.annotations)~="table" then return end
+    local repository=binding.repository or self.settings:readSetting("repository_key")
+    if not repository then return end
+    return document,binding,repository.."|"..binding.syncId.."|"..binding.sha256,repository
+end
+
+-- EPUB highlights travel as CFI ranges; PDF highlights (and EPUBs on builds without CFI) as text Android finds.
+function Vayana:locateHighlight(item,id)
+    local document,binding=self.ui.document,self:currentBinding()
+    if binding and binding.format=="EPUB" and type(item.pos0)=="string" and document.getEPubCFIRangeFromXPointers then
+        local cfi=type(item.epubcfi)=="string" and item.epubcfi
+        if not cfi then
+            local ok,value=pcall(document.getEPubCFIRangeFromXPointers,document,item.pos0,item.pos1)
+            cfi=ok and value
+        end
+        if type(cfi)=="string" and CFI.steps(cfi) then return cfi end
+    end
+    return id and ("text:kindle:"..id) or nil
+end
+
+function Vayana:newHighlightId()
+    local ok,id=pcall(function()modules();return crypto.randomId()end)
+    if ok and type(id)=="string" and #id>0 then return "kindle-"..id end
+    return string.format("kindle-%d-%06d",os.time(),math.random(0,999999))
+end
+
+-- Merge local KOReader highlights (and, after a pull, the cloud's) and queue Kindle changes.
+-- source: the cloud files of a complete pull (see Client:annotationSource).
+function Vayana:planHighlights(remote,placements,attempted,closing,source)
+    local document,binding,key,repository=self:highlightBook()
+    if not document then return end
+    local previous=highlight_books[key]
+    -- Kindle changes still in the queue are newer than the cloud copy just read.
+    if remote then Highlights.overlay(remote,queuedHighlights(repository),binding.syncId) end
+    local plan=Highlights.plan{
+        items=self.ui.annotation.annotations, state=previous, remote=remote,
+        placements=placements, attempted=attempted, book=binding.syncId, now=os.time()*1000,
+        locate=function(item,id)return self:locateHighlight(item,id)end,
+        newId=function()return self:newHighlightId()end,
+        datetime=function(ms)return os.date("%Y-%m-%d %H:%M:%S",math.floor((tonumber(ms) or 0)/1000))end,
+        community=self:goodreadsEnabled() and binding.format=="EPUB",
+    }
+    self:applyHighlightPlan(plan,document,closing)
+    if remote then plan.state.source=not plan.reset and source or nil end
+    highlight_books[key]=plan.state
+    Highlights.enqueue(highlight_queue,repository,plan.push)
+    -- Most scans (every close, suspend and edit) change nothing: skip rewriting the file then.
+    if #plan.push>0 or not Highlights.equal(previous,plan.state) then self:saveHighlights() end
+    return plan
+end
+
+-- closing: KOReader saves the book's sidecar itself after CloseDocument and before suspending.
+function Vayana:scanHighlights(closing)
+    if not self:highlightsEnabled() then return 0 end
+    local plan=self:planHighlights(nil,nil,nil,closing)
+    return plan and #plan.push or 0
+end
+
+function Vayana:applyHighlightPlan(plan,document,closing)
+    local annotation=self.ui.annotation
+    local changed=#plan.add+#plan.update+#plan.remove>0
+    self.applying_highlights=true
+    local function remove(item)
+        for index,value in ipairs(annotation.annotations)do
+            if value==item then
+                -- deleteHighlight also removes a highlight KOReader wrote into a PDF.
+                if self.ui.highlight and self.ui.highlight.deleteHighlight then self.ui.highlight:deleteHighlight(index)
+                elseif self.ui.bookmark and self.ui.bookmark.removeItemByIndex then self.ui.bookmark:removeItemByIndex(index)
+                else table.remove(annotation.annotations,index) end
+                return true
+            end
+        end
+    end
+    local function add(item)
+        if document.isXPointerInDocument and not (document:isXPointerInDocument(item.pos0) and document:isXPointerInDocument(item.pos1)) then
+            return false
+        end
+        item.page=item.pos0
+        local ok,chapter=pcall(function()return self.ui.highlight:getHighlightChapter(item.pos0)end)
+        item.chapter=ok and type(chapter)=="string" and chapter~="" and chapter or nil
+        if document.getEPubCFIRangeFromXPointers then
+            local cfi_ok,cfi=pcall(document.getEPubCFIRangeFromXPointers,document,item.pos0,item.pos1)
+            item.epubcfi=cfi_ok and cfi or nil
+        end
+        local index=annotation:addItem(item)
+        self.ui:handleEvent(Event:new("AnnotationsModified",{item,nb_highlights_added=not item.note and 1 or nil,
+            nb_notes_added=item.note and 1 or nil,index_modified=index}))
+        return true
+    end
+    local ok,reason=pcall(function()
+        for _,item in ipairs(plan.remove)do remove(item)end
+        for _,update in ipairs(plan.update)do
+            local item,changes=update.item,update.changes
+            if changes.pos0 and (changes.pos0~=item.pos0 or changes.pos1~=item.pos1) then
+                -- Moved on another device: replace the item so KOReader re-sorts and redraws it.
+                local moved={}
+                for k,v in pairs(item)do moved[k]=v end
+                Highlights.applyChanges(moved,changes)
+                moved.epubcfi,moved.datetime_updated=nil,nil
+                if remove(item) and not add(moved) then
+                    add(item)
+                    -- Stay at the old range here, but keep the other device's locator for later edits.
+                    local base=plan.state.records[item.vayana_id]
+                    if base then base.fp,base.position=Highlights.fingerprint(item),Highlights.positionKey(item) end
+                end
+            else
+                changes.pos0,changes.pos1=nil,nil
+                Highlights.applyChanges(item,changes)
+                self.ui:handleEvent(Event:new("AnnotationsModified",{item}))
+            end
+        end
+        for _,item in ipairs(plan.add)do
+            if not add(item) then
+                -- Never remember a highlight that is not showing, or the next scan would delete it;
+                -- mark it unplaced so later pulls do not search for it again until it changes.
+                plan.state.records[item.vayana_id]=nil
+                plan.state.unplaced[item.vayana_id]=plan.keys and plan.keys[item.vayana_id] or nil
+            end
+        end
+    end)
+    self.applying_highlights=false
+    if changed then
+        pcall(function()self.ui.view.footer:maybeUpdateFooter()end)
+        UIManager:setDirty(self.ui,"ui")
+    end
+    -- Persist the Vayana IDs on KOReader's items now, so a crash cannot unlink them.
+    if not closing and (changed or #plan.push>0) then pcall(function()self.ui:saveSettings()end) end
+    if not ok then error(reason,0) end
+end
+
+function Vayana:scheduleHighlightPull(delay)
+    if not session or not self:highlightsEnabled() or not self:highlightBook() then return end
+    if self.highlight_pull_task then UIManager:unschedule(self.highlight_pull_task) end
+    self.highlight_pull_task=function()
+        self.highlight_pull_task=nil
+        if not suspended and NetworkMgr:isOnline() then self:syncHighlights(false) end
+    end
+    UIManager:scheduleIn(delay or 5,self.highlight_pull_task)
+end
+
+-- Fetch the open book's cloud highlights (and Goodreads quotes) and place new ones in a forked
+-- subprocess that shares the rendered document, then merge on the UI loop and send Kindle changes.
+function Vayana:syncHighlights(manual)
+    local document,binding,key,repository=self:highlightBook()
+    if not document then
+        if manual then self:message("Open a book from the Vayana library first. Highlight sync needs a current KOReader build.") end
+        return
+    end
+    if not manual and not self:highlightsEnabled() then return end
+    if not session then
+        if manual then self:connected(function()self:syncHighlights(true)end) end
+        return
+    end
+    if not NetworkMgr:isOnline() then
+        if manual then NetworkMgr:willRerunWhenOnline(function()self:syncHighlights(true)end) end
+        return
+    end
+    if background.highlights then
+        if manual then self:message("Highlights are already syncing. Try again in a moment.") end
+        return
+    end
+    if not pcall(modules) then return end
+    self:scanHighlights()
+    local state=highlight_books[key] or Highlights.newState()
+    local linked=Highlights.index(self.ui.annotation.annotations)
+    local community=self:goodreadsEnabled() and binding.format=="EPUB"
+    local place=binding.format=="EPUB" and document.findAllText~=nil
+    local taken={}
+    for _,item in ipairs(self.ui.annotation.annotations)do
+        if item.vayana_community and type(item.pos0)=="string" then taken[item.pos0]=true end
+    end
+    local file,output=document.file,self.cache_dir.."/highlights-pull.json"
+    local queued=queuedHighlights(repository)
+    local started=self:background("highlights",function()
+        mkdir(self.cache_dir)
+        local client=self:client()
+        local snapshot=client:snapshot()
+        GitHub.findBook(snapshot,binding.syncId,binding.fileHash,binding.sha256)
+        local source=client:annotationSource(snapshot,binding.syncId,Highlights)..(community and "|goodreads" or "")
+        local result
+        if source==state.source then
+            -- Nothing changed in the cloud since the last complete pull: no downloads, no searching.
+            result={unchanged=true}
+        else
+            local remote=Highlights.overlay(client:bookAnnotations(snapshot,binding.syncId,Highlights),queued,binding.syncId)
+            local placements,attempted,complete={},{},true
+            if place then
+                local quotes={}
+                for id in pairs(remote.community)do quotes[id]=true end
+                local deadline=os.time()+240
+                local wanted,truncated=Highlights.wanted(remote,state,linked,community)
+                placements,attempted=Placement.run(document,wanted,quotes,taken,CFI,Highlights,function()return os.time()>deadline end)
+                complete=not truncated and (#wanted==0 or attempted[wanted[#wanted].syncId]==true)
+            end
+            result={remote=remote,placements=placements,attempted=attempted,source=complete and source or nil}
+        end
+        -- Results go through a file: the pipe is read only after the subprocess exits.
+        local handle=assert(io.open(output,"wb"))
+        handle:write(json.encode(result))
+        handle:close()
+        return true
+    end,function(_,ok,reason)
+        local decoded,data
+        if ok then
+            decoded,data=pcall(function()return json.decode(read(output,Protocol.MAX_JSON))end)
+        end
+        os.remove(output)
+        if not ok or not decoded or type(data)~="table" or (type(data.remote)~="table" and data.unchanged~=true) then
+            self.settings:saveSetting("highlight_error","Highlights were not synced: "..self:friendlyError(reason or "invalid result"))
+            self.settings:flush()
+            if manual then self:message(self:friendlyError(reason or "Highlights could not be read. Please retry.")) end
+            return
+        end
+        if not self.ui.document or self.ui.document.file~=file then return end
+        if data.unchanged then
+            -- The scan before the pull already merged everything local.
+            self.settings:saveSetting("last_highlight_sync",os.time())
+            self.settings:saveSetting("highlight_error",nil)
+            self.settings:flush()
+            self:pushHighlights(manual)
+            if manual then
+                local summary=self:highlightSummary({add={},update={},remove={},state=highlight_books[key] or Highlights.newState()},
+                    {personal={}})
+                self:message(summary)
+            end
+            return
+        end
+        local remote=data.remote
+        for _,field in ipairs({"personal","community","tombstones"})do
+            if type(remote[field])~="table" then remote[field]={} end
+        end
+        local applied,plan=pcall(self.planHighlights,self,remote,data.placements or {},data.attempted or {},false,
+            type(data.source)=="string" and data.source or nil)
+        if not applied or not plan then
+            if manual then self:message("Highlights could not be applied: "..tostring(plan)) end
+            return
+        end
+        self.settings:saveSetting("last_highlight_sync",os.time())
+        self.settings:saveSetting("highlight_error",nil)
+        self.settings:flush()
+        if plan.reset then
+            -- This book's highlights were cleared on the Kindle: place the cloud copies again.
+            self:scheduleHighlightPull(2)
+        end
+        self:pushHighlights(manual)
+        if manual then self:message(self:highlightSummary(plan,remote)) end
+    end,600)
+    if not started and manual then self:message("Another sync is still running. Try again in a moment.") end
+end
+
+function Vayana:highlightSummary(plan,remote)
+    local personal,quotes,missing=0,0,0
+    for _,item in ipairs(plan.add)do if item.vayana_community then quotes=quotes+1 else personal=personal+1 end end
+    for id in pairs(plan.state.unplaced)do if remote.personal[id] then missing=missing+1 end end
+    local lines={"Highlights synced."}
+    if personal>0 then lines[#lines+1]=personal.." added from your other devices." end
+    if #plan.update>0 then lines[#lines+1]=#plan.update.." updated." end
+    if #plan.remove>0 then lines[#lines+1]=#plan.remove.." removed." end
+    if quotes>0 then lines[#lines+1]=quotes.." Goodreads popular highlights shown." end
+    local queued=session and Highlights.queued(highlight_queue,AutoSync.repository(session)) or 0
+    if queued>0 then
+        lines[#lines+1]=queued.." Kindle changes "..(self:selfTestPassed() and "sending." or "queued until Check companion passes.")
+    end
+    if missing>0 then lines[#lines+1]=missing.." could not be found in this edition and stay on your other devices." end
+    if #lines==1 then lines[1]="Highlights are up to date." end
+    return table.concat(lines,"\n")
+end
+
+-- Send queued highlight changes now; with automatic sync on, the automatic upload sends them.
+function Vayana:pushHighlights(manual)
+    if not session or not self:selfTestPassed() or not NetworkMgr:isOnline() then return end
+    local repository=AutoSync.repository(session)
+    local entries=self:pendingHighlights(repository)
+    if #entries==0 then return end
+    if self:autoEnabled() then self:scheduleAutoSync(true);return end
+    if not manual then return end
+    local name=self:deviceName()
+    self:background("highlight-push",function()
+        local client=self:client()
+        return client:retrying(client:snapshot(),function(current)
+            return client:publishAnnotations(current,entries,name,Highlights)
+        end)
+    end,function(settled,ok,reason)
+        if ok and type(settled)=="table" then
+            Highlights.ack(highlight_queue,settled)
+            self:saveHighlights()
+            self.settings:saveSetting("last_highlight_sync",os.time())
+            self.settings:saveSetting("highlight_error",nil)
+        else
+            self.settings:saveSetting("highlight_error","Highlight changes queued: "..self:friendlyError(reason))
+        end
+        self.settings:flush()
+    end,300)
+end
+
+function Vayana:toggleHighlights()
+    local enabled=not self:highlightsEnabled()
+    if enabled then forgetHighlightSources();self:saveHighlights() end
+    self.settings:saveSetting("highlight_sync",enabled)
+    self.settings:flush()
+    self:message(enabled and ("Highlight sync is ON. Highlights and notes sync with Android Vayana when you open a Vayana book, "
+        .."and Kindle changes upload with your reading position.")
+        or "Highlight sync is OFF. Highlights stay on this Kindle and are neither sent nor received.")
+    if enabled then self:syncHighlights(false) end
+end
+
+function Vayana:toggleGoodreads()
+    local enabled=not self:goodreadsEnabled()
+    forgetHighlightSources();self:saveHighlights()
+    self.settings:saveSetting("goodreads_highlights",enabled)
+    self.settings:flush()
+    self:message(enabled and ("Goodreads popular highlights from Android Vayana show in EPUBs as underlines, with the number of readers in the note. "
+        .."They are read-only: removing one hides it on this Kindle only.")
+        or "Goodreads popular highlights are hidden on this Kindle.")
+    if not self:highlightBook() then return end
+    if enabled then self:syncHighlights(false) else pcall(self.planHighlights,self,nil) end
 end
 
 function Vayana:selfTest()

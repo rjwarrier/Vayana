@@ -12,6 +12,8 @@ dofile=function(path)
  if path:match("/covers.lua$")then return {}end
  if path:match("/connection.lua$")then return memory_connection end
  if path:match("/readingtime.lua$")then return actual.ReadingTime end
+ if path:match("/highlights.lua$")then return Highlights end
+ if path:match("/placement.lua$")then return Placement end
  if path:match("/home.lua$")then return {}end
  if path:match("/crypto.lua$")then return {fileHash=function()return "sha"end,randomId=function()random_counter=random_counter+1;return "fixture-session-"..random_counter end}end
  if path:match("/zip.lua$")then return {}end

@@ -6,7 +6,7 @@ Target device: Kindle Paperwhite 3 (2015, Wi-Fi), firmware 5.16.2.1.1, jailbroke
 
 Never put the sync passphrase, GitHub token, sync repository name or any decrypted setup in source, logs, docs or GitHub. Credentials stay on the device (`koreader/settings/vayana-connection.json`, gitignored).
 
-## Current status (0.4.3 preview)
+## Current status (0.5.0 preview)
 
 Done and confirmed on the Kindle (with 0.1):
 
@@ -27,7 +27,7 @@ Host checks: `node kindle/tests/run.cjs` (see `kindle/README.md`). All suites pa
 
 - 0.4.0: cached snapshot slices, inline Git tree uploads, automatic retry on sync races, a 10-minute default upload interval, background cover loading, download progress and cancel, Remove download, cleanup of removed books, background download of books being read, and a startup prompt for Check companion.
 
-Not implemented: highlight/annotation exchange.
+- 0.5.0: two-way highlight and note exchange with Android (annotations slice and annotation tombstones), and Goodreads popular highlights shown read-only in EPUBs. Host-tested only; see `kindle/README.md` → Highlights and notes.
 
 ## Next steps
 
@@ -35,10 +35,11 @@ Not implemented: highlight/annotation exchange.
 2. Download and open one EPUB and one PDF from the library; confirm the new screens, download progress and cancel, Remove download, background covers and background download of books being read.
 3. Round trip Android → Kindle → Android positions at a chapter boundary, inside a paragraph and with non-ASCII text. Confirm Kindle reading time appears in Android statistics.
 4. Exercise offline reading, a failed upload and retry, a concurrent phone sync, a deliberate move backwards, and a reread.
-5. Only then consider annotation exchange.
+5. Highlights: on one EPUB, make a highlight with a note on each device and sync both ways; edit and delete on each side; confirm Goodreads popular highlights appear on the Kindle with their counts and that a Kindle highlight opens at the right passage on Android (CFI range from crengine). Check a PDF highlight reaches Android.
 
 ## Version history
 
+- **0.5.0: Highlights.** Two-way sync of highlights, underlines, notes, colours and deletions per book, with a three-way merge against the last synced state, a durable upload queue and placement of incoming passages by full-text search verified against the CFI. Goodreads quotes from the book's quote shard show as read-only underlines. See `kindle/README.md`.
 - **0.4.3: Full-screen library and About layout.** The library is a full-screen page that fits as many books per page as the screen holds, with swipe paging. The About panel shows the Vayana mark, a centred title, a two-column status table and a licence footer.
 - **0.4.2: About panel.** Version, KOReader and sync status, with QR codes for source, guide and support.
 - **0.4.1: debug pass.** A download stopped by sleep or lock no longer leaves uploads and reading time paused; stale partial files are cleaned at start; prefetch window, sync-race detection, interval rescheduling and `_meta.lua` warning fixed. See `kindle/README.md`.
