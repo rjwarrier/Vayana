@@ -5,7 +5,8 @@
 -- Records follow Android's PortableAnnotation. Personal highlights travel in the
 -- "annotations" slice; Goodreads popular quotes travel in "communityQuotes.<hex>" shards
 -- and are shown on the Kindle read-only. Deletions are annotation tombstones.
-local H = { MAX_PLACE = 150, MAX_PUSH = 100, RESET_GUARD = 5 }
+local H = { MAX_PLACE = 150, MAX_PUSH = 100, RESET_GUARD = 5,
+    ANNOTATIONS_UNSUPPORTED = "Run a full sync with current Android Vayana before sending Kindle highlights" }
 
 local DRAWERS = { lighten = true, underscore = true, strikeout = true, invert = true }
 local TO_KINDLE = { yellow = "yellow", green = "green", blue = "blue", pink = "red", popular = "gray" }

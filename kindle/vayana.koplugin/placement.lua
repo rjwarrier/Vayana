@@ -131,21 +131,29 @@ function P.placeOne(doc, record, community, CFI, H)
         if #spans ~= 1 then return end
         return { pos0 = spans[1].start, pos1 = spans[1]["end"], text = spans[1].text }
     end
-    local spans = verified(doc, P.spans(doc, text, P.HITS), text, H)
+    local spans = P.spans(doc, text, P.HITS)
     if #spans == 0 then return end
-    local best = spans[1]
+    -- Rank candidates by CFI first (identical, then longest shared path, then document order) and
+    -- read back only as many ranges as it takes to find one holding the passage: reading text is
+    -- the costly step, and the best-ranked candidate is almost always the right one.
     local target = type(record.locator) == "string" and record.locator:sub(1, 8) == "epubcfi(" and CFI.steps(record.locator)
-    if target and doc.getEPubCFIRangeFromXPointers then
-        local best_score = -1
-        for _, span in ipairs(spans) do
+    if target and doc.getEPubCFIRangeFromXPointers and #spans > 1 then
+        local ranked = {}
+        for i, span in ipairs(spans) do
             local ok, cfi = pcall(doc.getEPubCFIRangeFromXPointers, doc, span.start, span["end"])
-            if ok and cfi == record.locator then best = span; break end
-            local steps = ok and CFI.steps(cfi)
-            local score = steps and common(steps, target) or 0
-            if score > best_score then best, best_score = span, score end
+            local steps = ok and type(cfi) == "string" and CFI.steps(cfi)
+            local score = ok and cfi == record.locator and math.huge or (steps and common(steps, target) or 0)
+            ranked[i] = { span = span, score = score, index = i }
         end
+        table.sort(ranked, function(a, b)
+            if a.score ~= b.score then return a.score > b.score end
+            return a.index < b.index
+        end)
+        for i, entry in ipairs(ranked) do spans[i] = entry.span end
     end
-    return { pos0 = best.start, pos1 = best["end"] }
+    for _, span in ipairs(spans) do
+        if #verified(doc, { span }, text, H) == 1 then return { pos0 = span.start, pos1 = span["end"] } end
+    end
 end
 
 --[[ Place records in order until expired() says to stop.

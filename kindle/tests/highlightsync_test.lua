@@ -245,6 +245,30 @@ finish(pid)
 assert(searches==searched,"an unplaced highlight was searched for again")
 stale["/t.0"]=nil
 
+-- A repository Android has not upgraded keeps Kindle changes queued and says why.
+mine.note="Edited on the Kindle";mine.datetime_updated="2027-02-01 08:00:00"
+assert(Reader:scanHighlights()==1)
+local publish=FakeClient.publishAnnotations
+FakeClient.publishAnnotations=function()error(Highlights.ANNOTATIONS_UNSUPPORTED,0)end
+for fn in pairs(scheduled)do scheduled[fn]=nil end
+Reader:flushAutoSync()
+finish(pid)
+assert(Highlights.queued(queue,"reader/library/main")==1)
+assert(settings.data.highlight_error=="Highlight changes queued: "..Highlights.ANNOTATIONS_UNSUPPORTED..".",
+ tostring(settings.data.highlight_error))
+-- Any other failure keeps its details out of the status.
+FakeClient.publishAnnotations=function()error("HTTP 500 <html>server body</html>",0)end
+for fn in pairs(scheduled)do scheduled[fn]=nil end
+Reader:flushAutoSync()
+finish(pid)
+assert(not settings.data.highlight_error:find("server body",1,true))
+FakeClient.publishAnnotations=publish
+for fn in pairs(scheduled)do scheduled[fn]=nil end
+Reader:flushAutoSync()
+finish(pid)
+assert(Highlights.queued(queue,"reader/library/main")==0 and settings.data.highlight_error==nil)
+cloud.commits=cloud.commits+1
+
 -- Turning Goodreads highlights off and on.
 Reader:toggleGoodreads()
 assert(settings.data.goodreads_highlights==false)

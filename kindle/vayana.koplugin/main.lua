@@ -1060,7 +1060,10 @@ function Vayana:flushAutoSync()
                         return client:publishAnnotations(current,marks,name,Highlights)
                     end)
                 end)
-                if sent then result.highlights=settled else result.highlight_failed=true end
+                if sent then result.highlights=settled
+                -- Only this fixed message is passed on; other failures may quote server bodies.
+                elseif tostring(settled):find(Highlights.ANNOTATIONS_UNSUPPORTED,1,true) then result.highlight_failed="android"
+                else result.highlight_failed=true end
             end
             return result
         end)
@@ -1097,6 +1100,8 @@ function Vayana:flushAutoSync()
                 self.settings:saveSetting("last_highlight_sync",os.time())
                 self.settings:saveSetting("highlight_error",nil)
                 self:saveHighlights()
+            elseif result.highlight_failed=="android" then
+                self.settings:saveSetting("highlight_error","Highlight changes queued: "..Highlights.ANNOTATIONS_UNSUPPORTED..".")
             elseif result.highlight_failed then
                 self.settings:saveSetting("highlight_error","Highlight changes queued: sync failed. They will retry while online.")
             end

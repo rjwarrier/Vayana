@@ -103,4 +103,27 @@ local quote = P.placeOne(echoes, { syncId = "q", selectedText = "\226\128\156The
 assert(quote and echoes.text:sub(tonumber(quote.pos0:match("%d+")) + 1, tonumber(quote.pos1:match("%d+"))) ==
     "The single unique opening, and so it ended there.")
 
+-- A passage repeated many times reads back only the range its CFI picks, not every match.
+local chorus = document(string.rep("Sing the chorus again now. ", 30))
+local reads = 0
+local read_text = chorus.getTextFromXPointers
+function chorus:getTextFromXPointers(a, b, c) reads = reads + 1; return read_text(self, a, b, c) end
+local target = P.placeOne(chorus, { syncId = "c", selectedText = "Sing the chorus again now.",
+    locator = "epubcfi(/6/4!/4/2,/1:540,/1:566)" }, false, CFI, H)
+assert(target and target.pos0 == "/t.540" and target.pos1 == "/t.566" and reads == 1, "reads: " .. reads)
+-- Without a CFI the first match holding the passage wins, again after one read.
+reads = 0
+target = P.placeOne(chorus, { syncId = "c", selectedText = "Sing the chorus again now.", locator = "text:x" }, false, CFI, H)
+assert(target and target.pos0 == "/t.0" and reads == 1)
+-- A best-ranked range that does not hold the passage falls through to the next one.
+local tricky = document("Alpha beta gamma delta. Alpha beta gamma delta.")
+local original = tricky.getTextFromXPointers
+function tricky:getTextFromXPointers(a, b, c)
+    if a == "/t.24" then return "something else entirely" end
+    return original(self, a, b, c)
+end
+target = P.placeOne(tricky, { syncId = "t", selectedText = "Alpha beta gamma delta.",
+    locator = "epubcfi(/6/4!/4/2,/1:24,/1:47)" }, false, CFI, H)
+assert(target and target.pos0 == "/t.0")
+
 print("PASS: highlight placement by CFI, unique Goodreads matches and paragraph-spanning passages")

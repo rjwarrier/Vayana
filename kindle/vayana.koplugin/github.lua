@@ -228,7 +228,7 @@ function Client:publishAnnotations(state, entries, device_name, highlights)
     device_name = self.protocol.deviceName(device_name)
     local slices = state.manifest.slices
     if state.manifest.sliceVersion ~= 2 or type(slices) ~= "table" or not slices.books then
-        error("Run a full sync with current Android Vayana before sending Kindle highlights", 0)
+        error(highlights.ANNOTATIONS_UNSUPPORTED, 0)
     end
     local annotations = slices.annotations and self:document(self.protocol.snapshotPath(slices.annotations), state.commit)
     local tombstones = slices.tombstones and self:document(self.protocol.snapshotPath(slices.tombstones), state.commit)
