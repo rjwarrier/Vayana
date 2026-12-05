@@ -45,6 +45,16 @@ Automatic reading sync is enabled by default. Toggle it in Tools → Vayana or C
 
 Active reading time counts only between page turns (0.5.1). Opening a book, waking the Kindle or leaving the reader open adds nothing until a page is turned. A gap of more than two minutes between turns counts as one typical page: the median of the last eight page times, or 30 seconds before there are any. Closing, sleeping or opening the Vayana library adds at most one typical page for the page being read. Time is recorded at each page turn and pause, with no periodic timer. This is an activity estimate; a book opened and closed without turning a page counts nothing. Sessions use stable IDs, the configured device name and explicit active intervals, matching Android's existing reading-session format. Repeated checkpoints extend the same session without duplicating it. Deletions and statistics resets are respected. Android receives Kindle sessions and includes their time in its statistics after its next repository sync. No Android update is required for this session format.
 
+## Status bar, 0.5.2
+
+In Vayana books, the companion adds three short items to KOReader's status bars:
+
+- **Session time** (`12m`): reading time since the book was opened. Top bar by default.
+- **Today's reading** (`Today 47m`): today's reading time on this Kindle. Time after midnight counts for the new day. Bottom bar by default.
+- **Sync state**: hidden while all is well. Shows `3 unsent` when highlight changes wait to upload, `Sync retrying` after a failed upload, and `Review position` or `Refresh book` when a position needs attention. Bottom bar by default.
+
+Tap an item under Vayana → Status bar to move it between top, bottom and off. Top items use KOReader's top status bar (the Alt status bar), which exists only for EPUBs in page mode; when it is off, or in PDFs, they show at the bottom. Bottom items appear as the status bar's External content item, which you can move with the status bar's Arrange items setting. Times follow the page-turn rules above, and they update when the bars redraw on page turns, so they add no screen refreshes. While a page is being read, the shown time grows by at most one typical page.
+
 ## Reading light, 0.5.1
 
 Opening a book, or waking the Kindle with a book open, sets the front light to one level: 6 by default, on KOReader's own 0–24 scale as shown in its frontlight panel. Choose another level, your current brightness, or "Don't change" under Vayana → Reading light. Brightness changes made while reading stay until the next wake. The light is set a moment after waking, after KOReader's own restore, and only while a book is open.

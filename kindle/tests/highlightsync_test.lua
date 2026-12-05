@@ -317,5 +317,65 @@ assert(not light.on,"the light changed with \"Don't change\" selected")
 settings.data.reading_light=40;Reader:applyReadingLight();assert(light.on and light.intensity==24)
 package.loaded.device=nil
 
+-- Status bars: session time at the top, today's time and sync state at the bottom, for Vayana books.
+local header,footer_items,broadcasts={},{},{}
+reader_ui.crelistener={addAdditionalHeaderContent=function(_,fn)header[#header+1]=fn end,
+ removeAdditionalHeaderContent=function(_,fn)for i,v in ipairs(header)do if v==fn then table.remove(header,i)return end end end}
+reader_ui.view.footer.addAdditionalFooterContent=function(_,fn)footer_items[#footer_items+1]=fn end
+reader_ui.view.footer.removeAdditionalFooterContent=function(_,fn)for i,v in ipairs(footer_items)do if v==fn then table.remove(footer_items,i)return end end end
+reader_ui.view.view_mode="page"
+doc.configurable={status_line=0}
+ui_manager.broadcastEvent=function(_,event)broadcasts[#broadcasts+1]=event.name end
+local function texts(list)local t={};for i,fn in ipairs(list)do t[i]=fn()end;return table.concat(t,"|")end
+Reader:cancelHighlightTasks();Reader.reading_timer=nil;Reader.session_counts={};settings.data.reading_today=nil
+settings.data.highlight_error=nil;settings.data.auto_sync_error=nil
+Reader.reading_paused=false;Reader.awaiting_resume=false;Reader.suppress_capture=false
+Reader:startReadingTimer()
+Reader:installStatusItems()
+assert(#header==1 and #footer_items==2,"default places: session top, today and sync bottom")
+assert(broadcasts[#broadcasts]=="RefreshAdditionalContent")
+assert(texts(header)=="0m" and texts(footer_items)=="Today 0m|")
+-- Three pages of 50 seconds, then the reader is left open: shown time grows by one page at most.
+for page=2001,2003 do clock=clock+50;Reader:onPageUpdate(page)end
+assert(texts(header)=="2m",texts(header))
+clock=clock+3000
+assert(texts(header)=="3m" and texts(footer_items)=="Today 3m|","a reader left open was shown as reading time")
+clock=clock+20;Reader:onPageUpdate(2004)
+assert(texts(header)=="3m")
+-- A session started before midnight counts only its time after midnight in today's total.
+local live=Reader.reading_timer.session.syncId
+local before_midnight=math.floor(Reader.reading_timer.elapsed)
+assert(before_midnight==200,"a long gap should count one 50-second page")
+settings.data.reading_today={day="2000-01-01",sessions={[live]=before_midnight}}
+assert(Reader:todaySeconds(clock)<=5,"yesterday's reading counted today")
+clock=clock+30;Reader:onPageUpdate(2005)
+assert(settings.data.reading_today.base[live]==before_midnight and Reader:todaySeconds(clock)==30)
+assert(texts(header)=="3m")
+-- Sync state appears only when something needs attention.
+settings.data.highlight_error="Highlight changes queued"
+assert(texts(footer_items)=="Today 0m|Sync retrying")
+settings.data.highlight_error=nil
+-- The menu moves an item between top, bottom and off.
+local status_menu=Reader:statusMenu()
+assert(status_menu[1].text_func()=="Session time: top")
+status_menu[1].callback()
+assert(#header==0 and #footer_items==3 and status_menu[1].text_func()=="Session time: bottom")
+status_menu[1].callback()
+assert(#header==0 and #footer_items==2 and status_menu[1].text_func()=="Session time: off")
+status_menu[1].callback()
+assert(#header==1 and #footer_items==2)
+-- With KOReader's top bar off, top items show at the bottom instead.
+doc.configurable.status_line=1
+Reader:onSetStatusLine()
+assert(#header==0 and #footer_items==3,"top items were lost with the top bar off")
+doc.configurable.status_line=0;Reader:onSetStatusLine()
+assert(#header==1 and #footer_items==2)
+-- Closing the book removes them; books outside Vayana get none.
+Reader:onCloseDocument()
+assert(#header==0 and #footer_items==0)
+local saved_binding=Reader.bindings[doc.file];Reader.bindings[doc.file]=nil
+Reader:installStatusItems();assert(#header==0 and #footer_items==0)
+Reader.bindings[doc.file]=saved_binding
+
 dofile,io.open,os.remove,os.time=saved_dofile,saved_open,saved_remove,saved_time
 print("PASS: plugin highlight pull, Goodreads quotes, Kindle uploads, deletions and phone edits")

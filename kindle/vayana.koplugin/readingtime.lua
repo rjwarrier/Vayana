@@ -68,6 +68,17 @@ function T.checkpoint(tracker,now,activity,pause)
     local copy={};for k,v in pairs(tracker.session)do copy[k]=v end
     return copy
 end
+-- Seconds to show now: what is credited, plus the page being read up to one typical page.
+-- Never more than a page turn now would credit, and never time the reader was left open.
+function T.preview(tracker,now)
+    if not tracker then return 0 end
+    local seconds=tracker.elapsed or 0
+    local gap=now-(tracker.last_activity or now)
+    if not tracker.paused and gap>0 and (gap>=T.MIN_TURN or (tracker.turns or 0)>0) then
+        seconds=seconds+math.min(gap,T.typical(tracker),T.IDLE_SECONDS)
+    end
+    return seconds
+end
 function T.merge(previous,incoming,tombstones,books)
     local result={};for k,v in pairs(previous or {})do result[k]=v end
     local sessions,index,bybook,deleted,resets={},{},{},{},{}

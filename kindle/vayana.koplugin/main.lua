@@ -149,6 +149,7 @@ function Vayana:addToMainMenu(items)
         { text = "Goodreads popular highlights", checked_func = function() return self:goodreadsEnabled() end,
             callback = function() self:toggleGoodreads() end },
         { text_func = function() return self:readingLightLabel() end, sub_item_table_func = function() return self:readingLightMenu() end },
+        { text = "Status bar", sub_item_table_func = function() return self:statusMenu() end },
         { text = "Sync status / pending positions", callback=function()self:syncStatus()end },
         { text = "Device name", callback = function() self:editDeviceName() end },
         { text = "Connection and checks", callback = function() self:connectionMenu() end },
@@ -761,6 +762,164 @@ function Vayana:friendlyError(reason)
     return reason
 end
 
+-- Reading totals and status bar ----------------------------------------------------------------
+-- Session time (since this book was opened) and today's time on this Kindle, from the page-turn
+-- reading timer, shown in KOReader's status bars. Values update when the bars redraw (page turns),
+-- so they never cause extra e-ink refreshes.
+
+-- Remember the credited seconds of each reading session for the session and today totals.
+function Vayana:countReadingTime()
+    local timer=self.reading_timer
+    if not timer or not timer.session then return end
+    local id,seconds=timer.session.syncId,math.floor(timer.elapsed or 0)
+    self.session_counts=self.session_counts or {}
+    self.session_counts[id]=seconds
+    local day=os.date("%Y-%m-%d",os.time())
+    local today=self.settings:readSetting("reading_today")
+    if type(today)~="table" or today.day~=day or type(today.sessions)~="table" then
+        -- A session running past midnight counts only its time after midnight for the new day.
+        local previous=type(today)=="table" and type(today.sessions)=="table" and today.sessions or {}
+        today={day=day,sessions={},base={}}
+        if previous[id] then today.base[id]=previous[id] end
+        self.settings:saveSetting("reading_today",today)
+    end
+    today.sessions[id]=seconds
+end
+
+function Vayana:sessionSeconds(now)
+    local timer=self.reading_timer
+    local live=timer and timer.session and timer.session.syncId
+    local total=0
+    for id,seconds in pairs(self.session_counts or {})do if id~=live then total=total+seconds end end
+    if live then total=total+math.floor(ReadingTime.preview(timer,now)) end
+    return total
+end
+
+function Vayana:todaySeconds(now)
+    local today=self.settings:readSetting("reading_today")
+    local sessions,base={},{}
+    if type(today)=="table" and type(today.sessions)=="table" then
+        if today.day==os.date("%Y-%m-%d",now) then sessions,base=today.sessions,today.base or {}
+        else base=today.sessions end -- nothing counted yet today: earlier totals are the baseline
+    end
+    local timer=self.reading_timer
+    local live=timer and timer.session and timer.session.syncId
+    local total=0
+    for id,seconds in pairs(sessions)do if id~=live then total=total+math.max(0,seconds-(base[id] or 0))end end
+    if live then total=total+math.max(0,math.floor(ReadingTime.preview(timer,now))-(base[live] or 0)) end
+    return total
+end
+
+local function shortMinutes(seconds)
+    local minutes=math.floor((seconds or 0)/60)
+    if minutes<60 then return minutes.."m" end
+    return string.format("%dh%02dm",math.floor(minutes/60),minutes%60)
+end
+
+-- Nothing while all is well; a short word when something needs attention or waits to upload.
+function Vayana:statusSync()
+    if not session then return "" end
+    local file=self.ui.document and self.ui.document.file
+    local entry=file and position_queue[file]
+    if entry and entry.blocked then return entry.blocked=="conflict" and "Review position" or "Refresh book" end
+    if self.settings:readSetting("auto_sync_error") or self.settings:readSetting("highlight_error") then return "Sync retrying" end
+    local unsent=Highlights.queued(highlight_queue,AutoSync.repository(session))
+    if unsent>0 then return unsent.." unsent" end
+    return ""
+end
+
+local STATUS_ITEMS={
+    {key="status_session",default="top",label="Session time",
+        text=function(self,now)return shortMinutes(self:sessionSeconds(now))end},
+    {key="status_today",default="bottom",label="Today's reading",
+        text=function(self,now)return "Today "..shortMinutes(self:todaySeconds(now))end},
+    {key="status_sync",default="bottom",label="Sync state",text=function(self)return self:statusSync()end},
+}
+local STATUS_PLACES={top="top",bottom="bottom",off="off"}
+local STATUS_NEXT={top="bottom",bottom="off",off="top"}
+
+function Vayana:statusPlace(item)
+    return STATUS_PLACES[self.settings:readSetting(item.key,item.default)] or item.default
+end
+
+-- KOReader's top bar: the EPUB engine's status line, in page mode only.
+function Vayana:headerAvailable()
+    local ui=self.ui
+    return ui.crelistener~=nil and ui.crelistener.addAdditionalHeaderContent~=nil and ui.document~=nil
+        and type(ui.document.configurable)=="table" and ui.document.configurable.status_line==0
+        and ui.view~=nil and ui.view.view_mode=="page"
+end
+
+function Vayana:refreshStatusBars()
+    if not UIManager.broadcastEvent then return end
+    UIManager:broadcastEvent(Event:new("UpdateHeader"))
+    UIManager:broadcastEvent(Event:new("RefreshAdditionalContent"))
+end
+
+function Vayana:removeStatusItems()
+    for _,entry in ipairs(self.status_funcs or {})do
+        pcall(function()
+            if entry.where=="top" then self.ui.crelistener:removeAdditionalHeaderContent(entry.fn)
+            else self.ui.view.footer:removeAdditionalFooterContent(entry.fn) end
+        end)
+    end
+    self.status_funcs={}
+end
+
+-- Vayana books only: their reading time and sync state are what the items show.
+function Vayana:installStatusItems()
+    self:removeStatusItems()
+    if not self:currentBinding() then return end
+    local footer=self.ui.view and self.ui.view.footer
+    for _,item in ipairs(STATUS_ITEMS)do
+        local where=self:statusPlace(item)
+        if where=="top" and not self:headerAvailable() then where="bottom" end
+        local fn=function()
+            local ok,text=pcall(item.text,self,os.time())
+            return ok and text or ""
+        end
+        if where=="top" then
+            self.ui.crelistener:addAdditionalHeaderContent(fn)
+            self.status_funcs[#self.status_funcs+1]={where=where,fn=fn}
+        elseif where=="bottom" and footer and footer.addAdditionalFooterContent then
+            footer:addAdditionalFooterContent(fn)
+            self.status_funcs[#self.status_funcs+1]={where=where,fn=fn}
+        end
+    end
+    self:refreshStatusBars()
+end
+
+function Vayana:statusMenu()
+    local items={}
+    for _,item in ipairs(STATUS_ITEMS)do
+        items[#items+1]={keep_menu_open=true,
+            text_func=function()
+                local place=self:statusPlace(item)
+                return item.label..": "..(place=="top" and "top" or place=="bottom" and "bottom" or "off")
+            end,
+            callback=function()
+                self.settings:saveSetting(item.key,STATUS_NEXT[self:statusPlace(item)])
+                self.settings:flush()
+                self:installStatusItems()
+            end}
+    end
+    items[#items+1]={text="About these items",keep_menu_open=true,callback=function()
+        self:message("Tap an item to move it between the top bar, the bottom bar and off.\n\n"
+            .."Top items show in KOReader's top status bar (the Alt status bar) in EPUBs in page mode; "
+            .."when it is off, or in PDFs, they show at the bottom instead. Bottom items show as the "
+            .."status bar's External content item, which you can move with its Arrange items setting.\n\n"
+            .."Session and today's time count page turns only, and update as you turn pages. "
+            .."Sync state shows only when changes wait to upload or something needs attention.")
+    end}
+    return items
+end
+
+-- Turning KOReader's top bar on or off moves top items between the bars.
+function Vayana:onSetStatusLine()
+    if not self.reader_ready then return end
+    UIManager:nextTick(function()self:installStatusItems()end)
+end
+
 -- Reading light ---------------------------------------------------------------------------------
 -- On opening a book and on waking with a book open, the front light is set to one level
 -- (KOReader's own 0-24 scale, as in its frontlight panel). Changes while reading are left alone.
@@ -838,6 +997,7 @@ end
 
 function Vayana:onReaderReady()
     self:scheduleReadingLight(1)
+    self.session_counts={}
     self.reader_ready=true
     self.reading_paused=false
     self.last_observed_page=nil
@@ -845,6 +1005,7 @@ function Vayana:onReaderReady()
     self:rememberObservedPosition()
     self:scheduleAutoSync(false)
     self:scheduleHighlightPull()
+    pcall(self.installStatusItems,self)
     if pending_open and self.ui.document and pending_open.path == self.ui.document.file then
         local book, offer = pending_open.book, pending_open.offer
         pending_open = nil
@@ -919,6 +1080,7 @@ end
 
 function Vayana:checkpointReadingTime(activity,pause)
     local session_record=ReadingTime.checkpoint(self.reading_timer,os.time(),activity,pause)
+    self:countReadingTime()
     local binding=self:currentBinding()
     if session_record and binding and self.reading_timer.last_queued_seconds~=session_record.durationSeconds then
         local repository=binding.repository or self.settings:readSetting("repository_key")
@@ -1217,6 +1379,7 @@ end
 function Vayana:onCloseDocument()
     position_prompt=false;self.awaiting_resume=false
     self:cancelReadingLight()
+    self:removeStatusItems()
     self:checkpointReadingTime(false,true)
     self.reading_timer=nil
     if self.capture_task then UIManager:unschedule(self.capture_task);self.capture_task=nil end
