@@ -6,9 +6,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.RestoreFromTrash
+import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -39,10 +41,16 @@ fun VayanaNavigationRail(
         currentDestination?.hasRoute(ShelfDetailRoute::class) == true
     val deletedSelected = currentDestination?.hasRoute(RecentlyDeletedRoute::class) == true
     val secondarySelected = settingsSelected || shelvesSelected || deletedSelected
+    // Books has its own item here (phones reach it from the Desk's button on the bar).
+    val booksSelected = !secondarySelected && (
+        currentDestination?.hasRoute(TopLevelRoute.Library::class) == true ||
+            currentDestination?.hasRoute(SeriesFolderRoute::class) == true ||
+            currentDestination?.hasRoute(OfflineBooksRoute::class) == true
+        )
 
     NavigationRail {
         TopLevelDestination.entries.forEach { destination ->
-            val selected = !secondarySelected && currentDestination?.isSelectedFor(destination) == true
+            val selected = !secondarySelected && !booksSelected && currentDestination?.isSelectedFor(destination) == true
             NavigationRailItem(
                 selected = selected,
                 onClick = {
@@ -57,6 +65,27 @@ fun VayanaNavigationRail(
                 },
                 label = { Text(stringResource(destination.labelRes)) },
             )
+            if (destination == TopLevelDestination.LIBRARY) {
+                NavigationRailItem(
+                    selected = booksSelected,
+                    onClick = {
+                        if (currentDestination?.hasRoute(TopLevelRoute.Library::class) != true) {
+                            if (currentDestination?.isSelectedFor(TopLevelDestination.LIBRARY) != true) {
+                                navController.navigateToTopLevel(TopLevelRoute.ReadingDesk)
+                            }
+                            navController.openLibraryFromDesk()
+                        }
+                    },
+                    icon = {
+                        TabletRailIcon(
+                            imageVector = if (booksSelected) Icons.Filled.LocalLibrary else Icons.Outlined.LocalLibrary,
+                            selected = booksSelected,
+                            animationLabel = "BooksRailIcon",
+                        )
+                    },
+                    label = { Text(stringResource(com.vayana.core.resources.R.string.nav_library)) },
+                )
+            }
         }
         if (showSettings) {
             NavigationRailItem(

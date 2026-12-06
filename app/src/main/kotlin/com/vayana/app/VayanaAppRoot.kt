@@ -1,7 +1,6 @@
 package com.vayana.app
 
 import android.content.res.Configuration
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -149,48 +149,35 @@ fun VayanaAppRoot() {
         val navigationPresentation = resolveNavigationPresentation(
             showNavigation = showNavigation,
             useNavigationRail = useNavigationRail,
-            displayProfile = settings.displayProfile,
             navigationMode = settings.navigationMode,
         )
 
-        if (useNavigationRail) {
-            Surface(color = MaterialTheme.colorScheme.background) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    if (navigationPresentation == NavigationPresentation.Rail) {
-                        VayanaNavigationRail(
-                            navController = navController,
-                            showSettings = showSettingsInRail,
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        VayanaNavHost(
-                            navController = navController,
-                            startDestination = startDestination,
-                            modifier = if (navigationPresentation == NavigationPresentation.Rail) {
-                                Modifier.fillMaxSize().safeDrawingPadding()
-                            } else {
-                                Modifier.fillMaxSize()
-                            },
-                        )
-                    }
+        // A tablet's floating bar is drawn larger: the same bar, scaled, with room left for it.
+        val floatingBarScale = if (useNavigationRail) TABLET_FLOATING_BAR_SCALE else 1f
+        // One layout for every style, so the NavHost (and its back stack) stays put when the style
+        // or the window size changes.
+        Scaffold(
+            bottomBar = {
+                if (navigationPresentation == NavigationPresentation.BottomBar) {
+                    VayanaBottomBar(
+                        navController = navController,
+                        onBooksLongPress = settingsViewModel::toggleNavigationMode,
+                    )
                 }
-            }
-        } else {
-            Scaffold(
-                bottomBar = {
-                    if (navigationPresentation == NavigationPresentation.BottomBar) {
-                        VayanaBottomBar(
-                            navController = navController,
-                            onBooksLongPress = settingsViewModel::toggleNavigationMode,
-                        )
-                    }
-                },
-                containerColor = MaterialTheme.colorScheme.background,
-            ) { innerPadding ->
-                Box(modifier = Modifier.fillMaxSize()) {
+            },
+            containerColor = MaterialTheme.colorScheme.background,
+        ) { innerPadding ->
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (navigationPresentation == NavigationPresentation.Rail) {
+                    VayanaNavigationRail(
+                        navController = navController,
+                        showSettings = showSettingsInRail,
+                    )
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     CompositionLocalProvider(
                         LocalFloatingNavigationInset provides if (navigationPresentation == NavigationPresentation.FloatingBar) {
-                            Sizes.floatingNavItem + Spacing.xxl
+                            (Sizes.floatingNavItem + Spacing.xxl) * floatingBarScale
                         } else {
                             0.dp
                         },
@@ -203,20 +190,27 @@ fun VayanaAppRoot() {
                                     Modifier.fillMaxSize().padding(top = innerPadding.calculateTopPadding())
                                 NavigationPresentation.BottomBar ->
                                     Modifier.fillMaxSize().padding(innerPadding)
-                                NavigationPresentation.Hidden,
-                                NavigationPresentation.Rail -> Modifier.fillMaxSize()
+                                NavigationPresentation.Rail -> Modifier.fillMaxSize().safeDrawingPadding()
+                                NavigationPresentation.Hidden -> Modifier.fillMaxSize()
                             },
                         )
                     }
                     if (navigationPresentation == NavigationPresentation.FloatingBar) {
-                        VayanaFloatingBar(
-                            navController = navController,
-                            onBooksLongPress = settingsViewModel::toggleNavigationMode,
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                        )
+                        val density = LocalDensity.current
+                        CompositionLocalProvider(
+                            LocalDensity provides Density(density.density * floatingBarScale, density.fontScale),
+                        ) {
+                            VayanaFloatingBar(
+                                navController = navController,
+                                onBooksLongPress = settingsViewModel::toggleNavigationMode,
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
+                        }
                     }
                 }
             }
         }
     }
 }
+
+private const val TABLET_FLOATING_BAR_SCALE = 1.2f

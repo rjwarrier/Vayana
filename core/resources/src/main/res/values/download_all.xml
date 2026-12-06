@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_all_subtitle">Keep every book on this device, so each one opens instantly and works offline.</string>
+    <string name="download_all_stat_books">Books</string>
+    <string name="download_all_stat_size">To download</string>
+    <string name="download_all_stat_free">Free space</string>
+    <string name="download_all_storage">Uses %1$s of %2$s free</string>
+    <string name="download_all_wifi_title">Wi-Fi only</string>
+    <string name="download_all_wifi_body">Wait for Wi-Fi instead of using mobile data</string>
+    <string name="download_all_now">Downloading now</string>
+    <string name="download_all_failed_section">Couldn’t download</string>
+    <string name="download_all_downloaded_section">Downloaded</string>
+    <string name="download_all_downloaded_label">downloaded</string>
+    <string name="download_all_background">Downloads keep going in the background, even if you close this.</string>
+    <string name="download_all_retry">Retry failed</string>
+    <string name="download_all_hide">Hide</string>
+    <string name="download_all_complete_title">All books downloaded</string>
+    <string name="download_all_complete_body">Every book is on this device and opens offline.</string>
+    <plurals name="download_all_start">
+        <item quantity="one">Download %d book</item>
+        <item quantity="other">Download %d books</item>
+    </plurals>
+    <plurals name="download_all_waiting">
+        <item quantity="one">%d waiting</item>
+        <item quantity="other">%d waiting</item>
+    </plurals>
+    <plurals name="download_all_failed">
+        <item quantity="one">%d failed</item>
+        <item quantity="other">%d failed</item>
+    </plurals>
+</resources>

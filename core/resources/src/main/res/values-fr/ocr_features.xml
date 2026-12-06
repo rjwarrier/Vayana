@@ -6,8 +6,11 @@
     <string name="offline_prepare_detail">Les téléchargements continuent après avoir quitté cet écran. La reconnaissance PDF reprend à partir des pages enregistrées. Les modèles de langue sont téléchargés en Wi-Fi.</string>
     <string name="offline_prepare_recognize">Reconnaître les PDF sélectionnés</string>
     <string name="offline_prepare_wifi">Télécharger les livres en Wi-Fi uniquement</string>
+    <string name="offline_prepare_size">%1$s à télécharger · %2$s libres sur cet appareil</string>
+    <string name="offline_prepare_no_space">Pas assez d’espace libre pour ces livres. Libérez de l’espace ou sélectionnez moins de livres.</string>
+    <string name="tools_download_all">Télécharger tous les livres</string>
     <string name="offline_prepare_start">Mettre les livres sélectionnés en file</string>
-    <string name="offline_prepare_waiting">En attente du réseau, d’espace ou de tâches en arrière-plan</string>
+    <string name="offline_prepare_waiting">En file d’attente</string>
     <string name="offline_prepare_recognizing">Reconnaissance du texte</string>
     <string name="offline_prepare_ready">Disponible hors connexion</string>
     <string name="offline_prepare_cancelled">Annulé</string>

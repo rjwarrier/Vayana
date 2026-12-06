@@ -336,6 +336,9 @@ fun VayanaNavHost(
                 BookOpenTransitionSource.entries.firstOrNull { source -> source.name == route.transitionSource }
             }
             val libraryViewModel = navController.sharedLibraryViewModel(backStackEntry)
+            val readRequest by remember(backStackEntry) {
+                backStackEntry.savedStateHandle.getStateFlow(BOOK_DETAIL_READ_REQUEST_KEY, 0L)
+            }.collectAsStateWithLifecycle()
             ProvideBookSharedTransitionScopes(this@SharedTransitionLayout, this@composable) {
                 com.vayana.feature.library.BookDetailRoute(
                     bookId = route.bookId,
@@ -346,6 +349,8 @@ fun VayanaNavHost(
                     onReadableSourceChanged = { readable ->
                         backStackEntry.savedStateHandle[BOOK_DETAIL_READABLE_KEY] = readable
                     },
+                    readRequest = readRequest,
+                    onReadRequestHandled = { backStackEntry.savedStateHandle[BOOK_DETAIL_READ_REQUEST_KEY] = 0L },
                     onContinueReading = { bookId, locator ->
                         navController.navigate(ReaderRoute(bookId = bookId, targetLocator = locator))
                     },

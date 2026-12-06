@@ -6,8 +6,11 @@
     <string name="offline_prepare_detail">இந்தத் திரையை விட்டு வெளியேறினாலும் பதிவிறக்கங்கள் தொடரும். PDF எழுத்துணர்வு சேமித்த பக்கங்களிலிருந்து தொடரும். மொழி மாதிரிகள் Wi-Fi வழியாகப் பதிவிறக்கப்படும்.</string>
     <string name="offline_prepare_recognize">தேர்ந்தெடுத்த PDF-களின் எழுத்துகளை உணர்</string>
     <string name="offline_prepare_wifi">Wi-Fi வழியாக மட்டும் புத்தகங்களைப் பதிவிறக்கு</string>
+    <string name="offline_prepare_size">பதிவிறக்க %1$s · இந்தச் சாதனத்தில் %2$s இலவசம்</string>
+    <string name="offline_prepare_no_space">இந்தப் புத்தகங்களுக்குப் போதுமான இடம் இல்லை. இடத்தை விடுவியுங்கள் அல்லது குறைவான புத்தகங்களைத் தேர்ந்தெடுங்கள்.</string>
+    <string name="tools_download_all">எல்லா புத்தகங்களையும் பதிவிறக்கு</string>
     <string name="offline_prepare_start">தேர்ந்தெடுத்த புத்தகங்களை வரிசையில் சேர்</string>
-    <string name="offline_prepare_waiting">பிணையம், சேமிப்பிடம் அல்லது பின்னணிப் பணிக்காகக் காத்திருக்கிறது</string>
+    <string name="offline_prepare_waiting">வரிசையில்</string>
     <string name="offline_prepare_recognizing">எழுத்துகளை உணர்கிறது</string>
     <string name="offline_prepare_ready">ஆஃப்லைனில் தயார்</string>
     <string name="offline_prepare_cancelled">ரத்துசெய்யப்பட்டது</string>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_all_subtitle">எல்லா புத்தகங்களையும் இந்தச் சாதனத்தில் வைத்திருங்கள்; உடனே திறக்கும், இணையம் இல்லாமலும்.</string>
+    <string name="download_all_stat_books">புத்தகங்கள்</string>
+    <string name="download_all_stat_size">பதிவிறக்க</string>
+    <string name="download_all_stat_free">இலவச இடம்</string>
+    <string name="download_all_storage">%2$s இலவச இடத்தில் %1$s பயன்படுத்தும்</string>
+    <string name="download_all_wifi_title">Wi-Fi மட்டும்</string>
+    <string name="download_all_wifi_body">மொபைல் டேட்டாவுக்குப் பதிலாக Wi-Fi-க்குக் காத்திருக்கும்</string>
+    <string name="download_all_now">இப்போது பதிவிறக்குகிறது</string>
+    <string name="download_all_failed_section">பதிவிறக்க முடியவில்லை</string>
+    <string name="download_all_downloaded_section">பதிவிறக்கியவை</string>
+    <string name="download_all_downloaded_label">பதிவிறக்கப்பட்டது</string>
+    <string name="download_all_background">இதை மூடினாலும் பதிவிறக்கங்கள் பின்னணியில் தொடரும்.</string>
+    <string name="download_all_retry">மீண்டும் முயல்க</string>
+    <string name="download_all_hide">மறை</string>
+    <string name="download_all_complete_title">எல்லா புத்தகங்களும் பதிவிறக்கப்பட்டன</string>
+    <string name="download_all_complete_body">எல்லா புத்தகங்களும் இந்தச் சாதனத்தில் உள்ளன, இணையம் இல்லாமல் திறக்கும்.</string>
+    <plurals name="download_all_start">
+        <item quantity="one">%d புத்தகத்தைப் பதிவிறக்கு</item>
+        <item quantity="other">%d புத்தகங்களைப் பதிவிறக்கு</item>
+    </plurals>
+    <plurals name="download_all_waiting">
+        <item quantity="one">%d காத்திருக்கிறது</item>
+        <item quantity="other">%d காத்திருக்கின்றன</item>
+    </plurals>
+    <plurals name="download_all_failed">
+        <item quantity="one">%d தோல்வி</item>
+        <item quantity="other">%d தோல்வி</item>
+    </plurals>
+</resources>

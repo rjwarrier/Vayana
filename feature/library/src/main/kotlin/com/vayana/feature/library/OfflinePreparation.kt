@@ -31,7 +31,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.Semaphore
 
 internal enum class PreparationState { WAITING, DOWNLOADING, RECOGNIZING, READY, FAILED, CANCELLED }
 
@@ -44,16 +43,33 @@ class OfflinePreparation @Inject constructor(
     private val roots: StorageRoots,
     private val transfer: CloudBookAssetTransfer,
 ) {
-    // Each download currently buffers encrypted/plaintext bytes; keep the batch's peak bounded to one transfer.
-    private val downloadSlot = Semaphore(1)
+    // Each download buffers its encrypted and plaintext bytes: several small books download together,
+    // a large one alone. Jobs wait their turn here instead of failing and being rescheduled.
+    private val downloadBudget = DownloadBudget(DownloadBudgetBytes, MaxParallelDownloads)
     private val manager get() = WorkManager.getInstance(context)
     val jobs get() = manager.getWorkInfosByTagFlow(PreparationTag)
 
     suspend fun enqueue(selected: List<Book>, model: OcrModel?, wifiOnly: Boolean) = withContext(Dispatchers.IO) {
-        for (book in selected.filterNot { it.format.isOffline }) {
+        // Queued in the order given (WorkManager starts them roughly in that order); one await for the batch.
+        selected.filterNot { it.format.isOffline }.map { book ->
             val needsDownload = book.filePath.isBlank() || !roots.resolve(book.filePath).isFile
-            manager.enqueueUniqueWork(workName(book.id), ExistingWorkPolicy.KEEP, request(book, model, wifiOnly, needsDownload)).await()
-        }
+            manager.enqueueUniqueWork(workName(book.id), ExistingWorkPolicy.KEEP, request(book, model, wifiOnly, needsDownload))
+        }.forEach { it.await() }
+    }
+
+    /**
+     * Starts queued downloads now: a job still waiting out a retry delay (from a failed attempt) is
+     * queued again without it, keeping its Wi-Fi choice. Running and finished jobs are left alone, and
+     * so is text recognition, which has its own queue.
+     */
+    suspend fun resume(selected: List<Book>) = withContext(Dispatchers.IO) {
+        selected.filterNot { it.format.isOffline }.mapNotNull { book ->
+            val job = manager.getWorkInfosForUniqueWorkFlow(workName(book.id)).first().lastOrNull() ?: return@mapNotNull null
+            if (job.state != WorkInfo.State.ENQUEUED || job.runAttemptCount == 0) return@mapNotNull null
+            if (job.tags.any { it.startsWith(ModelTagPrefix) }) return@mapNotNull null
+            val wifiOnly = job.constraints.requiredNetworkType == NetworkType.UNMETERED
+            manager.enqueueUniqueWork(workName(book.id), ExistingWorkPolicy.REPLACE, request(book, null, wifiOnly))
+        }.forEach { it.await() }
     }
 
     suspend fun cancel(book: Book, hash: String = book.fileHash) {
@@ -61,14 +77,15 @@ class OfflinePreparation @Inject constructor(
         BookRecognition.stop(context, hash)
     }
 
-    suspend fun prepare(id: Long, syncId: String, hash: String, modelId: String?, allowDownload: Boolean = true): String? = withContext(Dispatchers.IO) {
+    suspend fun prepare(id: Long, syncId: String, hash: String, modelId: String?, allowDownload: Boolean = true,
+        onDownloadStarted: suspend () -> Unit = {}): String? = withContext(Dispatchers.IO) {
         var book = currentBook(id, syncId, hash)
         if (book.format.isOffline) throw LocalizedException(R.string.reader_error_file_unavailable)
         val model = modelId?.let { OcrModel.byId(it) ?: throw LocalizedException(R.string.reader_error_file_unavailable) }
         if (!roots.resolve(book.filePath).isFile || book.filePath.isBlank()) {
             if (!allowDownload) throw LocalizedException(R.string.reader_error_file_missing)
-            if (!downloadSlot.tryAcquire()) throw PreparationBusyException()
-            try {
+            downloadBudget.withBudget(book.fileAssetSizeBytes) {
+                onDownloadStarted()
                 val snapshot = settings.snapshot.first()
                 if (!snapshot.githubSyncEnabled) throw LocalizedException(R.string.sync_detail_sync_off)
                 val config = snapshot.gitHubSyncConfig() ?: throw LocalizedException(R.string.sync_detail_settings_incomplete)
@@ -81,7 +98,7 @@ class OfflinePreparation @Inject constructor(
                     }
                 } finally { passphrase.fill('\u0000') }
                 book = currentBook(id, syncId, hash)
-            } finally { downloadSlot.release() }
+            }
         }
         currentCoroutineContext().ensureActive()
         if (model != null && book.format == BookFormat.PDF) {
@@ -107,6 +124,11 @@ class OfflinePreparation @Inject constructor(
         internal const val KeyOcrHash = "ocrHash"
         internal const val KeyError = "errorResource"
         internal const val KeyDownload = "allowDownload"
+        /** Progress key: set once the job holds a download slot, so waiting jobs do not look busy. */
+        internal const val KeyPhase = "phase"
+        internal const val PhaseDownloading = "downloading"
+        private const val DownloadBudgetBytes = 48L * 1024 * 1024
+        private const val MaxParallelDownloads = 3
         private fun workName(id: Long) = "vayana-prepare-$id"
 
         internal fun request(book: Book, model: OcrModel?, wifiOnly: Boolean, needsDownload: Boolean = true): OneTimeWorkRequest {
@@ -114,6 +136,14 @@ class OfflinePreparation @Inject constructor(
             return OneTimeWorkRequestBuilder<OfflinePreparationWorker>()
                 .keepResultsForAtLeast(30, TimeUnit.DAYS)
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
+                // Expedited: runs as soon as its constraints allow, not when the system finds a convenient
+                // moment (Android 14+ otherwise holds ordinary jobs back). Below Android 12 an expedited job
+                // would need a foreground notification, so there it stays ordinary work.
+                .apply {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && needsDownload) {
+                        setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    }
+                }
                 .setInputData(workDataOf(KeyId to book.id, KeySync to book.syncId, KeyHash to book.fileHash, KeyModel to ocr?.id, KeyDownload to needsDownload))
                 .setConstraints(Constraints.Builder().setRequiresStorageNotLow(true)
                     .setRequiredNetworkType(if (!needsDownload) NetworkType.NOT_REQUIRED else if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
@@ -138,10 +168,10 @@ class OfflinePreparationWorker(context: Context, parameters: WorkerParameters) :
         return try {
             val hash = preparer.prepare(inputData.getLong(OfflinePreparation.KeyId, -1),
                 inputData.getString(OfflinePreparation.KeySync).orEmpty(), inputData.getString(OfflinePreparation.KeyHash).orEmpty(),
-                inputData.getString(OfflinePreparation.KeyModel), inputData.getBoolean(OfflinePreparation.KeyDownload, true))
+                inputData.getString(OfflinePreparation.KeyModel), inputData.getBoolean(OfflinePreparation.KeyDownload, true),
+                onDownloadStarted = { setProgress(workDataOf(OfflinePreparation.KeyPhase to OfflinePreparation.PhaseDownloading)) })
             Result.success(workDataOf(OfflinePreparation.KeyOcrHash to hash))
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: PreparationBusyException) { Result.retry() }
         catch (error: GitHubAssetStoreException) {
             if (error.statusCode == 429 || error.statusCode >= 500) Result.retry()
             else Result.failure(workDataOf(OfflinePreparation.KeyError to if (error.statusCode == 404) "missingAsset" else "failed"))
@@ -160,13 +190,14 @@ class OfflinePreparationWorker(context: Context, parameters: WorkerParameters) :
     }
 }
 
-internal class PreparationBusyException : Exception()
-
 internal fun preparationState(job: WorkInfo, recognition: List<WorkInfo>, legacy: WorkInfo? = null): PreparationState = when (job.state) {
     WorkInfo.State.CANCELLED -> PreparationState.CANCELLED
     WorkInfo.State.FAILED -> PreparationState.FAILED
     WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> PreparationState.WAITING
-    WorkInfo.State.RUNNING -> PreparationState.DOWNLOADING
+    // Running but not yet holding a download slot is still waiting, as far as anyone can see.
+    WorkInfo.State.RUNNING ->
+        if (job.progress.getString(OfflinePreparation.KeyPhase) == OfflinePreparation.PhaseDownloading) PreparationState.DOWNLOADING
+        else PreparationState.WAITING
     WorkInfo.State.SUCCEEDED -> {
         val hash = job.outputData.getString(OfflinePreparation.KeyOcrHash)
         if (hash == null) PreparationState.READY else {

@@ -1098,7 +1098,7 @@
     <string name="settings_motion_reduced">Réduites</string>
     <string name="settings_motion_off">Désactivées</string>
     <string name="settings_navigation_mode_title">Style de navigation</string>
-    <string name="settings_navigation_mode_subtitle">Choisissez la navigation compacte du téléphone. Les tablettes gardent le rail latéral.</string>
+    <string name="settings_navigation_mode_subtitle">Choisissez comment passer d’un écran à l’autre. Sur tablette, Barre inférieure affiche le rail latéral.</string>
     <string name="settings_navigation_mode_bottom_bar">Barre inférieure</string>
     <string name="settings_navigation_mode_floating_bar">Barre flottante</string>
     <string name="settings_reader_font_size_title">Taille de police</string>

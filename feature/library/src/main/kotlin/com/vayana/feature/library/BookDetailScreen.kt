@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -80,6 +81,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.vayana.core.database.model.BookFileAvailability
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -157,6 +159,9 @@ fun BookDetailRoute(
     onReadFromStart: ((Long) -> Unit)? = null,
     useWideActions: Boolean = false,
     onReadableSourceChanged: (Boolean) -> Unit = {},
+    /** Bumped by the floating bar's read button; this screen opens the book (downloading it first). */
+    readRequest: Long = 0L,
+    onReadRequestHandled: () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
     modifier: Modifier = Modifier,
 ) {
@@ -181,8 +186,8 @@ fun BookDetailRoute(
     var syncReadingProgressRunning by remember { mutableStateOf(false) }
     var progressChangePrompt by remember { mutableStateOf<BookProgressChange?>(null) }
 
-    LaunchedEffect(book?.id, book?.hasLocalReadableSource()) {
-        onReadableSourceChanged(book?.hasLocalReadableSource() == true)
+    LaunchedEffect(book?.id, book?.canOpenForReading()) {
+        onReadableSourceChanged(book?.canOpenForReading() == true)
     }
 
     LaunchedEffect(bookId, pendingLaunchProgressChange) {
@@ -237,6 +242,9 @@ fun BookDetailRoute(
         onOpenNotes = onOpenNotes,
         onReadFromStart = onReadFromStart,
         useWideActions = useWideActions,
+        onDownloadCloudBook = viewModel::downloadCloudBook,
+        readRequest = readRequest,
+        onReadRequestHandled = onReadRequestHandled,
         onUpdateMetadata = { title, author, series, seriesNumber, description, tagsCsv ->
             viewModel.updateMetadata(bookId, title, author, series, seriesNumber, description, tagsCsv)
         },
@@ -372,6 +380,9 @@ private fun BookDetailScreen(
     onOpenNotes: ((Long) -> Unit)?,
     onReadFromStart: ((Long) -> Unit)?,
     useWideActions: Boolean,
+    onDownloadCloudBook: suspend (Book) -> CloudBookDownloadResult = { CloudBookDownloadResult.FAILED },
+    readRequest: Long = 0L,
+    onReadRequestHandled: () -> Unit = {},
     onUpdateMetadata: (String, String, String, String, String, String) -> Unit,
     onUpdateReadingDates: (startedAt: Long?, finishedAt: Long?) -> Unit,
     onUpdateRating: (Float) -> Unit,
@@ -481,11 +492,53 @@ private fun BookDetailScreen(
     val cleanedDescription = remember(book?.description) { book?.description?.cleanHtml() }
 
     /** A finished book's read button starts it over ("Read again"); any other book resumes where it was left. */
-    fun openForReading(book: Book) {
+    fun openLocalBook(book: Book) {
         if (book.readingState() == BookReadingState.FINISHED && onReadFromStart != null) {
             onReadFromStart(book.id)
         } else {
             onContinueReading(book.id, null)
+        }
+    }
+
+    val cloudDownloadStartedMessage = stringResource(R.string.library_book_cloud_download_started)
+    val cloudSyncDisabledMessage = stringResource(R.string.library_book_cloud_sync_disabled)
+    val cloudSyncConfigMissingMessage = stringResource(R.string.library_book_cloud_sync_config_missing)
+    val cloudAssetMissingMessage = stringResource(R.string.library_book_cloud_asset_missing)
+    val cloudDownloadFailedMessage = stringResource(R.string.library_book_cloud_download_failed)
+    var cloudDownloadRunning by remember { mutableStateOf(false) }
+
+    /** A book only in cloud sync (e.g. read on another device) is downloaded first, then opened. */
+    fun openForReading(book: Book) {
+        if (book.fileAvailability != BookFileAvailability.CLOUD_ONLY) {
+            openLocalBook(book)
+            return
+        }
+        if (cloudDownloadRunning) return
+        cloudDownloadRunning = true
+        coroutineScope.launch {
+            try {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val startedSnackbar = launch { snackbarHostState.showSnackbar(cloudDownloadStartedMessage) }
+                val result = onDownloadCloudBook(book)
+                startedSnackbar.cancel()
+                snackbarHostState.currentSnackbarData?.dismiss()
+                when (result) {
+                    CloudBookDownloadResult.DOWNLOADED -> openLocalBook(book)
+                    CloudBookDownloadResult.SYNC_DISABLED -> snackbarHostState.showSnackbar(cloudSyncDisabledMessage)
+                    CloudBookDownloadResult.CONFIG_INCOMPLETE -> snackbarHostState.showSnackbar(cloudSyncConfigMissingMessage)
+                    CloudBookDownloadResult.ASSET_MISSING -> snackbarHostState.showSnackbar(cloudAssetMissingMessage)
+                    CloudBookDownloadResult.FAILED -> snackbarHostState.showSnackbar(cloudDownloadFailedMessage)
+                }
+            } finally {
+                cloudDownloadRunning = false
+            }
+        }
+    }
+
+    LaunchedEffect(readRequest, book?.id) {
+        if (readRequest != 0L && book != null) {
+            onReadRequestHandled()
+            openForReading(book)
         }
     }
 
@@ -565,7 +618,7 @@ private fun BookDetailScreen(
                         }
                     }
                     if (useWideActions) {
-                        if (book.hasLocalReadableSource()) {
+                        if (book.canOpenForReading()) {
                             Button(onClick = { openForReading(book) }) {
                                 Icon(
                                     imageVector = Icons.Outlined.AutoStories,
@@ -721,7 +774,7 @@ private fun BookDetailScreen(
             }
         },
         floatingActionButton = {
-            if (book?.hasLocalReadableSource() == true && !useWideActions && !usesFloatingNavigation) {
+            if (book?.canOpenForReading() == true && !useWideActions && !usesFloatingNavigation) {
                 FloatingActionButton(
                     onClick = { openForReading(book) },
                     modifier = Modifier
@@ -754,11 +807,13 @@ private fun BookDetailScreen(
                 book.readingState() == BookReadingState.READING
             // Staggered, not a row-aligned grid: on a wide screen each card drops into the shorter column
             // instead of leaving a gap beside a tall neighbour.
+            // Two columns in the tablet library pane, and whenever the page itself is wide (a tablet held
+            // upright): one column there stretches every card and the description runs too long a line.
+            BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            val twoColumns = useWideActions || maxWidth >= BookDetailTwoColumnMinWidth
             LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Fixed(if (useWideActions) 2 else 1),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
+                columns = StaggeredGridCells.Fixed(if (twoColumns) 2 else 1),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = Paddings.screenHorizontal,
                     end = Paddings.screenHorizontal,
@@ -1037,6 +1092,7 @@ private fun BookDetailScreen(
                     )
                 }
                 item(span = StaggeredGridItemSpan.FullLine) { Spacer(modifier = Modifier.height(Sizes.bottomNavHeight)) }
+            }
             }
         }
     }
@@ -1944,3 +2000,6 @@ private fun Book.canRemoveLocalFileFromDevice(): Boolean =
 
 private fun Book.goodreadsSearchUrl(): String =
     goodreadsSearchUrl(listOf(title, author.orEmpty()).filter(String::isNotBlank).joinToString(" "))
+
+/** From this width the book page lays its cards out in two columns. */
+private val BookDetailTwoColumnMinWidth = 720.dp

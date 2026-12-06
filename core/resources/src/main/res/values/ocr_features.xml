@@ -6,8 +6,11 @@
     <string name="offline_prepare_detail">Downloads continue after you leave this screen. Optional PDF recognition resumes from saved pages. Language models download over Wi-Fi.</string>
     <string name="offline_prepare_recognize">Recognize selected PDFs</string>
     <string name="offline_prepare_wifi">Download books over Wi-Fi only</string>
+    <string name="offline_prepare_size">%1$s to download · %2$s free on this device</string>
+    <string name="offline_prepare_no_space">Not enough free space for these books. Free up space or select fewer books.</string>
+    <string name="tools_download_all">Download all books</string>
     <string name="offline_prepare_start">Queue selected books</string>
-    <string name="offline_prepare_waiting">Waiting for network, storage or background work</string>
+    <string name="offline_prepare_waiting">Queued</string>
     <string name="offline_prepare_recognizing">Recognizing text</string>
     <string name="offline_prepare_ready">Ready offline</string>
     <string name="offline_prepare_cancelled">Cancelled</string>

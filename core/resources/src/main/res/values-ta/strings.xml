@@ -1084,7 +1084,7 @@
     <string name="settings_motion_reduced">குறைத்தது</string>
     <string name="settings_motion_off">நிறுத்தம்</string>
     <string name="settings_navigation_mode_title">வழிசெலுத்தல் பாணி</string>
-    <string name="settings_navigation_mode_subtitle">கைபேசிக்கான சிறிய வழிசெலுத்தல் கட்டுப்பாட்டைத் தேர்ந்தெடுங்கள். கைக்கணினிகள் பக்கப் பட்டையையே பயன்படுத்தும்.</string>
+    <string name="settings_navigation_mode_subtitle">திரைகளுக்கு இடையே செல்லும் முறையைத் தேர்ந்தெடுங்கள். கைக்கணினிகளில் கீழ்ப் பட்டைக்குப் பதிலாகப் பக்கப் பட்டை காட்டப்படும்.</string>
     <string name="settings_navigation_mode_bottom_bar">கீழ்ப் பட்டை</string>
     <string name="settings_navigation_mode_floating_bar">மிதக்கும் பட்டை</string>
     <string name="settings_reader_font_size_title">எழுத்து அளவு</string>

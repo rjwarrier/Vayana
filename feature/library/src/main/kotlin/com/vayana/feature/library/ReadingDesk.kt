@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import com.vayana.core.designsystem.theme.isMonochromeEink
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
@@ -246,15 +247,17 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
         },
         snackbarHost = { VayanaSnackbarHost(snackbarHostState) },
     ) { padding ->
-        LazyVerticalGrid(columns = GridCells.Adaptive(320.dp), state = gridState, modifier = Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(
-            start = Paddings.screenHorizontal, end = Paddings.screenHorizontal, top = Spacing.sm,
-            bottom = Spacing.xl + LocalFloatingNavigationInset.current), horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        // Landscape on a tablet: the books being read on the left; today, the timer and Read next in
+        // a side column. Elsewhere one grid in the original order.
+        val syncItems: LazyGridScope.() -> Unit = {
             if (readingSyncStatus !in setOf(com.vayana.core.sync.progress.ReadingStateSyncStatus.IDLE,
                     com.vayana.core.sync.progress.ReadingStateSyncStatus.DISABLED)) {
                 item(key = "reading-sync-status", span = { GridItemSpan(maxLineSpan) }) {
                     DeskSyncStatus(readingSyncStatus, vm::retrySync)
                 }
             }
+        }
+        val sideTopItems: LazyGridScope.() -> Unit = {
             if (showToday) deskSection("today", revealedItems, 0) { TodayCard(showContinue = false, onGoal = { goalDialog = true }, onDetails = onStatistics, onContinue = { onRead(it.id) }, onWords = onWords, onHighlights = onHighlights) }
             if (!showToday) deskSection("goal", revealedItems, 1) {
                 TextButton(onClick = { goalDialog = true }) { Text(stringResource(R.string.desk_goal)) }
@@ -266,55 +269,8 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
                         onSessionRecorded = {}, onBookClick = { onBook(it.id) }, onViewAll = onLibrary)
                 }
             }
-            deskSection("current-heading", revealedItems, 3) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.desk_current, current.size), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = { adding = true }, shape = Radii.buttonShape,
-                    contentPadding = PaddingValues(horizontal = Spacing.sm),
-                    modifier = Modifier.heightIn(min = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget)) {
-                    Icon(Icons.Outlined.Add, null, Modifier.size(Sizes.iconSmall))
-                    Spacer(Modifier.width(Spacing.xs))
-                    Text(stringResource(R.string.desk_add))
-                }
-            } }
-            if (visibleFormats.isNotEmpty()) deskSection("formats", revealedItems, 4) {
-                DeskFormatSelector(activeFilter, formatCounts, visibleFormats) { filter = it }
-            }
-            if (state.loading) deskSection("loading", revealedItems, 4) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) { VayanaLoadingIndicator(Modifier.size(28.dp)); Text(stringResource(R.string.desk_loading)) } }
-            else if (state.failed) deskSection("load-error", revealedItems, 4) { Text(stringResource(R.string.desk_load_failed)); TextButton(onClick = vm::retry) { Text(stringResource(R.string.desk_retry)) } }
-            else if (filtered.isEmpty()) deskSection("empty-$filter", revealedItems, 4) {
-                DeskEmptyCard(stringResource(if (current.isEmpty()) R.string.desk_empty else R.string.desk_no_filter), onLibrary)
-            }
-            itemsIndexed(filtered, key = { _, book -> book.syncId }) { index, book ->
-                val local = book.hasLocalReadableSource()
-                val physical = book.format == BookFormat.PHYSICAL
-                val ownsTimer = timer?.bookId == book.id
-                ReadingDeskBookCard(book = book, busy = vm.busy,
-                    modifier = deskItemMotion().deskReveal("book-${book.syncId}", revealedItems, index + 2),
-                    primaryLabel = stringResource(when {
-                        physical && ownsTimer -> R.string.desk_view_timer
-                        physical && timer == null -> R.string.desk_start_timer
-                        local -> R.string.desk_continue_short
-                        book.format == BookFormat.AUDIOBOOK -> R.string.desk_log_listening
-                        book.format.isOffline -> R.string.desk_log
-                        else -> R.string.desk_details
-                    }),
-                    onPrimary = {
-                        when {
-                            physical && ownsTimer -> scope.launch { if (deskMotion == DeskMotion.FULL) gridState.animateScrollToItem(0) else gridState.scrollToItem(0) }
-                            physical && timer == null -> vm.mutate({ vm.timer.start(book.id, book.title,
-                                ((book.pageCount ?: 0) * book.readingPercent).toInt(), book.pageCount) })
-                            local -> onRead(book.id)
-                            book.format.isOffline -> { logId = book.id; vm.clearError() }
-                            else -> onBook(book.id)
-                        }
-                    },
-                    onDetails = { onBook(book.id) },
-                    onNotReading = { if (ownsTimer) timerConflict = true else vm.mutate({ vm.notReading(book) }) },
-                    onPause = { if (ownsTimer) timerConflict = true else vm.mutate({ vm.disposition(book, false) }) },
-                    onFinish = { if (ownsTimer) timerConflict = true else finishingId = book.id },
-                    onHistory = if (book.format.isOffline) ({ historyId = book.id; vm.clearError() }) else null,
-                    onLog = if (physical && timer == null) ({ logId = book.id; vm.clearError() }) else null)
-            }
+        }
+        val queueItems: LazyGridScope.() -> Unit = {
             if (showReadNext) {
                 deskSection("queue-heading", revealedItems, 4) {
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -350,7 +306,89 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
                     }
                 }
             }
+        }
+        val errorItems: LazyGridScope.() -> Unit = {
             if (vm.error) deskSection("save-error", revealedItems, 4) { Text(stringResource(R.string.desk_failed), color = MaterialTheme.colorScheme.error) }
+        }
+        val sideState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+            val wide = maxWidth >= DESK_WIDE_MIN_WIDTH && maxWidth > maxHeight
+            // The timer card sits at the top of whichever grid holds it.
+            val timerState = if (wide) sideState else gridState
+            val mainItems: LazyGridScope.() -> Unit = {
+                    deskSection("current-heading", revealedItems, 3) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.desk_current, current.size), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        OutlinedButton(onClick = { adding = true }, shape = Radii.buttonShape,
+                            contentPadding = PaddingValues(horizontal = Spacing.sm),
+                            modifier = Modifier.heightIn(min = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget)) {
+                            Icon(Icons.Outlined.Add, null, Modifier.size(Sizes.iconSmall))
+                            Spacer(Modifier.width(Spacing.xs))
+                            Text(stringResource(R.string.desk_add))
+                        }
+                    } }
+                    if (visibleFormats.isNotEmpty()) deskSection("formats", revealedItems, 4) {
+                        DeskFormatSelector(activeFilter, formatCounts, visibleFormats) { filter = it }
+                    }
+                    if (state.loading) deskSection("loading", revealedItems, 4) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) { VayanaLoadingIndicator(Modifier.size(28.dp)); Text(stringResource(R.string.desk_loading)) } }
+                    else if (state.failed) deskSection("load-error", revealedItems, 4) { Text(stringResource(R.string.desk_load_failed)); TextButton(onClick = vm::retry) { Text(stringResource(R.string.desk_retry)) } }
+                    else if (filtered.isEmpty()) deskSection("empty-$filter", revealedItems, 4) {
+                        DeskEmptyCard(stringResource(if (current.isEmpty()) R.string.desk_empty else R.string.desk_no_filter), onLibrary)
+                    }
+                    itemsIndexed(filtered, key = { _, book -> book.syncId }) { index, book ->
+                        val local = book.hasLocalReadableSource()
+                        val physical = book.format == BookFormat.PHYSICAL
+                        val ownsTimer = timer?.bookId == book.id
+                        ReadingDeskBookCard(book = book, busy = vm.busy,
+                            modifier = deskItemMotion().deskReveal("book-${book.syncId}", revealedItems, index + 2),
+                            primaryLabel = stringResource(when {
+                                physical && ownsTimer -> R.string.desk_view_timer
+                                physical && timer == null -> R.string.desk_start_timer
+                                local -> R.string.desk_continue_short
+                                book.format == BookFormat.AUDIOBOOK -> R.string.desk_log_listening
+                                book.format.isOffline -> R.string.desk_log
+                                else -> R.string.desk_details
+                            }),
+                            onPrimary = {
+                                when {
+                                    physical && ownsTimer -> scope.launch { if (deskMotion == DeskMotion.FULL) timerState.animateScrollToItem(0) else timerState.scrollToItem(0) }
+                                    physical && timer == null -> vm.mutate({ vm.timer.start(book.id, book.title,
+                                        ((book.pageCount ?: 0) * book.readingPercent).toInt(), book.pageCount) })
+                                    local -> onRead(book.id)
+                                    book.format.isOffline -> { logId = book.id; vm.clearError() }
+                                    else -> onBook(book.id)
+                                }
+                            },
+                            onDetails = { onBook(book.id) },
+                            onNotReading = { if (ownsTimer) timerConflict = true else vm.mutate({ vm.notReading(book) }) },
+                            onPause = { if (ownsTimer) timerConflict = true else vm.mutate({ vm.disposition(book, false) }) },
+                            onFinish = { if (ownsTimer) timerConflict = true else finishingId = book.id },
+                            onHistory = if (book.format.isOffline) ({ historyId = book.id; vm.clearError() }) else null,
+                            onLog = if (physical && timer == null) ({ logId = book.id; vm.clearError() }) else null)
+                    }
+            }
+            val bottom = Spacing.xl + LocalFloatingNavigationInset.current
+            if (wide) {
+                Row(Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(columns = GridCells.Adaptive(320.dp), state = gridState,
+                        modifier = Modifier.weight(2f).fillMaxHeight(), contentPadding = PaddingValues(
+                            start = Paddings.screenHorizontal, end = Spacing.md, top = Spacing.sm, bottom = bottom),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        syncItems(); mainItems(); errorItems()
+                    }
+                    LazyVerticalGrid(columns = GridCells.Fixed(1), state = sideState,
+                        modifier = Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(
+                            start = Spacing.md, end = Paddings.screenHorizontal, top = Spacing.sm, bottom = bottom),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        sideTopItems(); queueItems()
+                    }
+                }
+            } else {
+                LazyVerticalGrid(columns = GridCells.Adaptive(320.dp), state = gridState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(
+                    start = Paddings.screenHorizontal, end = Paddings.screenHorizontal, top = Spacing.sm,
+                    bottom = bottom), horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    syncItems(); sideTopItems(); mainItems(); queueItems(); errorItems()
+                }
+            }
         }
     }
     if (queueDialog) ReadNextManagerDialog({ queueDialog = false }, { queueDialog = false; onBook(it.id) })
@@ -456,3 +494,6 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
             dismissButton = { TextButton(onClick = { goalDialog = false }) { Text(stringResource(R.string.desk_cancel)) } })
     }
 }
+
+/** Narrower than this (or in portrait), the Desk stays one grid. */
+private val DESK_WIDE_MIN_WIDTH = 840.dp

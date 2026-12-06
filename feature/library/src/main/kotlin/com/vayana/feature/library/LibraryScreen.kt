@@ -162,7 +162,7 @@ enum class LibraryAddAction {
     FREE_BOOKS,
 }
 
-private enum class LibraryTool { SMART_SHELVES, BULK }
+private enum class LibraryTool { SMART_SHELVES, BULK, DOWNLOAD_ALL }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -258,6 +258,10 @@ fun LibraryRoute(
                     val selected = preparing
                     if (selected != null) OfflinePreparationDialog(uiState.books, selected, { preparing = null }, open)
                     else BulkBooksDialog(uiState.books, shelves, viewModel::bulkAction, dismiss, { preparing = it })
+                }
+                LibraryTool.DOWNLOAD_ALL -> {
+                    // Every book that is only in cloud sync, queued in one go (e.g. setting up a new tablet).
+                    DownloadAllBooksSheet(uiState.allBooks, dismiss, open)
                 }
             }
         },
@@ -458,6 +462,8 @@ private fun LibraryScreen(
                     onStatsShareClick = { showStatsShareDialog = true },
                     onSmartShelvesClick = { selectedTool = LibraryTool.SMART_SHELVES },
                     onSelectBooksClick = { selectedTool = LibraryTool.BULK },
+                    // Always there, so it is findable; with nothing left in the cloud it says so.
+                    onDownloadAllClick = { selectedTool = LibraryTool.DOWNLOAD_ALL },
                     onQueryChange = onQueryChange,
                     onSortChange = onSortChange,
                     onFilterChange = onFilterChange,
@@ -576,6 +582,7 @@ internal fun expressiveTextFieldColors(): androidx.compose.material3.TextFieldCo
 private fun LibraryTopBar(
     onSmartShelvesClick: () -> Unit,
     onSelectBooksClick: () -> Unit,
+    onDownloadAllClick: (() -> Unit)?,
     controls: LibraryControls,
     /** What the search box shows; held apart from [controls], which lag a frame behind typing. */
     searchText: String,
@@ -727,7 +734,9 @@ private fun LibraryTopBar(
                                 add(VayanaMenuGroup(listOf(
                                     VayanaMenuItem(label = stringResource(R.string.tools_smart_shelves), icon = Icons.Outlined.CollectionsBookmark, onClick = onSmartShelvesClick),
                                     VayanaMenuItem(label = stringResource(R.string.tools_select_books), icon = Icons.Outlined.Check, onClick = onSelectBooksClick),
-                                )))
+                                ) + listOfNotNull(onDownloadAllClick?.let { onClick ->
+                                    VayanaMenuItem(label = stringResource(R.string.tools_download_all), icon = Icons.Outlined.CloudDownload, onClick = onClick)
+                                })))
                                 // Narrow layouts have no room for the sort and view buttons, so they move in here.
                                 if (useCompactActions) {
                                     add(librarySortMenuGroup(controls, onSortChange))
@@ -1815,6 +1824,15 @@ internal fun Book.hasLocalReadableSource(): Boolean =
     !format.isOffline &&
         fileAvailability == BookFileAvailability.LOCAL &&
         filePath.isNotBlank()
+
+internal fun Book.isCloudOnlyReadable(): Boolean =
+    !format.isOffline && fileAvailability == BookFileAvailability.CLOUD_ONLY
+
+internal fun List<Book>.cloudOnlyReadableIds(): Set<Long> = filter { it.isCloudOnlyReadable() }.mapTo(HashSet()) { it.id }
+
+/** On this device, or in cloud sync and downloaded first when opened. */
+internal fun Book.canOpenForReading(): Boolean =
+    hasLocalReadableSource() || (!format.isOffline && fileAvailability == BookFileAvailability.CLOUD_ONLY)
 
 /** The library's sort orders as a pick-one menu group; the current one also shows its direction. */
 @Composable

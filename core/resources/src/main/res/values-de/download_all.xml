@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_all_subtitle">Behalte alle Bücher auf diesem Gerät – sie öffnen sofort und funktionieren offline.</string>
+    <string name="download_all_stat_books">Bücher</string>
+    <string name="download_all_stat_size">Download</string>
+    <string name="download_all_stat_free">Frei</string>
+    <string name="download_all_storage">Belegt %1$s von %2$s freiem Speicher</string>
+    <string name="download_all_wifi_title">Nur über WLAN</string>
+    <string name="download_all_wifi_body">Auf WLAN warten statt mobile Daten zu nutzen</string>
+    <string name="download_all_now">Wird heruntergeladen</string>
+    <string name="download_all_failed_section">Fehlgeschlagen</string>
+    <string name="download_all_downloaded_section">Heruntergeladen</string>
+    <string name="download_all_downloaded_label">heruntergeladen</string>
+    <string name="download_all_background">Downloads laufen im Hintergrund weiter, auch wenn du dies schließt.</string>
+    <string name="download_all_retry">Erneut versuchen</string>
+    <string name="download_all_hide">Ausblenden</string>
+    <string name="download_all_complete_title">Alle Bücher heruntergeladen</string>
+    <string name="download_all_complete_body">Alle Bücher sind auf diesem Gerät und öffnen offline.</string>
+    <plurals name="download_all_start">
+        <item quantity="one">%d Buch herunterladen</item>
+        <item quantity="other">%d Bücher herunterladen</item>
+    </plurals>
+    <plurals name="download_all_waiting">
+        <item quantity="one">%d wartet</item>
+        <item quantity="other">%d warten</item>
+    </plurals>
+    <plurals name="download_all_failed">
+        <item quantity="one">%d fehlgeschlagen</item>
+        <item quantity="other">%d fehlgeschlagen</item>
+    </plurals>
+</resources>

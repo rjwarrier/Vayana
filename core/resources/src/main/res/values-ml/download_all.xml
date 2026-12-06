@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_all_subtitle">എല്ലാ പുസ്തകങ്ങളും ഈ ഉപകരണത്തിൽ സൂക്ഷിക്കുക; ഓരോന്നും ഉടൻ തുറക്കും, ഓഫ്‌ലൈനിലും.</string>
+    <string name="download_all_stat_books">പുസ്തകങ്ങൾ</string>
+    <string name="download_all_stat_size">ഡൗൺലോഡ്</string>
+    <string name="download_all_stat_free">ഒഴിവുള്ളത്</string>
+    <string name="download_all_storage">%2$s ഒഴിവിൽ %1$s ഉപയോഗിക്കും</string>
+    <string name="download_all_wifi_title">Wi-Fi മാത്രം</string>
+    <string name="download_all_wifi_body">മൊബൈൽ ഡാറ്റയ്ക്കു പകരം Wi-Fi-ക്കായി കാത്തിരിക്കുക</string>
+    <string name="download_all_now">ഇപ്പോൾ ഡൗൺലോഡ് ചെയ്യുന്നു</string>
+    <string name="download_all_failed_section">ഡൗൺലോഡ് പരാജയപ്പെട്ടു</string>
+    <string name="download_all_downloaded_section">ഡൗൺലോഡ് ചെയ്തവ</string>
+    <string name="download_all_downloaded_label">ഡൗൺലോഡ് ചെയ്തു</string>
+    <string name="download_all_background">ഇത് അടച്ചാലും ഡൗൺലോഡുകൾ പശ്ചാത്തലത്തിൽ തുടരും.</string>
+    <string name="download_all_retry">വീണ്ടും ശ്രമിക്കുക</string>
+    <string name="download_all_hide">മറയ്ക്കുക</string>
+    <string name="download_all_complete_title">എല്ലാ പുസ്തകങ്ങളും ഡൗൺലോഡ് ചെയ്തു</string>
+    <string name="download_all_complete_body">എല്ലാ പുസ്തകങ്ങളും ഈ ഉപകരണത്തിലുണ്ട്, ഓഫ്‌ലൈനിൽ തുറക്കും.</string>
+    <plurals name="download_all_start">
+        <item quantity="one">%d പുസ്തകം ഡൗൺലോഡ് ചെയ്യുക</item>
+        <item quantity="other">%d പുസ്തകങ്ങൾ ഡൗൺലോഡ് ചെയ്യുക</item>
+    </plurals>
+    <plurals name="download_all_waiting">
+        <item quantity="one">%d കാത്തിരിക്കുന്നു</item>
+        <item quantity="other">%d കാത്തിരിക്കുന്നു</item>
+    </plurals>
+    <plurals name="download_all_failed">
+        <item quantity="one">%d പരാജയപ്പെട്ടു</item>
+        <item quantity="other">%d പരാജയപ്പെട്ടു</item>
+    </plurals>
+</resources>

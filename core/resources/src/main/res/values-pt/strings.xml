@@ -1098,7 +1098,7 @@
     <string name="settings_motion_reduced">Reduzida</string>
     <string name="settings_motion_off">Desativada</string>
     <string name="settings_navigation_mode_title">Estilo de navegação</string>
-    <string name="settings_navigation_mode_subtitle">Escolha o controle de navegação compacto do celular. Tablets continuam usando a barra lateral.</string>
+    <string name="settings_navigation_mode_subtitle">Escolha como navegar entre as telas. Em tablets, Barra inferior mostra a barra lateral.</string>
     <string name="settings_navigation_mode_bottom_bar">Barra inferior</string>
     <string name="settings_navigation_mode_floating_bar">Barra flutuante</string>
     <string name="settings_reader_font_size_title">Tamanho da fonte</string>

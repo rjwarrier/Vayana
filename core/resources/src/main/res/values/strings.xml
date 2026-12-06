@@ -1299,7 +1299,7 @@
     <string name="settings_motion_reduced">Reduced</string>
     <string name="settings_motion_off">Off</string>
     <string name="settings_navigation_mode_title">Navigation style</string>
-    <string name="settings_navigation_mode_subtitle">Choose the compact phone navigation control. Tablets still use the side rail.</string>
+    <string name="settings_navigation_mode_subtitle">Choose how you move between screens. On tablets, Bottom bar shows the side rail instead.</string>
     <string name="settings_navigation_mode_bottom_bar">Bottom bar</string>
     <string name="settings_navigation_mode_floating_bar">Floating bar</string>
     <string name="settings_reader_font_size_title">Font size</string>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_all_subtitle">Gardez tous les livres sur cet appareil : ils s’ouvrent aussitôt, même hors ligne.</string>
+    <string name="download_all_stat_books">Livres</string>
+    <string name="download_all_stat_size">À télécharger</string>
+    <string name="download_all_stat_free">Libre</string>
+    <string name="download_all_storage">Utilise %1$s sur %2$s libres</string>
+    <string name="download_all_wifi_title">Wi-Fi uniquement</string>
+    <string name="download_all_wifi_body">Attendre le Wi-Fi plutôt que d’utiliser les données mobiles</string>
+    <string name="download_all_now">Téléchargement en cours</string>
+    <string name="download_all_failed_section">Échec du téléchargement</string>
+    <string name="download_all_downloaded_section">Téléchargés</string>
+    <string name="download_all_downloaded_label">téléchargés</string>
+    <string name="download_all_background">Les téléchargements continuent en arrière-plan, même si vous fermez ceci.</string>
+    <string name="download_all_retry">Réessayer</string>
+    <string name="download_all_hide">Masquer</string>
+    <string name="download_all_complete_title">Tous les livres sont téléchargés</string>
+    <string name="download_all_complete_body">Tous les livres sont sur cet appareil et s’ouvrent hors ligne.</string>
+    <plurals name="download_all_start">
+        <item quantity="one">Télécharger %d livre</item>
+        <item quantity="other">Télécharger %d livres</item>
+    </plurals>
+    <plurals name="download_all_waiting">
+        <item quantity="one">%d en attente</item>
+        <item quantity="other">%d en attente</item>
+    </plurals>
+    <plurals name="download_all_failed">
+        <item quantity="one">%d en échec</item>
+        <item quantity="other">%d en échec</item>
+    </plurals>
+</resources>

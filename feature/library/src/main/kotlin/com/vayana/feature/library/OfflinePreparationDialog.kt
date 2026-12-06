@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
@@ -69,12 +70,15 @@ internal class OfflinePreparationViewModel @Inject constructor(
             val book = byHash[hash]?.takeIf { it.fileHash !in represented } ?: return@mapNotNull null
             PreparationRow(book, job, if (job.state == WorkInfo.State.RUNNING) PreparationState.RECOGNIZING else PreparationState.WAITING)
         }
-        (requested + activeRecognition).sortedWith(compareBy<PreparationRow> { it.state == PreparationState.READY }.thenBy { it.book.title.lowercase() })
+        // What is working now on top, then what is ready, then the queue: a long batch stays readable.
+        (requested + activeRecognition).sortedWith(compareBy<PreparationRow> { PreparationListOrder.indexOf(it.state) }.thenBy { it.book.title.lowercase() })
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow(false)
 
     fun enqueue(books: List<Book>, model: OcrModel?, wifiOnly: Boolean) = action { preparation.enqueue(books, model, wifiOnly) }
+    /** Quietly; a failure here only means the queue keeps its old timing. */
+    fun resume(books: List<Book>) { viewModelScope.launch { runCatching { preparation.resume(books) } } }
     fun cancel(row: PreparationRow) = action { preparation.cancel(row.book,
         row.job.outputData.getString(OfflinePreparation.KeyOcrHash)
             ?: row.job.tags.firstOrNull { it.startsWith("prepare-ocr:") }?.removePrefix("prepare-ocr:") ?: row.book.fileHash) }
@@ -101,11 +105,21 @@ internal fun OfflinePreparationDialog(books: List<Book>, selected: Set<Long>, on
     var model by remember { mutableStateOf(OcrModel.EnglishFast) }
     var expanded by remember { mutableStateOf(false) }
     val selectedBooks = books.filter { it.id in selected && !it.format.isOffline }
+    // How much the cloud copies add up to, against the space left on this device.
+    val context = LocalContext.current
+    val downloadBytes = remember(selectedBooks) { offlineDownloadBytes(selectedBooks) }
+    val freeBytes = remember(selectedBooks) { context.filesDir.usableSpace }
+    val fits = offlineDownloadFits(downloadBytes, freeBytes)
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.offline_prepare_title)) }, text = {
         PagedLazyColumn(modifier = Modifier.heightIn(max = Sizes.offlinePreparationDialogMaxHeight), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             item {
                 Text(stringResource(R.string.offline_prepare_detail))
                 Text(stringResource(R.string.tools_selected, selectedBooks.size))
+                if (downloadBytes > 0) Text(stringResource(R.string.offline_prepare_size,
+                    android.text.format.Formatter.formatShortFileSize(context, downloadBytes),
+                    android.text.format.Formatter.formatShortFileSize(context, freeBytes)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!fits) Text(stringResource(R.string.offline_prepare_no_space), color = MaterialTheme.colorScheme.error)
                 Row(Modifier.fillMaxWidth().toggleable(wifi, role = Role.Checkbox, onValueChange = { wifi = it }), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(wifi, null); Text(stringResource(R.string.offline_prepare_wifi))
                 }
@@ -119,7 +133,7 @@ internal fun OfflinePreparationDialog(books: List<Book>, selected: Set<Long>, on
                             onClick = { model = option; expanded = false }) }
                     }
                 }
-                Button(enabled = !busy && selectedBooks.isNotEmpty(), onClick = { viewModel.enqueue(selectedBooks, model.takeIf { recognize }, wifi) }) {
+                Button(enabled = !busy && selectedBooks.isNotEmpty() && fits, onClick = { viewModel.enqueue(selectedBooks, model.takeIf { recognize }, wifi) }) {
                     Text(stringResource(R.string.offline_prepare_start))
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -154,6 +168,9 @@ internal fun OfflinePreparationDialog(books: List<Book>, selected: Set<Long>, on
     else -> Locale.forLanguageTag(model.textLanguage).getDisplayLanguage(LocalLocale.current.platformLocale)
 }
 
+private val PreparationListOrder = listOf(PreparationState.DOWNLOADING, PreparationState.RECOGNIZING, PreparationState.READY,
+    PreparationState.FAILED, PreparationState.WAITING, PreparationState.CANCELLED)
+
 private fun PreparationState.label(): Int = when (this) {
     PreparationState.WAITING -> R.string.offline_prepare_waiting
     PreparationState.DOWNLOADING -> R.string.sync_detail_downloading_book
@@ -162,3 +179,13 @@ private fun PreparationState.label(): Int = when (this) {
     PreparationState.FAILED -> R.string.tools_failed
     PreparationState.CANCELLED -> R.string.offline_prepare_cancelled
 }
+
+/** Bytes still to download: books only in cloud sync, by their uploaded size. */
+internal fun offlineDownloadBytes(books: List<Book>): Long =
+    books.filter { it.isCloudOnlyReadable() }.sumOf { it.fileAssetSizeBytes ?: 0L }
+
+/** A download fits with room to spare for the reader's caches and the app itself. */
+internal fun offlineDownloadFits(downloadBytes: Long, freeBytes: Long): Boolean =
+    downloadBytes == 0L || downloadBytes + OfflineDownloadMarginBytes <= freeBytes
+
+private const val OfflineDownloadMarginBytes = 200L * 1024 * 1024

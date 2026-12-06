@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_all_subtitle">Храните все книги на устройстве: они открываются сразу и без сети.</string>
+    <string name="download_all_stat_books">Книги</string>
+    <string name="download_all_stat_size">Скачать</string>
+    <string name="download_all_stat_free">Свободно</string>
+    <string name="download_all_storage">Займёт %1$s из %2$s свободных</string>
+    <string name="download_all_wifi_title">Только по Wi-Fi</string>
+    <string name="download_all_wifi_body">Ждать Wi-Fi вместо мобильных данных</string>
+    <string name="download_all_now">Скачивается сейчас</string>
+    <string name="download_all_failed_section">Не удалось скачать</string>
+    <string name="download_all_downloaded_section">Скачано</string>
+    <string name="download_all_downloaded_label">скачано</string>
+    <string name="download_all_background">Загрузка продолжится в фоне, даже если закрыть это окно.</string>
+    <string name="download_all_retry">Повторить</string>
+    <string name="download_all_hide">Скрыть</string>
+    <string name="download_all_complete_title">Все книги скачаны</string>
+    <string name="download_all_complete_body">Все книги на устройстве и открываются без сети.</string>
+    <plurals name="download_all_start">
+        <item quantity="one">Скачать %d книгу</item>
+        <item quantity="few">Скачать %d книги</item>
+        <item quantity="many">Скачать %d книг</item>
+        <item quantity="other">Скачать %d книги</item>
+    </plurals>
+    <plurals name="download_all_waiting">
+        <item quantity="one">%d в очереди</item>
+        <item quantity="few">%d в очереди</item>
+        <item quantity="many">%d в очереди</item>
+        <item quantity="other">%d в очереди</item>
+    </plurals>
+    <plurals name="download_all_failed">
+        <item quantity="one">%d ошибка</item>
+        <item quantity="few">%d ошибки</item>
+        <item quantity="many">%d ошибок</item>
+        <item quantity="other">%d ошибки</item>
+    </plurals>
+</resources>

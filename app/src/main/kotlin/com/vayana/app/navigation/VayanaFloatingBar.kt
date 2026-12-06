@@ -115,6 +115,8 @@ internal const val LIBRARY_ADD_ACTION_KEY = "libraryAddAction"
 /** Set by the floating bar's add button on Offline books; that screen opens its add dialog and clears it. */
 internal const val OFFLINE_ADD_BOOK_KEY = "offlineAddBook"
 internal const val BOOK_DETAIL_READABLE_KEY = "bookDetailReadable"
+/** Set by the read button; Book details opens the book itself, downloading it first if needed. */
+internal const val BOOK_DETAIL_READ_REQUEST_KEY = "bookDetailReadRequest"
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -361,7 +363,7 @@ fun VayanaFloatingBar(
                 if (showDeskLibraryAttachment) {
                     navController.openLibraryFromDesk()
                 } else if (showReadBookAttachment) {
-                    navController.navigate(ReaderRoute(bookId = requireNotNull(bookDetailRoute).bookId))
+                    navController.currentBackStackEntry?.savedStateHandle?.set(BOOK_DETAIL_READ_REQUEST_KEY, System.nanoTime())
                 } else if (showAddOfflineBookAttachment) {
                     navController.currentBackStackEntry?.savedStateHandle?.set(OFFLINE_ADD_BOOK_KEY, true)
                 } else {

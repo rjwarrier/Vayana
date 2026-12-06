@@ -6,8 +6,11 @@
     <string name="offline_prepare_detail">Downloads laufen weiter, wenn du diese Ansicht verlässt. Die optionale PDF-Texterkennung setzt bei gespeicherten Seiten fort. Sprachmodelle werden über WLAN geladen.</string>
     <string name="offline_prepare_recognize">Ausgewählte PDFs erkennen</string>
     <string name="offline_prepare_wifi">Bücher nur über WLAN laden</string>
+    <string name="offline_prepare_size">%1$s zum Herunterladen · %2$s frei auf diesem Gerät</string>
+    <string name="offline_prepare_no_space">Nicht genug freier Speicher für diese Bücher. Gib Speicher frei oder wähle weniger Bücher aus.</string>
+    <string name="tools_download_all">Alle Bücher herunterladen</string>
     <string name="offline_prepare_start">Ausgewählte Bücher einreihen</string>
-    <string name="offline_prepare_waiting">Wartet auf Netzwerk, Speicher oder Hintergrundarbeit</string>
+    <string name="offline_prepare_waiting">In der Warteschlange</string>
     <string name="offline_prepare_recognizing">Text wird erkannt</string>
     <string name="offline_prepare_ready">Offline bereit</string>
     <string name="offline_prepare_cancelled">Abgebrochen</string>

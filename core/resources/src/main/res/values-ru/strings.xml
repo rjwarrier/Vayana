@@ -1112,7 +1112,7 @@
     <string name="settings_motion_reduced">Уменьшенная</string>
     <string name="settings_motion_off">Выкл.</string>
     <string name="settings_navigation_mode_title">Стиль навигации</string>
-    <string name="settings_navigation_mode_subtitle">Компактная навигация для телефона. На планшетах остаётся боковая панель.</string>
+    <string name="settings_navigation_mode_subtitle">Выберите способ перехода между экранами. На планшетах вместо нижней панели показывается боковая.</string>
     <string name="settings_navigation_mode_bottom_bar">Нижняя панель</string>
     <string name="settings_navigation_mode_floating_bar">Плавающая панель</string>
     <string name="settings_reader_font_size_title">Размер шрифта</string>

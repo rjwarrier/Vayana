@@ -36,4 +36,5 @@ dependencies {
     testImplementation(libs.room.runtime)
     testImplementation("org.robolectric:robolectric:4.13")
     testImplementation(libs.androidx.work.testing)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

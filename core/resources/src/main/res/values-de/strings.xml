@@ -1084,7 +1084,7 @@
     <string name="settings_motion_reduced">Reduziert</string>
     <string name="settings_motion_off">Aus</string>
     <string name="settings_navigation_mode_title">Navigationsstil</string>
-    <string name="settings_navigation_mode_subtitle">Wähle die kompakte Navigation fürs Smartphone. Tablets nutzen weiterhin die Seitenleiste.</string>
+    <string name="settings_navigation_mode_subtitle">Wähle, wie du zwischen den Bereichen wechselst. Auf Tablets zeigt „Untere Leiste“ stattdessen die Seitenleiste.</string>
     <string name="settings_navigation_mode_bottom_bar">Untere Leiste</string>
     <string name="settings_navigation_mode_floating_bar">Schwebende Leiste</string>
     <string name="settings_reader_font_size_title">Schriftgröße</string>

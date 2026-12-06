@@ -1098,7 +1098,7 @@
     <string name="settings_motion_reduced">Reducido</string>
     <string name="settings_motion_off">Desactivado</string>
     <string name="settings_navigation_mode_title">Estilo de navegación</string>
-    <string name="settings_navigation_mode_subtitle">Elige el control de navegación compacto del teléfono. Las tabletas siguen usando el riel lateral.</string>
+    <string name="settings_navigation_mode_subtitle">Elige cómo moverte entre pantallas. En tabletas, Barra inferior muestra el riel lateral.</string>
     <string name="settings_navigation_mode_bottom_bar">Barra inferior</string>
     <string name="settings_navigation_mode_floating_bar">Barra flotante</string>
     <string name="settings_reader_font_size_title">Tamaño de fuente</string>

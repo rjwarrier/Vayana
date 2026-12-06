@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_all_subtitle">Guarda todos los libros en este dispositivo para abrirlos al instante y sin conexión.</string>
+    <string name="download_all_stat_books">Libros</string>
+    <string name="download_all_stat_size">Por descargar</string>
+    <string name="download_all_stat_free">Libre</string>
+    <string name="download_all_storage">Usa %1$s de %2$s libres</string>
+    <string name="download_all_wifi_title">Solo con Wi-Fi</string>
+    <string name="download_all_wifi_body">Esperar al Wi-Fi en lugar de usar datos móviles</string>
+    <string name="download_all_now">Descargando ahora</string>
+    <string name="download_all_failed_section">No se pudieron descargar</string>
+    <string name="download_all_downloaded_section">Descargados</string>
+    <string name="download_all_downloaded_label">descargados</string>
+    <string name="download_all_background">Las descargas siguen en segundo plano aunque cierres esto.</string>
+    <string name="download_all_retry">Reintentar fallidos</string>
+    <string name="download_all_hide">Ocultar</string>
+    <string name="download_all_complete_title">Todos los libros descargados</string>
+    <string name="download_all_complete_body">Todos los libros están en este dispositivo y se abren sin conexión.</string>
+    <plurals name="download_all_start">
+        <item quantity="one">Descargar %d libro</item>
+        <item quantity="other">Descargar %d libros</item>
+    </plurals>
+    <plurals name="download_all_waiting">
+        <item quantity="one">%d en espera</item>
+        <item quantity="other">%d en espera</item>
+    </plurals>
+    <plurals name="download_all_failed">
+        <item quantity="one">%d con error</item>
+        <item quantity="other">%d con error</item>
+    </plurals>
+</resources>

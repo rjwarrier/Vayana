@@ -1084,7 +1084,7 @@
     <string name="settings_motion_reduced">കുറച്ചത്</string>
     <string name="settings_motion_off">ഓഫ്</string>
     <string name="settings_navigation_mode_title">വഴികാട്ടൽ രീതി</string>
-    <string name="settings_navigation_mode_subtitle">ഫോണിനുള്ള ചെറിയ വഴികാട്ടൽ നിയന്ത്രണം തിരഞ്ഞെടുക്കുക. ടാബ്‌ലെറ്റുകൾ വശത്തെ പട്ട തന്നെ ഉപയോഗിക്കും.</string>
+    <string name="settings_navigation_mode_subtitle">സ്ക്രീനുകൾക്കിടയിൽ നീങ്ങുന്ന രീതി തിരഞ്ഞെടുക്കുക. ടാബ്‌ലെറ്റുകളിൽ താഴത്തെ പട്ടയ്ക്കു പകരം വശത്തെ പട്ട കാണിക്കും.</string>
     <string name="settings_navigation_mode_bottom_bar">താഴത്തെ പട്ട</string>
     <string name="settings_navigation_mode_floating_bar">ഒഴുകുന്ന പട്ട</string>
     <string name="settings_reader_font_size_title">അക്ഷര വലുപ്പം</string>
