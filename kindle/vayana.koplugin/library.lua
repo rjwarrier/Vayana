@@ -70,6 +70,38 @@ function L.orphans(names, books)
     table.sort(result)
     return result
 end
+-- Local file sizes, including sidecars and partial downloads; never follow symbolic links.
+-- Missing folders are normal before the first download. An unreadable folder is not zero usage.
+function L.storageBytes(fs, roots)
+    local total, seen = 0, {}
+    local function visit(path)
+        if seen[path] then return end
+        seen[path] = true
+        local attr, reason, code = fs.symlinkattributes(path)
+        if not attr then
+            if code == 2 then return end -- ENOENT: absent, or removed by a background download.
+            error(reason or "Could not read storage")
+        end
+        if attr.mode == "file" then
+            total = total + attr.size
+        elseif attr.mode == "directory" then
+            for name in fs.dir(path) do
+                if name ~= "." and name ~= ".." then visit(path .. "/" .. name) end
+            end
+        end
+    end
+    local ok = pcall(function()for _,path in ipairs(roots)do visit(path)end end)
+    return ok and total or nil
+end
+
+function L.storageText(bytes)
+    if type(bytes) ~= "number" then return "Storage unavailable" end
+    if bytes >= 1073741824 then return string.format("%.1f GB on Kindle", bytes / 1073741824) end
+    if bytes >= 1048576 then return string.format("%.1f MB on Kindle", bytes / 1048576) end
+    if bytes >= 1024 then return string.format("%.1f KB on Kindle", bytes / 1024) end
+    return string.format("%d B on Kindle", bytes)
+end
+
 function L.progress(done, total)
     local function mib(bytes) return string.format("%.1f", bytes / 1048576) end
     if type(done) ~= "number" or type(total) ~= "number" or total <= 0 then return "" end

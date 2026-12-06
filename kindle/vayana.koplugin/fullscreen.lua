@@ -33,11 +33,16 @@ end
 function F.availableHeight(title, subtitle)
     local bar = TitleBar:new{ width = Screen:getWidth(), fullscreen = true, title = title, subtitle = subtitle,
         with_bottom_line = true, close_callback = function() end }
-    return Screen:getHeight() - bar:getHeight() - 2 * Screen:scaleBySize(MARGIN)
+    local height=bar:getHeight()
+    bar:free()
+    return Screen:getHeight() - height - 2 * Screen:scaleBySize(MARGIN)
 end
 
 function F.measure(rows)
-    return ButtonTable:new{ width = F.contentWidth(), buttons = rows }:getSize().h
+    local table_widget=ButtonTable:new{ width = F.contentWidth(), buttons = rows }
+    local height=table_widget:getSize().h
+    table_widget:free()
+    return height
 end
 
 function F:init()

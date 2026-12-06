@@ -92,4 +92,26 @@ do
  home.show(counting,many,counted)
  assert(checks==60)
 end
-print("PASS: full-screen library fills the screen height, pages by swipe and resumes reading on close")
+-- Storage is global to the local library, independent of filters; only opening again measures it.
+do
+ local measurements=0
+ local fits=0
+ local original_measure=FakePage.measure
+ FakePage.measure=function(rows)fits=fits+1;return original_measure(rows)end
+ full_controller.storageUsage=function()measurements=measurements+1;return "248.0 MB on Kindle" end
+ home.show(full_controller,many,Library)
+ assert(made.subtitle=="30 books · 248.0 MB on Kindle")
+ local first_fits=fits
+ made.next_page();made.previous_page()
+ for _,row in ipairs(made.buttons)do for _,b in ipairs(row)do if b.text=="Downloaded" then b.callback()end end end
+ assert(made.subtitle=="0 books · 248.0 MB on Kindle" and measurements==1)
+ assert(fits==first_fits,"paging/filtering remeasured an unchanged layout")
+ assert(full_controller.library_view.fit==nil,"measurement cache persisted with library preferences")
+ home.show(full_controller,many,Library)
+ assert(measurements==2 and fits>first_fits,"reopening did not refresh screen measurements")
+ FakePage.measure=original_measure
+ controller.storageUsage=function()return "248.0 MB on Kindle" end
+ home.show(controller,books,Library)
+ assert(shown[#shown].title:find("248.0 MB on Kindle",1,true))
+end
+print("PASS: full-screen library fills the screen height, pages by swipe and resumes reading on close; local storage is memoized")

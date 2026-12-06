@@ -401,7 +401,7 @@ end
 
 -- Status bars: session time at the top, today's time and sync state at the bottom, for Vayana books.
 local header,footer_items,broadcasts={},{},{}
-reader_ui.crelistener={addAdditionalHeaderContent=function(_,fn)header[#header+1]=fn end,
+reader_ui.crelistener={page_number=1,addAdditionalHeaderContent=function(_,fn)header[#header+1]=fn end,
  removeAdditionalHeaderContent=function(_,fn)for i,v in ipairs(header)do if v==fn then table.remove(header,i)return end end end}
 reader_ui.view.footer.addAdditionalFooterContent=function(_,fn)footer_items[#footer_items+1]=fn end
 reader_ui.view.footer.removeAdditionalFooterContent=function(_,fn)for i,v in ipairs(footer_items)do if v==fn then table.remove(footer_items,i)return end end end
@@ -452,6 +452,87 @@ Reader:onSetStatusLine()
 assert(#header==0 and #footer_items==3,"top items were lost with the top bar off")
 doc.configurable.status_line=0;Reader:onSetStatusLine()
 assert(#header==1 and #footer_items==2)
+-- Scroll mode has no top bar: switching modes moves top items down and back.
+reader_ui.view.view_mode="scroll";Reader:onSetViewMode("scroll")
+assert(#header==0 and #footer_items==3,"session time lost in scroll mode")
+reader_ui.view.view_mode="page";Reader:onSetViewMode("page")
+assert(#header==1 and #footer_items==2)
+-- Without KOReader's page number or count in the top bar, the item brings its own spacing.
+reader_ui.crelistener.page_number=0
+assert(texts(header):match("^%d+m  $"),"top item runs into the next one: '"..texts(header).."'")
+reader_ui.crelistener.page_number=1
+-- Reading times are worked out once per page turn (and at most once a minute), not on every redraw.
+do
+ local calls,saved_session=0,Reader.sessionSeconds
+ Reader.sessionSeconds=function(self,now)calls=calls+1;return plugin.sessionSeconds(self,now)end
+ Reader:installStatusItems()
+ texts(header);texts(header);texts(header)
+ assert(calls==1,"session time recomputed on every redraw: "..calls)
+ clock=clock+30;texts(header);assert(calls==1)
+ Reader:onPageUpdate(3001);texts(header);assert(calls==2,"a page turn did not update the session time")
+ clock=clock+60;texts(header);assert(calls==3,"a minute without page turns kept an old time")
+ Reader.sessionSeconds=saved_session
+end
+-- The sync state redraws the bottom bar when it changes, and only then; with nothing queued it is free.
+do
+ local footer=reader_ui.view.footer
+ local refreshes,scans=0,0
+ footer.onRefreshAdditionalContent=function()refreshes=refreshes+1 end
+ local saved_queued=Highlights.queued
+ Highlights.queued=function(...)scans=scans+1;return saved_queued(...)end
+ Reader.reader_ready=true;Reader:installStatusItems()
+ for k in pairs(highlight_store.queue or {})do highlight_store.queue[k]=nil end
+ Reader:scheduleAutoSync(false);Reader:scheduleAutoSync(false)
+ assert(refreshes==0 and scans==0,"an empty queue was scanned or redrawn")
+ Highlights.enqueue(highlight_store.queue,"reader/library/main",{{syncId="bar-1",bookSyncId="book",type="BOOKMARK",
+  colorKey="bookmark",locator="epubcfi(/6/4!/4/2/1:0)",selectedText="",createdAt=clock*1000,updatedAt=clock*1000,isDeleted=false}})
+ Reader:scheduleAutoSync(false)
+ assert(refreshes==1 and texts(footer_items):find("1 unsent",1,true),"a new unsent change was not shown")
+ Reader:scheduleAutoSync(false);assert(refreshes==1,"the bar was redrawn with nothing changed")
+ for k in pairs(highlight_store.queue)do highlight_store.queue[k]=nil end
+ Reader:scheduleAutoSync(false);assert(refreshes==2,"the bar kept showing a sent change")
+ -- In the top bar it waits for the next page turn: no whole-page redraw.
+ settings.data.status_sync="top";Reader:installStatusItems()
+ Highlights.enqueue(highlight_store.queue,"reader/library/main",{{syncId="bar-2",bookSyncId="book",type="BOOKMARK",
+  colorKey="bookmark",locator="epubcfi(/6/4!/4/2/1:0)",selectedText="",createdAt=clock*1000,updatedAt=clock*1000,isDeleted=false}})
+ Reader:scheduleAutoSync(false);assert(refreshes==2)
+ for k in pairs(highlight_store.queue)do highlight_store.queue[k]=nil end
+ settings.data.status_sync=nil;Reader:installStatusItems()
+ Highlights.queued=saved_queued;footer.onRefreshAdditionalContent=nil
+end
+-- KOReader's top bar is off by default: offered once, and a Status bar switch, both like KOReader's own.
+do
+ local shown,seen,global={},{},{}
+ local saved_show,saved_handle,saved_global=ui_manager.show,reader_ui.handleEvent,G_reader_settings
+ ui_manager.show=function(_,w)shown[#shown+1]=w end
+ reader_ui.handleEvent=function(_,event)seen[#seen+1]=event.name..":"..tostring(event.args)
+  if event.name=="SetStatusLine" then Reader:onSetStatusLine()end end
+ G_reader_settings={saveSetting=function(_,k,v)global[k]=v end}
+ settings.data.top_bar_offered=nil;settings.data.status_bar_offered=true
+ doc.configurable.status_line=1;Reader:onSetStatusLine()
+ Reader.awaiting_resume=true;Reader:offerStatusBarFix();assert(#shown==0,"top bar offered over the resume prompt")
+ Reader.awaiting_resume=false;Reader:offerStatusBarFix()
+ assert(#shown==1 and shown[1].ok_text=="Turn on","top bar not offered")
+ Reader:offerStatusBarFix();assert(#shown==1,"top bar offered twice")
+ shown[1].ok_callback()
+ assert(doc.configurable.status_line==0 and global.copt_status_line==0 and seen[#seen]=="SetStatusLine:0")
+ assert(#header==1 and #footer_items==2,"session time did not move to the top bar")
+ local switch
+ for _,entry in ipairs(Reader:statusMenu())do if entry.text=="Show top status bar (EPUB)" then switch=entry end end
+ assert(switch and switch.enabled_func() and switch.checked_func())
+ switch.callback()
+ assert(doc.configurable.status_line==1 and global.copt_status_line==1 and #header==0 and #footer_items==3)
+ switch.callback();assert(#header==1 and switch.checked_func())
+ -- Not offered without top items, or in scroll mode.
+ settings.data.top_bar_offered=nil;doc.configurable.status_line=1
+ settings.data.status_session="bottom";assert(not Reader:offerTopBar())
+ settings.data.status_session=nil;reader_ui.view.view_mode="scroll";assert(not Reader:offerTopBar())
+ assert(not switch.enabled_func())
+ reader_ui.view.view_mode="page";doc.configurable.status_line=0;Reader:onSetStatusLine()
+ settings.data.top_bar_offered=true;settings.data.status_bar_offered=nil
+ ui_manager.show,reader_ui.handleEvent,G_reader_settings=saved_show,saved_handle,saved_global
+ assert(#header==1 and #footer_items==2)
+end
 -- KOReader's default bottom bar shows one item at a time: the Vayana items are hidden behind a tap.
 do
  local footer=reader_ui.view.footer
@@ -750,6 +831,67 @@ do
  assert(fetched[2]=="m2","the interrupted batch was not retried: "..table.concat(fetched,","))
  open=false
  lfs_stub.attributes,Covers.fetch=saved_attributes,saved_fetch
+end
+
+-- Deep debug pass, 0.6.7.
+do
+ local saved_show=ui_manager.show
+ local widgets={}
+ ui_manager.show=function(_,w)widgets[#widgets+1]=w;ShownMessage=w and w.text end
+ -- The top bar choice reaches every Vayana EPUB, including ones whose own settings say off.
+ local seen={}
+ local saved_handle=reader_ui.handleEvent
+ reader_ui.handleEvent=function(_,event)seen[#seen+1]=event.name..":"..tostring(event.args)end
+ Reader.bindings[doc.file]=Reader.bindings[doc.file] or {syncId="book",fileHash="hash",sha256="sha",format="EPUB",baseline=0}
+ reader_ui.view.view_mode="page"
+ settings.data.top_bar=nil;doc.configurable.status_line=1
+ assert(not Reader:applyTopBarChoice(),"applied a top bar nobody chose")
+ settings.data.top_bar="on"
+ assert(Reader:applyTopBarChoice() and doc.configurable.status_line==0 and seen[#seen]=="SetStatusLine:0",
+  "a book opened before kept its top bar off")
+ assert(not Reader:applyTopBarChoice(),"re-applied an unchanged top bar")
+ local binding=Reader.bindings[doc.file];Reader.bindings[doc.file]=nil
+ settings.data.top_bar="off";assert(not Reader:applyTopBarChoice(),"changed a book outside Vayana")
+ Reader.bindings[doc.file]=binding
+ assert(Reader:applyTopBarChoice() and doc.configurable.status_line==1)
+ -- Choosing in Vayana is remembered; a choice made means no offer.
+ settings.data.top_bar_offered=nil
+ assert(not Reader:offerTopBar(),"offered the top bar after a choice was made")
+ settings.data.top_bar=nil;doc.configurable.status_line=0
+ reader_ui.handleEvent=saved_handle
+ Reader:onSetStatusLine()
+ -- Wi-Fi off waits for a background download that outlasts the closing upload, then goes off.
+ local network=package.loaded["ui/network/manager"]
+ local off,wifi_on=0,true
+ network.isWifiOn=function()return wifi_on end
+ network.disableWifi=function()off=off+1;wifi_on=false end
+ settings.data.wifi_off_after_close=true
+ Reader:background("test-download",function()return 1 end,function()end)
+ local download=pid
+ Reader.reader_ready=true;Reader:onCloseDocument();run(5)
+ assert(off==0,"Wi-Fi went off during a download")
+ finish(download)
+ assert(off==1,"Wi-Fi stayed on after the download finished")
+ settings.data.wifi_off_after_close=nil;network.isWifiOn,network.disableWifi=nil,nil
+ -- A clean Download all closes its message by itself; one with failures waits for a tap.
+ Reader:finishBulk("books",{done=3,failed=0,total=3})
+ assert(widgets[#widgets].timeout==5,"a clean finish needs a tap")
+ Reader:finishBulk("books",{done=2,failed=1,total=3})
+ assert(widgets[#widgets].timeout==nil,"a finish with failures closed by itself")
+ -- Stopping Download all covers removes partial cover files.
+ local lfs_stub=package.loaded["libs/libkoreader-lfs"]
+ local saved_attributes=lfs_stub.attributes
+ lfs_stub.attributes=function(path,key)if key=="mode" and files[path] then return "file" end;return saved_attributes(path,key)end
+ local cover={syncId="cv",title="Cover",format="EPUB",coverAsset={id="cover_asset_id_ffxx",sha256=string.rep("f",64),sizeBytes=100}}
+ Reader.state={commit="c",library={cover}}
+ settings.data.bulk_download="covers";Reader:runBulk()
+ local target=Covers.path(Reader.cover_dir,cover,Protocol)
+ files[target..".encrypted.part"]="x";files[target..".tmp"]="x"
+ Reader:stopBulk();run(1)
+ assert(files[target..".encrypted.part"]==nil and files[target..".tmp"]==nil,"partial cover files were left behind")
+ lfs_stub.attributes=saved_attributes
+ Reader.state=nil
+ ui_manager.show=saved_show
 end
 
 dofile,io.open,os.remove,os.time=saved_dofile,saved_open,saved_remove,saved_time

@@ -360,6 +360,10 @@ function Vayana:isDownloaded(path)
     return lfs.attributes(path,"mode") == "file"
 end
 
+function Vayana:storageUsage()
+    return Library.storageText(Library.storageBytes(lfs, {self.book_dir, self.cache_dir}))
+end
+
 function Vayana:coverPath(book)
     local path=Covers.path(self.cover_dir,book,Protocol)
     if path and lfs.attributes(path,"mode")=="file" then return path end
@@ -479,14 +483,17 @@ function Vayana:background(name,task,done,timeout,stopped)
         if os.time()-worker.started>(timeout or 600) then
             self:stopBackground(name)
             done(nil,false,"The operation timed out. Please retry.")
+            self:maybeTurnOffWifi()
             return
         end
         if not ffiutil.isSubProcessDone(pid) then UIManager:scheduleIn(1,worker.poll);return end
         local output=ffiutil.readAllFromFD(fd);worker.fd=nil
         if background[name]==worker then background[name]=nil end
         local parsed,envelope=pcall(json.decode,output or "")
-        if not parsed or type(envelope)~="table" then done(nil,false,"The operation did not return a valid result. Please retry.");return end
-        done(envelope.result,envelope.ok==true,envelope.reason)
+        if not parsed or type(envelope)~="table" then done(nil,false,"The operation did not return a valid result. Please retry.")
+        else done(envelope.result,envelope.ok==true,envelope.reason) end
+        -- A download that outlasted the closing upload: Wi-Fi can go off now if that was asked for.
+        self:maybeTurnOffWifi()
     end
     UIManager:scheduleIn(1,worker.poll)
     return true
@@ -937,7 +944,9 @@ function Vayana:finishBulk(kind, result)
     self.settings:delSetting("bulk_download")
     self.settings:flush()
     os.remove(self:bulkProgressPath())
-    self:message(Bulk.summary(result, kind))
+    -- A clean finish closes by itself (it may arrive mid-page); anything to act on stays until tapped.
+    local clean = type(result) == "table" and (tonumber(result.failed) or 0) == 0 and not result.stopped
+    UIManager:show(InfoMessage:new{ text = Bulk.summary(result, kind), timeout = clean and 5 or nil })
     self:maybeTurnOffWifi()
 end
 
@@ -1019,7 +1028,10 @@ function Vayana:runBulk()
     end, 3 * 3600, function()
         -- Sleep, lock or Stop: remove partial files. The saved request (if any) resumes it later.
         for _, book in ipairs(wanted) do
-            if type(book.fileAsset) == "table" and book.fileAsset.sha256 then
+            if kind == "covers" then
+                local target = Covers.path(self.cover_dir, book, Protocol)
+                if target then os.remove(target .. ".encrypted.part");os.remove(target .. ".plain.part");os.remove(target .. ".tmp") end
+            elseif type(book.fileAsset) == "table" and book.fileAsset.sha256 then
                 local encrypted, partial = self:partPaths(book, ".bulk")
                 os.remove(encrypted);os.remove(partial)
             end
@@ -1157,15 +1169,16 @@ function Vayana:statusSync()
     local entry=file and position_queue[file]
     if entry and entry.blocked then return entry.blocked=="conflict" and "Review position" or "Refresh book" end
     if self.settings:readSetting("auto_sync_error") or self.settings:readSetting("highlight_error") then return "Sync retrying" end
-    local unsent=Highlights.queued(highlight_queue,AutoSync.repository(session))
+    -- Usually nothing waits: answer without building the repository key or walking the queue.
+    local unsent=next(highlight_queue)~=nil and Highlights.queued(highlight_queue,AutoSync.repository(session)) or 0
     if unsent>0 then return unsent.." unsent" end
     return ""
 end
 
 local STATUS_ITEMS={
-    {key="status_session",default="top",label="Session time",
+    {key="status_session",default="top",label="Session time",timed=true,
         text=function(self,now)return shortMinutes(self:sessionSeconds(now))end},
-    {key="status_today",default="bottom",label="Today's reading",
+    {key="status_today",default="bottom",label="Today's reading",timed=true,
         text=function(self,now)return "Today "..shortMinutes(self:todaySeconds(now))end},
     {key="status_sync",default="bottom",label="Sync state",text=function(self)return self:statusSync()end},
 }
@@ -1176,18 +1189,85 @@ function Vayana:statusPlace(item)
     return STATUS_PLACES[self.settings:readSetting(item.key,item.default)] or item.default
 end
 
--- KOReader's top bar: the EPUB engine's status line, in page mode only.
-function Vayana:headerAvailable()
+-- KOReader's top bar ("Alt status bar"): the EPUB engine's status line, in page mode only. It is
+-- off by default in KOReader; top items then show at the bottom.
+function Vayana:topBarSupported()
     local ui=self.ui
     return ui.crelistener~=nil and ui.crelistener.addAdditionalHeaderContent~=nil and ui.document~=nil
-        and type(ui.document.configurable)=="table" and ui.document.configurable.status_line==0
-        and ui.view~=nil and ui.view.view_mode=="page"
+        and type(ui.document.configurable)=="table" and ui.view~=nil and ui.view.view_mode=="page"
+end
+
+function Vayana:headerAvailable()
+    return self:topBarSupported() and self.ui.document.configurable.status_line==0
+end
+
+-- What KOReader's own Alt status bar switch does (bottom menu, gear tab), and, like its "set as
+-- default", for books opened later too. 0 means on, 1 off: the engine's convention.
+function Vayana:setTopBar(on)
+    if not self:topBarSupported() then return false end
+    local value=on and 0 or 1
+    self.ui.document.configurable.status_line=value
+    self.ui:handleEvent(Event:new("SetStatusLine",value))
+    if G_reader_settings then G_reader_settings:saveSetting("copt_status_line",value) end
+    -- KOReader stores the top bar in each book's own settings once it has been opened, so its default
+    -- reaches only new books. Vayana remembers the choice and applies it to every Vayana EPUB.
+    self.settings:saveSetting("top_bar",on and "on" or "off")
+    self.settings:flush()
+    return true
+end
+
+function Vayana:applyTopBarChoice()
+    local choice=self.settings:readSetting("top_bar")
+    if (choice~="on" and choice~="off") or not self:currentBinding() or not self:topBarSupported() then return false end
+    local value=choice=="on" and 0 or 1
+    if self.ui.document.configurable.status_line==value then return false end
+    self.ui.document.configurable.status_line=value
+    self.ui:handleEvent(Event:new("SetStatusLine",value))
+    return true
+end
+
+function Vayana:hasTopItems()
+    for _,item in ipairs(STATUS_ITEMS)do if self:statusPlace(item)=="top" then return true end end
+    return false
+end
+
+-- Asked once, on the first Vayana EPUB with top items while KOReader's top bar is off.
+function Vayana:offerTopBar()
+    if self.settings:readSetting("top_bar_offered") or self.settings:readSetting("top_bar")
+        or self.awaiting_resume or not self:topBarSupported()
+        or self:headerAvailable() or not self:currentBinding() or not self:hasTopItems() then return false end
+    self.settings:saveSetting("top_bar_offered",true)
+    self.settings:flush()
+    UIManager:show(ConfirmBox:new{
+        text="KOReader's top status bar is off, so Vayana's session reading time shows at the bottom with the other items."
+            .."\n\nTurn on the top status bar? KOReader shows its own top-bar items there too, such as the time and battery."
+            .."\n\nYou can change this later under Vayana → Status bar.",
+        ok_text="Turn on", cancel_text="Not now",
+        ok_callback=function()self:setTopBar(true)end,
+    })
+    return true
 end
 
 function Vayana:refreshStatusBars()
     if not UIManager.broadcastEvent then return end
     UIManager:broadcastEvent(Event:new("UpdateHeader"))
     UIManager:broadcastEvent(Event:new("RefreshAdditionalContent"))
+end
+
+-- The sync state changes after uploads, failures and new highlights, not only on page turns. When it
+-- does and it is in the bottom bar, only that bar is redrawn (a small partial refresh); the top bar
+-- is left alone, since KOReader redraws the whole page to update it.
+function Vayana:statusChanged()
+    if not self.reader_ready or not self.status_funcs or #self.status_funcs==0 then return end
+    local ok,text=pcall(self.statusSync,self)
+    if not ok or text==self.shown_sync then return end
+    self.shown_sync=text
+    local bottom=false
+    for _,item in ipairs(STATUS_ITEMS)do
+        if item.key=="status_sync" and self:statusPlace(item)=="bottom" then bottom=true end
+    end
+    local footer=self.ui.view and self.ui.view.footer
+    if bottom and footer and footer.onRefreshAdditionalContent then pcall(footer.onRefreshAdditionalContent,footer) end
 end
 
 function Vayana:removeStatusItems()
@@ -1208,9 +1288,27 @@ function Vayana:installStatusItems()
     for _,item in ipairs(STATUS_ITEMS)do
         local where=self:statusPlace(item)
         if where=="top" and not self:headerAvailable() then where="bottom" end
+        -- KOReader asks for the text on every bar redraw (page turns, the clock each minute, menus,
+        -- battery changes, and more than once per render to fit the width). Reading times change
+        -- with page turns, so they are worked out once per page and at most once a minute otherwise.
+        local cached,cached_epoch,cached_at
         local fn=function()
-            local ok,text=pcall(item.text,self,os.time())
-            return ok and text or ""
+            local now=os.time()
+            local text
+            if item.timed and cached and cached_epoch==self.status_epoch and now>=cached_at and now-cached_at<60 then
+                text=cached
+            else
+                local ok,value=pcall(item.text,self,now)
+                text=ok and value or ""
+                if item.timed then cached,cached_epoch,cached_at=text,self.status_epoch,now end
+            end
+            -- KOReader spaces top-bar items only when it shows the page number or count; otherwise
+            -- Vayana's text would run into the next item or the percentage ("3m45%").
+            if where=="top" and text~="" then
+                local listener=self.ui.crelistener
+                if not (listener and (listener.page_number==1 or listener.page_count==1)) then text=text.."  " end
+            end
+            return text
         end
         if where=="top" then
             self.ui.crelistener:addAdditionalHeaderContent(fn)
@@ -1220,6 +1318,8 @@ function Vayana:installStatusItems()
             self.status_funcs[#self.status_funcs+1]={where=where,fn=fn}
         end
     end
+    local ok,text=pcall(self.statusSync,self)
+    self.shown_sync=ok and text or nil
     self:refreshStatusBars()
 end
 
@@ -1259,7 +1359,11 @@ end
 
 -- Asked once, on the first Vayana book whose items would be hidden; never over the resume prompt.
 function Vayana:offerStatusBarFix()
-    if self.settings:readSetting("status_bar_offered") or self.awaiting_resume or not self:bottomItemsHidden() then return end
+    -- One question per book: the top bar is offered when the bottom bar needs nothing.
+    if self.settings:readSetting("status_bar_offered") or self.awaiting_resume or not self:bottomItemsHidden() then
+        self:offerTopBar()
+        return
+    end
     self.settings:saveSetting("status_bar_offered",true)
     self.settings:flush()
     UIManager:show(ConfirmBox:new{
@@ -1285,6 +1389,10 @@ function Vayana:statusMenu()
                 self:installStatusItems()
             end}
     end
+    items[#items+1]={text="Show top status bar (EPUB)",keep_menu_open=true,
+        enabled_func=function()return self:topBarSupported()end,
+        checked_func=function()return self:headerAvailable()end,
+        callback=function()self:setTopBar(not self:headerAvailable())end}
     local function footerSettings()local f=self.ui.view and self.ui.view.footer;return f and type(f.settings)=="table" and f.settings end
     items[#items+1]={text="Show all bottom bar items at once",keep_menu_open=true,
         enabled_func=function()return footerSettings() and true or false end,
@@ -1293,7 +1401,8 @@ function Vayana:statusMenu()
     items[#items+1]={text="About these items",keep_menu_open=true,callback=function()
         self:message("Tap an item to move it between the top bar, the bottom bar and off.\n\n"
             .."Top items show in KOReader's top status bar (the Alt status bar) in EPUBs in page mode; "
-            .."when it is off, or in PDFs, they show at the bottom instead. Bottom items show as the "
+            .."when it is off, or in PDFs, they show at the bottom instead. Show top status bar turns it on "
+            .."for this book and books you open later. Bottom items show as the "
             .."status bar's External content item, which you can move with its Arrange items setting. "
             .."KOReader shows one bottom item at a time unless Show all bottom bar items at once is on.\n\n"
             .."Session and today's time count page turns only, and update as you turn pages. "
@@ -1302,11 +1411,13 @@ function Vayana:statusMenu()
     return items
 end
 
--- Turning KOReader's top bar on or off moves top items between the bars.
+-- Turning KOReader's top bar on or off, or switching page and scroll mode (scroll mode has no top
+-- bar), moves top items between the bars.
 function Vayana:onSetStatusLine()
     if not self.reader_ready then return end
     UIManager:nextTick(function()self:installStatusItems()end)
 end
+Vayana.onSetViewMode=Vayana.onSetStatusLine
 
 -- Reading light ---------------------------------------------------------------------------------
 -- On opening a book and on waking with a book open, the front light is set to one level
@@ -1394,6 +1505,7 @@ function Vayana:onReaderReady()
     self:rememberObservedPosition()
     self:scheduleAutoSync(false)
     self:scheduleHighlightPull()
+    pcall(self.applyTopBarChoice,self)
     pcall(self.installStatusItems,self)
     -- Later than the resume prompt below, which comes first.
     UIManager:scheduleIn(2,function()if self.reader_ready and self.ui.document then pcall(self.offerStatusBarFix,self)end end)
@@ -1611,6 +1723,8 @@ end
 -- Runs after every page turn: an upload already scheduled is the common case, so check that first,
 -- and test the queues for anything pending without building or sorting them.
 function Vayana:scheduleAutoSync(final)
+    -- Called after anything that changes what waits to upload: keep the sync state on screen current.
+    self:statusChanged()
     if auto_task and not final then return end
     if suspended or position_prompt or not session or not self:autoEnabled() or auto_worker then return end
     local repository=AutoSync.repository(session)
@@ -1636,7 +1750,7 @@ function Vayana:stopAutomaticWorker()
         collect=function()
             if ffiutil.isSubProcessDone(worker.pid) then
                 if worker.fd then ffiutil.readAllFromFD(worker.fd);worker.fd=nil end
-                if auto_worker==worker then auto_worker=nil;self:scheduleAutoSync(false) end
+                if auto_worker==worker then auto_worker=nil;self:scheduleAutoSync(false);self:maybeTurnOffWifi() end
             else UIManager:scheduleIn(1,collect) end
         end
         UIManager:scheduleIn(1,collect)
@@ -1810,6 +1924,7 @@ end
 function Vayana:onPageUpdate(page)
     if suspended or page==nil or self.last_observed_page==page then return end
     self.last_observed_page=page
+    self.status_epoch=(self.status_epoch or 0)+1
     if self.reader_ready and not self.awaiting_resume and not self.suppress_capture then
         self.reading_paused=false
         self:startReadingTimer();self:checkpointReadingTime(true,false)

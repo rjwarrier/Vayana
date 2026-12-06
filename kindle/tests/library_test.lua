@@ -39,4 +39,29 @@ test("download progress text",function()
  assert(Library.progress(1048576,4194304)=="25%  (1.0 of 4.0 MB)")
  assert(Library.progress(9e9,1048576)=="100%  (1.0 of 1.0 MB)" and Library.progress(nil,1)=="")
 end)
+test("storage includes actual books, sidecars, cache and partial files once",function()
+ local files={
+  ["/books"]={mode="directory"},["/books/book.epub"]={mode="file",size=1048576},
+  ["/books/book.sdr"]={mode="directory"},["/books/book.sdr/metadata.lua"]={mode="file",size=200},
+  ["/books/link"]={mode="link",size=100},["/cache"]={mode="directory"},
+  ["/cache/cover.png"]={mode="file",size=300},["/cache/download.part"]={mode="file",size=400},
+ }
+ local children={["/books"]={".","..","book.epub","book.sdr","link"},["/books/book.sdr"]={"metadata.lua"},
+  ["/cache"]={"cover.png","download.part"}}
+ local fs={symlinkattributes=function(path)return files[path],"missing",2 end,
+  dir=function(path)local i=0;return function()i=i+1;return children[path][i]end end}
+ assert(Library.storageBytes(fs,{"/books","/cache","/books"})==1049476)
+ assert(Library.storageBytes(fs,{"/missing"})==0)
+ fs.dir=function()error("Permission denied")end
+ assert(Library.storageBytes(fs,{"/books"})==nil,"unreadable storage was shown as empty")
+ fs.symlinkattributes=function()return nil,"Permission denied",13 end
+ assert(Library.storageBytes(fs,{"/books"})==nil)
+end)
+test("storage text units and unavailable state",function()
+ assert(Library.storageText(0)=="0 B on Kindle")
+ assert(Library.storageText(1024)=="1.0 KB on Kindle")
+ assert(Library.storageText(2621440)=="2.5 MB on Kindle")
+ assert(Library.storageText(1610612736)=="1.5 GB on Kindle")
+ assert(Library.storageText(nil)=="Storage unavailable")
+end)
 print("PASS: "..count.." library presentation tests")

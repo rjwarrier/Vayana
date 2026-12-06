@@ -1,11 +1,13 @@
 -- Full-screen container with recording stand-ins for KOReader widgets.
 local closed,dirty={},0
+local freed_bars,freed_tables=0,0
 local function widget(kind)
  return {new=function(_,args)args=args or {};args.kind=kind;return args end}
 end
 package.loaded["ffi/blitbuffer"]={COLOR_WHITE="white"}
 package.loaded["ui/widget/buttontable"]={new=function(_,args)args.kind="table"
- args.getSize=function()return {h=#args.buttons*40}end;args.button_by_id={};return args end}
+ args.getSize=function()return {h=#args.buttons*40}end;args.button_by_id={}
+ args.free=function()freed_tables=freed_tables+1 end;return args end}
 package.loaded["device"]={screen={getWidth=function()return 1072 end,getHeight=function()return 1448 end,
  scaleBySize=function(_,n)return n end},hasKeys=function()return false end,isTouchDevice=function()return true end,input={group={}}}
 package.loaded["ui/widget/focusmanager"]={extend=function(_,class)
@@ -15,13 +17,15 @@ package.loaded["ui/widget/focusmanager"]={extend=function(_,class)
 package.loaded["ui/widget/container/framecontainer"]=widget("frame")
 package.loaded["ui/geometry"]={new=function(_,args)return args end}
 package.loaded["ui/gesturerange"]={new=function(_,args)return args end}
-package.loaded["ui/widget/titlebar"]={new=function(_,args)args.kind="titlebar";args.getHeight=function()return 100 end;return args end}
+package.loaded["ui/widget/titlebar"]={new=function(_,args)args.kind="titlebar";args.getHeight=function()return 100 end
+ args.free=function()freed_bars=freed_bars+1 end;return args end}
 package.loaded["ui/uimanager"]={close=function(_,w)closed[#closed+1]=w end,setDirty=function()dirty=dirty+1 end}
 package.loaded["ui/widget/verticalgroup"]=widget("vgroup")
 package.loaded["ui/widget/verticalspan"]=widget("vspan")
 local F=LoadFullScreen()
 assert(F.contentWidth()==1072-16 and F.availableHeight("Vayana","0 books")==1448-100-16)
 assert(F.measure({{},{},{}})==120)
+assert(freed_bars==1 and freed_tables==1,"temporary measurement widgets were not freed")
 local events={}
 local page=F:new{title="Vayana",subtitle="3 books",buttons={{{text="A"}}},
  close_callback=function()events.closed=true end,next_page=function()events.next=true end,previous_page=function()events.previous=true end}

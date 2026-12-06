@@ -29,7 +29,7 @@ function H.show(controller, books, library, memo)
     controller.library_view=state
     local Page=controller.panel_class or fullScreen()
     if not memo or memo.books~=books then
-        memo={books=books,views={}}
+        memo={books=books,views={},storage=controller.storageUsage and controller:storageUsage()}
         local downloaded={}
         for _,book in ipairs(books) do
             local path=controller:bookPath(book)
@@ -48,6 +48,8 @@ function H.show(controller, books, library, memo)
         return memo.views[key]
     end
     local filtered=selected()
+    local subtitle=#filtered..(#filtered==1 and " book" or " books")
+    if memo.storage then subtitle=subtitle.." · "..memo.storage end
     local panel
     local function close(keep_paused)
         if panel then UIManager:close(panel);panel=nil end
@@ -122,12 +124,14 @@ function H.show(controller, books, library, memo)
 
     -- Full screen: as many card rows as fit below the header, measured once per layout and screen size.
     local function fittedPageSize()
+        -- The native subtitle is single-line, so its changing text does not change the height.
+        -- Keep measurements only for this open screen, not forever for every storage total/query.
         local key=state.layout..":"..#header..":"..Screen:getWidth().."x"..Screen:getHeight()
-        state.fit=state.fit or {}
-        if state.fit[key] then return state.fit[key] end
+        memo.fit=memo.fit or {}
+        if memo.fit[key] then return memo.fit[key] end
         local sample=books[1]
         if not sample then return columns end
-        local available=Page.availableHeight("Vayana","0 books")
+        local available=Page.availableHeight("Vayana",subtitle)
         local function measure(card_rows)
             local rows={}
             for _,row in ipairs(header)do rows[#rows+1]=row end
@@ -146,8 +150,8 @@ function H.show(controller, books, library, memo)
             card_rows=1+math.floor((available-first)/step)
             while card_rows>1 and measure(card_rows)>available do card_rows=card_rows-1 end
         end
-        state.fit[key]=card_rows*columns
-        return state.fit[key]
+        memo.fit[key]=card_rows*columns
+        return memo.fit[key]
     end
     local page_size=(Page and Page.measure) and fittedPageSize() or (state.layout=="list" and 5 or 4)
     local visible,page,pages=library.page(filtered,state.page,page_size)
@@ -168,7 +172,7 @@ function H.show(controller, books, library, memo)
     rows[#rows+1]=footer(page,pages)
 
     if Page then
-        panel=Page:new{title="Vayana",subtitle=#filtered..(#filtered==1 and " book" or " books"),buttons=rows,
+        panel=Page:new{title="Vayana",subtitle=subtitle,buttons=rows,
             close_callback=function()
                 panel=nil
                 if controller.onReadingResumed then controller:onReadingResumed()end
@@ -176,7 +180,7 @@ function H.show(controller, books, library, memo)
             next_page=function()if page<pages then state.page=page+1;redraw()end end,
             previous_page=function()if page>1 then state.page=page-1;redraw()end end}
     else
-        panel=ButtonDialog:new{title="VAYANA   ·   "..#filtered.." books",title_face=Font:getFace("tfont",26),
+        panel=ButtonDialog:new{title="VAYANA   ·   "..#filtered.." books"..(memo.storage and ("\n"..memo.storage) or ""),title_face=Font:getFace("tfont",26),
             use_info_style=false,width=Screen:getWidth()-Screen:scaleBySize(12),buttons=rows,
             tap_close_callback=close}
     end

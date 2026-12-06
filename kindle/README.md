@@ -4,6 +4,8 @@ This preview adds a small Vayana library and sync panel to KOReader on Kindle. K
 
 ## Current target
 
+The library subtitle shows the storage used on the Kindle by Vayana's downloaded books and cache (covers, sync slices and temporary downloads). Book sidecars in the Vayana download folder are included. This is local file size, not RAM or the size of the cloud library; KOReader itself and its other books are excluded. It refreshes when you reopen the library, and stays the same while paging or filtering. An unreadable folder shows **Storage unavailable**.
+
 Kindle Paperwhite 3, firmware 5.16.2.1.1, with a confirmed jailbreak and KOReader. EPUB position exchange needs KOReader's newer `getEPubCFI` / `getPageEPubCFI` APIs. The installed stable v2026.07.1 lacks these. The user approved installing official nightly `v2026.07.2-362-g98d22cc_2026-11-29_kindlepw2`; its archive checksum and installed files were verified. A complete stable backup remains under ignored `build/kindle/backups/koreader-stable-v2026.07.1/`.
 
 ## Focused library interface (0.4.3 preview)
@@ -108,6 +110,32 @@ The Java generator uses a public dummy passphrase and token, never the user's cr
 Fixed manual-send queue acknowledgement, preserving a later page turn while acknowledging an earlier send. Background workers retry after launch failures/timeouts. Locking the connection cancels its authenticated worker; late network/page events cannot restart work while suspended. Newer Android reading dispositions, restarts and read-next state merge using their independent clocks. Queue identity checks prevent an old repository/book from leaking its conflict or baseline into a replacement. The native self-check now exercises random session-ID generation as well as crypto and ZIP fixtures.
 
 Regression checks cover these failures, Android active-interval compatibility, offline checkpointing, concurrent page turns, deletion/reset handling and atomic publication. All host checks pass. A live Kindle-to-Android sync and the extended native self-check still need on-device confirmation.
+
+## Debug pass, 0.6.7
+
+- **Top bar in every Vayana book.** KOReader keeps the top bar setting separately for each book you have opened, so turning it on in one book left it off in books you had opened before. Vayana now remembers your choice (from its offer or **Status bar → Show top status bar (EPUB)**) and applies it to every Vayana EPUB when it opens. Other books keep KOReader's own setting.
+- **Wi-Fi off after closing a book** now also waits for, and then turns off after, a download that was still running (books you're reading, covers, Download all), and after an upload that timed out. Before, Wi-Fi stayed on in those cases.
+- **Download all covers** removes partial cover files straight away when stopped or interrupted by sleep.
+- A **Download all** that finished cleanly shows its result briefly and closes by itself, so it doesn't interrupt reading; a result with failures still waits for a tap.
+
+## Status bar optimization, 0.6.6
+
+- **Less work per redraw.** KOReader redraws its bars on page turns, every minute for the clock, and when menus open or close. Vayana's reading times are now worked out once per page turn (and at most once a minute), not on every redraw.
+- **Sync state updates by itself.** After an upload finishes, a failure, or a new highlight, the bottom bar's sync state updates straight away with a small partial refresh, instead of waiting for your next page turn. If you moved **Sync state** to the top bar, it still updates on the next page turn, because refreshing the top bar redraws the whole page.
+
+## Top bar fixes, 0.6.5
+
+- Vayana's top-bar text no longer runs into the next item (for example "3m45%") when KOReader's top bar shows no page number or page count.
+- Switching between page and scroll mode moves **Session time** to the bottom bar and back; before, it disappeared in scroll mode until the book was reopened.
+
+## Top status bar, 0.6.4
+
+KOReader's top status bar (its **Alt status bar**) is off by default, so Vayana's session time showed at the bottom with everything else. Now:
+
+- The first time you open a Vayana EPUB with the top bar off, Vayana offers to **turn it on**, once.
+- **Tools → Vayana → Status bar → Show top status bar (EPUB)** turns it on or off at any time. It works like KOReader's own switch (bottom menu, gear tab, **Alt status bar**) and also applies to books you open later.
+
+With it on, **Session time** shows at the top by default, next to KOReader's own top-bar items such as time and battery; KOReader's **Status bar** settings choose those. Move any Vayana item between top, bottom and off in the same **Status bar** menu. PDFs and scroll mode have no top bar, so top items show at the bottom there.
 
 ## Covers while the library is open, and a debug pass, 0.6.3
 
