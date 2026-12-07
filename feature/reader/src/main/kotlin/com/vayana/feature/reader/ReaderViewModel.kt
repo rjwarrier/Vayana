@@ -248,6 +248,12 @@ class ReaderViewModel @Inject constructor(
     val settings: StateFlow<SettingsSnapshot> = settingsRepository.snapshot
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsSnapshot())
 
+    private val systemDarkTheme = MutableStateFlow(
+        appContext.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES,
+    )
+
+    fun updateSystemDarkTheme(dark: Boolean) { systemDarkTheme.value = dark }
+
     // How fast this reader reads against the engine's fixed estimate, learned from their own page turns.
     private val paceTracker = ReadingPaceTracker(System::currentTimeMillis)
     private val paceTotals = MutableStateFlow<ReadingPaceTotals?>(null)
@@ -279,7 +285,8 @@ class ReaderViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** [settings] with this book's overrides layered on top - what the reader actually renders with and the Style panel shows. */
-    val effectiveSettings: StateFlow<SettingsSnapshot> = combine(settings, _bookStyleOverride, _pdfBookPreferences) { snapshot, override, pdf ->
+    val effectiveSettings: StateFlow<SettingsSnapshot> = combine(settings, _bookStyleOverride, _pdfBookPreferences, systemDarkTheme) { raw, override, pdf, dark ->
+        val snapshot = raw.withResolvedAppTheme(dark)
         val styled = if (override == null) snapshot else snapshot.copy(
                 readerFontSizePercent = override.fontSizePercent ?: snapshot.readerFontSizePercent,
                 readerLineHeight = override.lineHeight ?: snapshot.readerLineHeight,
@@ -2219,6 +2226,10 @@ private val SettingsSnapshot.selectedImportedFont
 
 private val SettingsSnapshot.readerFontFamilyCss: String
     get() = if (selectedImportedFont != null) "'VayanaImportedReaderFont', serif" else readerFontFamily.cssFamily
+
+/** Resolve a system-linked app theme for renderer and chrome without modifying the persisted preference. */
+internal fun SettingsSnapshot.withResolvedAppTheme(dark: Boolean): SettingsSnapshot =
+    if (themeMode == ThemeMode.SYSTEM) copy(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT) else this
 
 internal fun SettingsSnapshot.toBookStyle(pdfRotationDegrees: Int = 0): BookStyle = BookStyle(
     fontSizePercent = readerFontSizePercent,

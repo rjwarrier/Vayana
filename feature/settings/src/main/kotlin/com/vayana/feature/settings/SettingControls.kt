@@ -1,51 +1,45 @@
 package com.vayana.feature.settings
 
-import java.time.format.FormatStyle
-import java.time.format.DateTimeFormatter
-import java.time.LocalTime
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.vayana.core.datastore.settings.BooleanSetting
 import com.vayana.core.datastore.settings.ChoiceSetting
 import com.vayana.core.datastore.settings.FloatSetting
@@ -53,137 +47,146 @@ import com.vayana.core.datastore.settings.IntSetting
 import com.vayana.core.datastore.settings.Setting
 import com.vayana.core.datastore.settings.SettingsRegistry
 import com.vayana.core.datastore.settings.StringSetting
-import com.vayana.core.designsystem.theme.vayanaAnimateContentSize
-import com.vayana.core.designsystem.theme.vayanaFadeIn
-import com.vayana.core.designsystem.theme.vayanaFadeOut
-import com.vayana.core.designsystem.theme.vayanaScaleIn
-import com.vayana.core.designsystem.theme.vayanaScaleOut
-import com.vayana.core.designsystem.theme.vayanaTween
+import com.vayana.core.designsystem.theme.DisplayProfile
+import com.vayana.core.designsystem.theme.LocalDisplayProfile
 import com.vayana.core.designsystem.tokens.Paddings
 import com.vayana.core.designsystem.tokens.Radii
 import com.vayana.core.designsystem.tokens.Sizes
 import com.vayana.core.designsystem.tokens.Spacing
-import com.vayana.core.designsystem.tokens.Strokes
 import com.vayana.core.resources.R
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/** A single semantic toggle target; other values open a focused, cancelable editor. */
 @Composable
 internal fun SettingRow(
     setting: Setting<out Any>,
     value: Any,
     onUpdate: (Setting<Any>, Any) -> Unit,
-    onReset: (Setting<out Any>) -> Unit,
+    onEdit: (Setting<out Any>) -> Unit,
 ) {
-    val isModified = value != setting.defaultValue
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .vayanaAnimateContentSize(),
+    val toggle = setting is BooleanSetting
+    val summary = if (toggle && setting.subtitleRes != null) stringResource(setting.subtitleRes!!) else settingValueLabel(setting, value)
+    val action = if (toggle) {
+        Modifier.toggleable(value = value as Boolean, role = Role.Switch, onValueChange = { onUpdate(setting.asAny(), it) })
+    } else {
+        Modifier.clickable { onEdit(setting) }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().then(action)
+            .heightIn(min = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget)
+            .padding(Paddings.card),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(Paddings.card),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(setting.titleRes),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                setting.subtitleRes?.let { subtitleRes ->
-                    Text(
-                        text = stringResource(subtitleRes),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                AnimatedVisibility(
-                    visible = isModified,
-                    enter = vayanaScaleIn(initialScale = 0.9f) + vayanaFadeIn(),
-                    exit = vayanaScaleOut(targetScale = 0.9f) + vayanaFadeOut(),
-                ) {
-                    IconButton(onClick = { onReset(setting) }) {
-                        Icon(
-                            imageVector = Icons.Outlined.RestartAlt,
-                            contentDescription = stringResource(R.string.settings_reset_one_content_description),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-                if (setting is BooleanSetting) {
-                    Switch(
-                        checked = value as Boolean,
-                        onCheckedChange = { onUpdate(setting.asAny(), it) },
-                    )
-                }
-            }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(stringResource(setting.titleRes), style = MaterialTheme.typography.bodyLarge)
+            Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        when (setting) {
-            is BooleanSetting -> Unit
-            is IntSetting -> IntSettingControl(setting = setting, value = value as Int, onUpdate = { onUpdate(setting.asAny(), it) })
-            is FloatSetting -> FloatSettingControl(setting = setting, value = value as Float, onUpdate = { onUpdate(setting.asAny(), it) })
-            is StringSetting -> StringSettingControl(setting = setting, value = value as String, onUpdate = { onUpdate(setting.asAny(), it) })
-            is ChoiceSetting<*> -> ChoiceSettingControl(setting = setting, value = value, onUpdate = { onUpdate(setting.asAny(), it) })
-        }
+        if (toggle) Switch(checked = value as Boolean, onCheckedChange = null)
     }
 }
 
 @Composable
-private fun IntSettingControl(setting: IntSetting, value: Int, onUpdate: (Int) -> Unit) {
-    val display = setting.intDisplay()
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = Paddings.card, end = Paddings.card, bottom = Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = display(setting.range.first),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Surface(
-                shape = RoundedCornerShape(Radii.full),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ) {
-                Text(
-                    text = display(value),
-                    modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
-                    style = MaterialTheme.typography.labelMedium,
-                )
+internal fun settingValueLabel(setting: Setting<out Any>, value: Any): String = when (setting) {
+    is BooleanSetting -> stringResource(if (value as Boolean) R.string.settings_value_on else R.string.settings_value_off)
+    is ChoiceSetting<*> -> setting.options.firstOrNull { it.value == value }?.let { stringResource(it.labelRes) } ?: value.toString()
+    is IntSetting -> when (setting) {
+        SettingsRegistry.ReaderFontSize -> stringResource(R.string.settings_value_percent, value as Int)
+        SettingsRegistry.ReaderSideMargin, SettingsRegistry.ReaderWarmLight, SettingsRegistry.FinishedPercent -> stringResource(R.string.settings_value_percent, value as Int)
+        SettingsRegistry.ReaderBrightness -> if (value == 0) stringResource(R.string.settings_theme_mode_system) else stringResource(R.string.settings_value_percent, value as Int)
+        SettingsRegistry.DailyReadingGoalMinutes -> stringResource(R.string.settings_value_minutes, value as Int)
+        SettingsRegistry.EinkRefreshEveryPages, SettingsRegistry.ReadingAutoSyncEveryPages -> if (value == 0) stringResource(R.string.settings_value_off) else stringResource(R.string.settings_value_pages, value as Int)
+        SettingsRegistry.ReaderHeaderGap, SettingsRegistry.ReaderFooterGap -> stringResource(R.string.settings_value_dp, value as Int)
+        else -> setting.intDisplay()(value as Int)
+    }
+    is FloatSetting -> (value as Float).formatScale()
+    is StringSetting -> if ((value as String).isBlank()) stringResource(R.string.settings_value_not_set)
+        else if (setting.secure) stringResource(R.string.settings_value_configured) else value
+}
+
+@Composable
+internal fun SettingEditor(
+    setting: Setting<out Any>,
+    value: Any,
+    onUpdate: (Setting<Any>, Any) -> Unit,
+    onReset: (Setting<out Any>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // A sync emission must not discard edits already being typed. Credentials stay out of saved state.
+    var pending by if (setting is StringSetting && setting.secure) {
+        remember(setting.key) { mutableStateOf(value) }
+    } else {
+        rememberSaveable(setting.key) { mutableStateOf(value) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(setting.titleRes)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                setting.subtitleRes?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
+                when (setting) {
+                    is ChoiceSetting<*> -> setting.options.forEach { option ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(selected = pending == option.value, role = Role.RadioButton, onClick = { pending = option.value })
+                                .heightIn(min = Sizes.touchTarget).padding(vertical = Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                        ) {
+                            RadioButton(selected = pending == option.value, onClick = null)
+                            Text(stringResource(option.labelRes), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                    is IntSetting -> IntSettingControl(setting, pending as Int) { pending = it }
+                    is FloatSetting -> FloatSettingControl(setting, pending as Float) { pending = it }
+                    is StringSetting -> StringSettingControl(setting, pending as String) { pending = it }
+                    is BooleanSetting -> Unit
+                }
+                if (value != setting.defaultValue) {
+                    TextButton(onClick = { onReset(setting); onDismiss() }) { Text(stringResource(R.string.settings_reset_default)) }
+                }
             }
-            Text(
-                text = display(setting.range.last),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        },
+        // Selecting a built-in font also clears an imported-font override, even when its stored family is unchanged.
+        confirmButton = { TextButton(onClick = { onUpdate(setting.asAny(), pending); onDismiss() }) { Text(stringResource(R.string.settings_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_reset_all_cancel)) } },
+        shape = RoundedCornerShape(Radii.extraLargeIncreased),
+    )
+}
+
+@Composable
+private fun IntSettingControl(setting: IntSetting, value: Int, onUpdate: (Int) -> Unit) {
+    SettingsSlider(
+        value = value.toFloat(),
+        range = setting.range.first.toFloat()..setting.range.last.toFloat(),
+        steps = ((setting.range.last - setting.range.first) / setting.step - 1).coerceAtLeast(0),
+        label = settingValueLabel(setting, value),
+        minimum = settingValueLabel(setting, setting.range.first),
+        maximum = settingValueLabel(setting, setting.range.last),
+        onUpdate = { raw -> onUpdate(((raw - setting.range.first) / setting.step).roundToInt().times(setting.step).plus(setting.range.first).coerceIn(setting.range)) },
+    )
+}
+
+@Composable
+private fun SettingsSlider(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    label: String,
+    minimum: String,
+    maximum: String,
+    onUpdate: (Float) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Text(label, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+        Slider(value = value, onValueChange = onUpdate, valueRange = range, steps = steps)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            Text(minimum, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            Text(maximum, modifier = Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
         }
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { onUpdate((it / setting.step).roundToInt() * setting.step) },
-            valueRange = setting.range.first.toFloat()..setting.range.last.toFloat(),
-            steps = ((setting.range.last - setting.range.first) / setting.step - 1).coerceAtLeast(0),
-        )
     }
 }
 
@@ -203,46 +206,15 @@ private fun IntSetting.intDisplay(): (Int) -> String = when (this) {
 
 @Composable
 private fun FloatSettingControl(setting: FloatSetting, value: Float, onUpdate: (Float) -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = Paddings.card, end = Paddings.card, bottom = Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = setting.range.start.formatScale(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Surface(
-                shape = RoundedCornerShape(Radii.full),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ) {
-                Text(
-                    text = value.formatScale(),
-                    modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-            Text(
-                text = setting.range.endInclusive.formatScale(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Slider(
-            value = value,
-            onValueChange = { raw -> onUpdate(((raw / setting.step).roundToInt() * setting.step).coerceIn(setting.range.start, setting.range.endInclusive)) },
-            valueRange = setting.range,
-            steps = (((setting.range.endInclusive - setting.range.start) / setting.step).roundToInt() - 1).coerceAtLeast(0),
-        )
-    }
+    SettingsSlider(
+        value = value,
+        range = setting.range,
+        steps = (((setting.range.endInclusive - setting.range.start) / setting.step).roundToInt() - 1).coerceAtLeast(0),
+        label = value.formatScale(),
+        minimum = setting.range.start.formatScale(),
+        maximum = setting.range.endInclusive.formatScale(),
+        onUpdate = { raw -> onUpdate((setting.range.start + ((raw - setting.range.start) / setting.step).roundToInt() * setting.step).coerceIn(setting.range)) },
+    )
 }
 
 private fun Float.formatScale(): String {
@@ -258,12 +230,11 @@ private fun Float.formatScale(): String {
 @Composable
 private fun StringSettingControl(setting: StringSetting, value: String, onUpdate: (String) -> Unit) {
     val focusManager = LocalFocusManager.current
-    var pendingValue by remember(setting.key, value) { mutableStateOf(value) }
     OutlinedTextField(
-        value = pendingValue,
+        label = { Text(stringResource(setting.titleRes)) },
+        value = value,
         onValueChange = {
-            pendingValue = it.take(setting.maxLength)
-            onUpdate(pendingValue)
+            onUpdate(it.take(setting.maxLength))
         },
         modifier = Modifier
             .fillMaxWidth()
@@ -281,68 +252,4 @@ private fun StringSettingControl(setting: StringSetting, value: String, onUpdate
             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
         ),
     )
-}
-
-@Composable
-private fun ChoiceSettingControl(setting: ChoiceSetting<*>, value: Any, onUpdate: (Any) -> Unit) {
-    val scrollState = rememberScrollState()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(scrollState)
-            .padding(start = Paddings.card, end = Paddings.card, bottom = Spacing.md),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        setting.options.forEach { option ->
-            val selected = option.value == value
-            val cornerRadius by animateDpAsState(
-                targetValue = if (selected) Radii.full else Radii.small,
-                // A bouncy spring can overshoot below zero while moving from the 9999dp pill radius back to 8dp.
-                // RoundedCornerShape rejects negative radii, so keep this geometry animation bounded.
-                animationSpec = vayanaTween(),
-                label = "SettingsChoiceChipCorner",
-            )
-            FilterChip(
-                selected = selected,
-                onClick = { onUpdate(option.value) },
-                label = {
-                    Text(
-                        text = stringResource(option.labelRes),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                        ),
-                    )
-                },
-                leadingIcon = if (selected) {
-                    {
-                        Icon(
-                            imageVector = Icons.Outlined.CheckCircle,
-                            contentDescription = null,
-                            modifier = Modifier.size(Sizes.iconSmall),
-                        )
-                    }
-                } else {
-                    null
-                },
-                shape = RoundedCornerShape(cornerRadius),
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = selected,
-                    borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                    selectedBorderColor = MaterialTheme.colorScheme.primary,
-                    borderWidth = Strokes.outline,
-                    selectedBorderWidth = Strokes.none,
-                ),
-            )
-        }
-    }
 }

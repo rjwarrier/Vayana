@@ -188,6 +188,7 @@ import com.vayana.core.datastore.settings.ReaderTheme
 import com.vayana.core.datastore.settings.SettingsRegistry
 import com.vayana.core.datastore.settings.SettingsSnapshot
 import com.vayana.core.datastore.settings.TapZoneMode
+import com.vayana.core.designsystem.theme.LocalAppDarkTheme
 import com.vayana.core.designsystem.theme.DisplayProfile
 import com.vayana.core.designsystem.theme.LocalEinkPalette
 import com.vayana.core.designsystem.theme.isMonochrome
@@ -232,6 +233,8 @@ import com.vayana.reader.api.Footnote
 @Composable
 fun ReaderRoute(onBack: () -> Unit, modifier: Modifier = Modifier, onReviewVocabulary: () -> Unit = {}) {
     val viewModel: ReaderViewModel = hiltViewModel()
+    val appDarkTheme = LocalAppDarkTheme.current
+    LaunchedEffect(viewModel, appDarkTheme) { viewModel.updateSystemDarkTheme(appDarkTheme) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings by viewModel.effectiveSettings.collectAsStateWithLifecycle()
     val usingCustomStyle by viewModel.usingCustomStyle.collectAsStateWithLifecycle()

@@ -61,7 +61,7 @@ internal fun HomeLibraryCard(modifier: Modifier = Modifier, viewModel: HomeLibra
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radii.large),
+        shape = RoundedCornerShape(Radii.largeIncreased),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = Elevations.none,
     ) {

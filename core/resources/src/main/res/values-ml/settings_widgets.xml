@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_battery_widget_sharing">"Nerd Widgets-മായി വിവരങ്ങൾ പങ്കിടുക"</string>
+    <string name="settings_battery_widget_sharing_subtitle">"ഈ ഉപകരണത്തിലെ Nerd Widgets-മായി വായനാ സംഗ്രഹങ്ങളും പുസ്തക ശീർഷകങ്ങളും പങ്കിടുക."</string>
+</resources>

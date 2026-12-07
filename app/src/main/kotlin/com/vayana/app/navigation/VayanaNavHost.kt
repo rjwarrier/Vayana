@@ -236,7 +236,7 @@ fun VayanaNavHost(
         composable<SettingsRoute> {
             SettingsScreenRoute(
                 onBack = { navController.popBackStack() },
-                onOpenLibrary = { navController.popBackStack() },
+                onOpenLibrary = { navController.navigateToTopLevel(TopLevelRoute.Library) },
                 onHelpClick = { navController.navigate(HelpRoute) },
                 onDiagnosticsClick = { navController.navigate(DiagnosticsRoute) },
                 onDataUsageClick = { navController.navigate(DataUsageRoute) },

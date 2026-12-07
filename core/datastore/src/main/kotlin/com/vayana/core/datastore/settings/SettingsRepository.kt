@@ -43,6 +43,11 @@ interface SettingsRepository {
 
     suspend fun reset(setting: Setting<out Any>)
 
+    /** Reset a presentation page; persistent implementations can commit the whole change together. */
+    suspend fun reset(settings: Collection<Setting<out Any>>) {
+        settings.forEach { reset(it) }
+    }
+
     suspend fun resetAll()
 
     suspend fun exportToMap(includeNonExportable: Boolean = false): Map<String, String>

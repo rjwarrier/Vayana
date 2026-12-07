@@ -1,6 +1,7 @@
 package com.vayana.core.datastore.settings
 
 import androidx.annotation.StringRes
+import com.vayana.core.designsystem.theme.InterfaceFont
 import com.vayana.core.designsystem.theme.DarkVariant
 import com.vayana.core.designsystem.theme.DateFormatStyle
 import com.vayana.core.designsystem.theme.DisplayProfile
@@ -95,6 +96,7 @@ data class ImportedFont(
 data class SettingsSnapshot(
     val onboardingCompleted: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val interfaceFont: InterfaceFont = InterfaceFont.JETBRAINS_MONO,
     val displayProfile: DisplayProfile = DisplayProfile.STANDARD,
     val einkPalette: EinkPalette = EinkPalette.MONOCHROME,
     val darkVariant: DarkVariant = DarkVariant.STANDARD,
@@ -243,6 +245,17 @@ object SettingsRegistry {
             ChoiceOption(com.vayana.core.designsystem.theme.ThemeMode.SYSTEM, R.string.settings_theme_mode_system),
             ChoiceOption(com.vayana.core.designsystem.theme.ThemeMode.LIGHT, R.string.settings_theme_mode_light),
             ChoiceOption(com.vayana.core.designsystem.theme.ThemeMode.DARK, R.string.settings_theme_mode_dark),
+        ),
+    )
+    val InterfaceFont: ChoiceSetting<com.vayana.core.designsystem.theme.InterfaceFont> = ChoiceSetting(
+        key = "appearance.interface_font",
+        defaultValue = com.vayana.core.designsystem.theme.InterfaceFont.JETBRAINS_MONO,
+        titleRes = R.string.settings_interface_font_title,
+        subtitleRes = R.string.settings_interface_font_summary,
+        group = SettingsGroup.APPEARANCE,
+        options = listOf(
+            ChoiceOption(com.vayana.core.designsystem.theme.InterfaceFont.ANDROID_DEFAULT, R.string.settings_interface_font_android),
+            ChoiceOption(com.vayana.core.designsystem.theme.InterfaceFont.JETBRAINS_MONO, R.string.settings_interface_font_jetbrains),
         ),
     )
     val DisplayProfile: ChoiceSetting<com.vayana.core.designsystem.theme.DisplayProfile> =
@@ -968,6 +981,7 @@ object SettingsRegistry {
 
     val all: List<Setting<out Any>> = listOf(
         ThemeMode,
+        InterfaceFont,
         DarkVariant,
         DynamicColor,
         DisplayProfile,

@@ -1,6 +1,7 @@
 package com.vayana.core.datastore.settings
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -38,11 +39,11 @@ private val RecentGutenbergBooksKey = stringPreferencesKey("gutenberg.recent_boo
 private val PreferredGutenbergEditionKey = stringPreferencesKey("gutenberg.preferred_edition")
 
 @Singleton
-class DataStoreSettingsRepository @Inject constructor(
-    @ApplicationContext context: Context,
+class DataStoreSettingsRepository internal constructor(
+    private val dataStore: DataStore<Preferences>,
 ) : SettingsRepository {
-
-    private val dataStore = context.vayanaSettingsDataStore
+    @Inject
+    constructor(@ApplicationContext context: Context) : this(context.vayanaSettingsDataStore)
 
     /**
      * Deduplicated, so writes to keys outside the snapshot (launch marker, recent searches) don't wake its ~20
@@ -164,6 +165,12 @@ class DataStoreSettingsRepository @Inject constructor(
         dataStore.edit { preferences -> preferences.remove(setting.preferencesKey()) }
     }
 
+    override suspend fun reset(settings: Collection<Setting<out Any>>) {
+        dataStore.edit { preferences ->
+            settings.forEach { preferences.remove(it.preferencesKey()) }
+        }
+    }
+
     override suspend fun resetAll() {
         dataStore.edit { preferences -> preferences.clear() }
     }
@@ -196,6 +203,7 @@ internal fun Preferences.toSnapshot(): SettingsSnapshot {
     return SettingsSnapshot(
         onboardingCompleted = this[OnboardingCompletedKey] ?: false,
         themeMode = read(SettingsRegistry.ThemeMode),
+        interfaceFont = read(SettingsRegistry.InterfaceFont),
         displayProfile = read(SettingsRegistry.DisplayProfile),
         einkPalette = read(SettingsRegistry.EinkPalette),
         darkVariant = read(SettingsRegistry.DarkVariant),

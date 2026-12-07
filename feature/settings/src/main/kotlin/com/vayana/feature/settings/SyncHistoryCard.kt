@@ -108,7 +108,7 @@ internal fun SyncHistoryCard(viewModel: SyncHistoryViewModel = hiltViewModel()) 
     val working = state == SyncHistoryState.Working
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radii.large),
+        shape = RoundedCornerShape(Radii.largeIncreased),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = Elevations.none,
     ) {

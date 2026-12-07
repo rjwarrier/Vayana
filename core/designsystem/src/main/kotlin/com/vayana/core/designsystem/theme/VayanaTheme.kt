@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -19,7 +20,10 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.vayana.core.designsystem.tokens.Radii
-import com.vayana.core.designsystem.tokens.VayanaTypography
+import com.vayana.core.designsystem.tokens.typographyFor
+
+/** The app's resolved light/dark state, including Android's current system appearance. */
+val LocalAppDarkTheme = staticCompositionLocalOf { false }
 
 /** No press ripple - a fading ripple is exactly the kind of animated repaint that ghosts on E-Ink. */
 private object NoIndication : IndicationNodeFactory {
@@ -57,6 +61,7 @@ fun VayanaTheme(
     motionSetting: MotionSetting = LocalMotionSetting.current,
     dynamicColor: Boolean = LocalDynamicColor.current,
     dateFormatStyle: DateFormatStyle = LocalDateFormatStyle.current,
+    interfaceFont: InterfaceFont = LocalInterfaceFont.current,
     content: @Composable () -> Unit,
 ) {
     val isDark = when (themeMode) {
@@ -81,12 +86,14 @@ fun VayanaTheme(
     val motionScheme = motionSchemeFor(displayProfile, motionSetting)
 
     CompositionLocalProvider(
+        LocalAppDarkTheme provides isDark,
         LocalDisplayProfile provides displayProfile,
         LocalEinkPalette provides einkPalette,
         LocalDarkVariant provides darkVariant,
         LocalMotionSetting provides motionSetting,
         LocalDynamicColor provides useDynamicColor,
         LocalDateFormatStyle provides dateFormatStyle,
+        LocalInterfaceFont provides interfaceFont,
         // Ripple fade and stretch/glow overscroll both animate a repaint - deadly for E-Ink ghosting.
         LocalIndication provides if (displayProfile == DisplayProfile.E_INK) NoIndication else LocalIndication.current,
         LocalOverscrollFactory provides if (displayProfile == DisplayProfile.E_INK) null else LocalOverscrollFactory.current,
@@ -95,7 +102,7 @@ fun VayanaTheme(
             colorScheme = colorScheme,
             motionScheme = motionScheme,
             shapes = VayanaShapes,
-            typography = VayanaTypography,
+            typography = typographyFor(interfaceFont),
             content = content,
         )
     }

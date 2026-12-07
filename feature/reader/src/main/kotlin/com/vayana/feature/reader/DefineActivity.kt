@@ -66,6 +66,7 @@ class DefineActivity : ComponentActivity() {
             val lookup by viewModel.lookup.collectAsStateWithLifecycle()
             VayanaTheme(
                 themeMode = settings.themeMode,
+                interfaceFont = settings.interfaceFont,
                 displayProfile = settings.displayProfile,
                 einkPalette = settings.einkPalette,
                 darkVariant = settings.darkVariant,

@@ -1,66 +1,55 @@
 package com.vayana.feature.settings
 
-import com.vayana.core.designsystem.sharecard.ShareProfileNameCard
-import com.vayana.core.designsystem.sharecard.ShareSealCard
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.core.content.ContextCompat
-import androidx.compose.runtime.LaunchedEffect
-import android.os.Build
-import android.content.pm.PackageManager
 import android.Manifest
-import com.vayana.core.designsystem.component.asString
-import androidx.compose.ui.platform.LocalContext
+import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FileUpload
-import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.FormatSize
-import androidx.compose.material.icons.outlined.LocalLibrary
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -78,32 +67,39 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.vayana.core.designsystem.theme.PagedLazyColumn
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vayana.core.datastore.settings.ChoiceSetting
 import com.vayana.core.datastore.settings.ImportedFont
 import com.vayana.core.datastore.settings.Setting
-import com.vayana.core.datastore.settings.SettingsGroup
 import com.vayana.core.datastore.settings.SettingsRegistry
 import com.vayana.core.datastore.settings.SettingsSnapshot
+import com.vayana.core.datastore.settings.valueFor
+import com.vayana.core.designsystem.component.asString
+import com.vayana.core.designsystem.sharecard.ShareProfileNameCard
+import com.vayana.core.designsystem.sharecard.ShareSealCard
 import com.vayana.core.designsystem.theme.DisplayProfile
-import com.vayana.core.designsystem.theme.VayanaCircularProgressIndicator
 import com.vayana.core.designsystem.theme.LocalFloatingNavigationInset
+import com.vayana.core.designsystem.theme.PagedLazyColumn
+import com.vayana.core.designsystem.theme.VayanaCircularProgressIndicator
 import com.vayana.core.designsystem.theme.vayanaAnimateContentSize
 import com.vayana.core.designsystem.theme.vayanaContentTransform
 import com.vayana.core.designsystem.tokens.Elevations
@@ -113,28 +109,15 @@ import com.vayana.core.designsystem.tokens.Sizes
 import com.vayana.core.designsystem.tokens.Spacing
 import com.vayana.core.designsystem.tokens.Strokes
 import com.vayana.core.resources.R
+import kotlinx.coroutines.launch
 
-internal val SettingsPagePadding = Paddings.page
+internal val SettingsPagePadding = Paddings.screenHorizontal
 private val SettingsContentMaxWidth = Sizes.settingsContentMaxWidth
 private val SettingsTwoColumnBreakpoint = Sizes.twoColumnBreakpoint
 internal val SettingsCategoryBadgeSize = Sizes.badge
-private fun settingsCategoryEntries(settings: SettingsSnapshot): List<Pair<SettingsGroup, Int>> =
-    SettingsGroup.entries.mapNotNull { group ->
-        val settingCount = SettingsRegistry.all.count { it.group == group && it.isVisibleFor(settings) }
-        if (settingCount > 0 || group in PageOnlyGroups) group to settingCount else null
-    }
-
-/** Groups with no registry settings, only a page of their own: listed anyway, and without Reset all. */
-private val PageOnlyGroups = setOf(SettingsGroup.BACKUP, SettingsGroup.PROFILE)
-
 internal const val VAYANA_GITHUB_URL = "https://github.com/rjwarrier/Vayana"
 internal const val VAYANA_RELEASES_URL = "https://github.com/rjwarrier/Vayana/releases"
 internal const val VAYANA_SUPPORT_URL = "https://www.buymeacoffee.com/ranjithj"
-
-private data class SettingsDestinationState(
-    val group: SettingsGroup? = null,
-    val helpAndAboutOpen: Boolean = false,
-)
 
 @Composable
 fun SettingsRoute(
@@ -143,8 +126,8 @@ fun SettingsRoute(
     onDiagnosticsClick: () -> Unit,
     onDataUsageClick: () -> Unit,
     onPrivacyClick: () -> Unit,
-    onOpenLibrary: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onOpenLibrary: () -> Unit = {},
 ) {
     val viewModel: SettingsViewModel = hiltViewModel()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -156,7 +139,10 @@ fun SettingsRoute(
     val githubConnectionTestState by viewModel.githubConnectionTestState.collectAsStateWithLifecycle()
     val pendingCloudDeletions by viewModel.pendingCloudDeletions.collectAsStateWithLifecycle()
     val readerFontImportState by viewModel.readerFontImportState.collectAsStateWithLifecycle()
-    RequestNotificationPermissionFor(settings.readingReminderEnabled)
+    val requestNotificationPermission = rememberNotificationPermissionRequest()
+    LaunchedEffect(settings.readingReminderEnabled) {
+        if (settings.readingReminderEnabled) requestNotificationPermission()
+    }
 
     SettingsScreen(
         modifier = modifier,
@@ -175,9 +161,13 @@ fun SettingsRoute(
         onDiagnosticsClick = onDiagnosticsClick,
         onDataUsageClick = onDataUsageClick,
         onPrivacyClick = onPrivacyClick,
-        onUpdate = viewModel::update,
+        onUpdate = { setting, value ->
+            viewModel.update(setting, value)
+            if (setting == SettingsRegistry.BorrowReminders && value == true) requestNotificationPermission()
+        },
         onReset = viewModel::reset,
         onResetAll = viewModel::resetAll,
+        onResetPage = viewModel::resetSettings,
         onCreateBackup = viewModel::createBackup,
         onChooseAutomaticBackupFolder = viewModel::chooseAutomaticBackupFolder,
         onSetAutomaticBackupKeepCount = viewModel::setAutomaticBackupKeepCount,
@@ -221,6 +211,7 @@ private fun SettingsScreen(
     onUpdate: (Setting<Any>, Any) -> Unit,
     onReset: (Setting<out Any>) -> Unit,
     onResetAll: () -> Unit,
+    onResetPage: (List<Setting<out Any>>) -> Unit,
     onCreateBackup: (Uri) -> Unit,
     onChooseAutomaticBackupFolder: (Uri) -> Unit,
     onSetAutomaticBackupKeepCount: (Int) -> Unit,
@@ -240,405 +231,333 @@ private fun SettingsScreen(
     onDismissRestorePreview: () -> Unit,
     onDismissBackupState: () -> Unit,
 ) {
-    var showResetAllDialog by remember { mutableStateOf(false) }
-    var selectedGroup by remember { mutableStateOf<SettingsGroup?>(null) }
-    var helpAndAboutOpen by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
-    val resources = LocalContext.current.resources
-    val visibleSettings = remember(query, settings.displayProfile, settings.readNextEnabled, resources) {
-        SettingsRegistry.all.filter { it.isVisibleFor(settings) }.filterByQuery(query, resources)
-    }
-    val useTwoPane = LocalConfiguration.current.screenWidthDp.dp >= SettingsTwoColumnBreakpoint
-
-    val destinationContent: @Composable (SettingsDestinationState, PaddingValues) -> Unit = { destination, contentPadding ->
-        when {
-            destination.helpAndAboutOpen -> {
-                HelpAndAboutDetail(
-                    contentPadding = contentPadding,
-                    onHelpClick = onHelpClick,
-                    onDiagnosticsClick = onDiagnosticsClick,
-                    onDataUsageClick = onDataUsageClick,
-                    onPrivacyClick = onPrivacyClick,
-                )
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        var editingSettingKey by rememberSaveable { mutableStateOf<String?>(null) }
+        var selectedPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+        var returnPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+        var query by rememberSaveable { mutableStateOf("") }
+        var targetKey by rememberSaveable { mutableStateOf<String?>(null) }
+        var showResetDialog by remember { mutableStateOf(false) }
+        var resetPage by remember { mutableStateOf<SettingsPage?>(null) }
+        var menuOpen by remember { mutableStateOf(false) }
+        val homeState = rememberLazyListState()
+        val searchState = rememberLazyListState()
+        val pageStates = SettingsPage.entries.associateWith { rememberLazyListState() }
+        val scope = rememberCoroutineScope()
+        val resources = LocalResources.current
+        val languageTags = resources.configuration.locales.toLanguageTags()
+        val searchIndex = remember(resources, languageTags) { SettingsRegistry.all.associateWith { it.searchTokens(resources) } }
+        val visibleSettings = remember(query, settings, searchIndex) {
+            SettingsRegistry.all.filter { it.isVisibleFor(settings) && settingsSearchMatches(searchIndex.getValue(it), query) }
+        }
+        val useTwoPane = maxWidth >= SettingsTwoColumnBreakpoint
+        val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+        val openPage: (SettingsPage, String?) -> Unit = { page, anchor ->
+            when (page) {
+                SettingsPage.HELP -> onHelpClick()
+                SettingsPage.DIAGNOSTICS -> onDiagnosticsClick()
+                SettingsPage.PRIVACY -> onPrivacyClick()
+                else -> { selectedPage = page; targetKey = anchor; returnPage = null }
             }
-            destination.group == null -> {
-                if (useTwoPane) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = stringResource(R.string.settings_tablet_select_category),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    SettingsHub(
-                        contentPadding = contentPadding,
-                        query = query,
-                        visibleSettings = visibleSettings,
-                        settings = settings,
-                        onHelpAndAboutClick = { helpAndAboutOpen = true },
-                        onQueryChange = { query = it },
-                        onGroupSelected = {
-                            selectedGroup = it
-                            helpAndAboutOpen = false
-                        },
-                        onUpdate = onUpdate,
-                        onReset = onReset,
-                    )
-                }
-            }
-            else -> SettingsGroupDetail(
-                contentPadding = contentPadding,
-                group = destination.group,
-                showBackupGroupHeader = useTwoPane,
+        }
+        val hub: @Composable (PaddingValues) -> Unit = { padding ->
+            SettingsHub(
+                contentPadding = padding,
+                query = query,
+                visibleSettings = visibleSettings,
                 settings = settings,
-                githubSyncSettingsTransferState = githubSyncSettingsTransferState,
-                githubConnectionTestState = githubConnectionTestState,
-                pendingCloudDeletions = pendingCloudDeletions,
-                readerFontImportState = readerFontImportState,
-                backupState = backupState,
-                automaticBackup = automaticBackup,
-                backupFolderFiles = backupFolderFiles,
-                onUpdate = onUpdate,
-                onReset = onReset,
-                onCreateBackup = onCreateBackup,
-                onChooseAutomaticBackupFolder = onChooseAutomaticBackupFolder,
-                onSetAutomaticBackupKeepCount = onSetAutomaticBackupKeepCount,
-                onSetAutomaticBackupFrequency = onSetAutomaticBackupFrequency,
-                onDisableAutomaticBackup = onDisableAutomaticBackup,
-                onRefreshBackupFolderFiles = onRefreshBackupFolderFiles,
-                onPickRestoreFile = onPickRestoreFile,
-                onDismissBackupState = onDismissBackupState,
-                onExportGitHubSyncSettings = onExportGitHubSyncSettings,
-                onImportGitHubSyncSettings = onImportGitHubSyncSettings,
-                onTestGitHubConnection = onTestGitHubConnection,
-                onImportReaderFont = onImportReaderFont,
-                onSelectReaderCustomFont = onSelectReaderCustomFont,
-                onDismissGitHubSyncSettingsTransferState = onDismissGitHubSyncSettingsTransferState,
-                onDismissGitHubConnectionTestState = onDismissGitHubConnectionTestState,
-                onDismissReaderFontImportState = onDismissReaderFontImportState,
-                onOpenLibrary = onOpenLibrary,
+                state = if (query.isBlank()) homeState else searchState,
+                selectedPage = selectedPage.takeIf { useTwoPane },
+                onQueryChange = { query = it; scope.launch { searchState.scrollToItem(0) } },
+                onPageSelected = openPage,
             )
         }
-    }
-
-    BackHandler(enabled = !useTwoPane && (selectedGroup != null || helpAndAboutOpen)) {
-        selectedGroup = null
-        helpAndAboutOpen = false
-    }
-
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = when {
-                            useTwoPane -> stringResource(R.string.settings_title)
-                            helpAndAboutOpen -> stringResource(R.string.settings_help_about_card_title)
-                            selectedGroup != null -> stringResource(selectedGroup!!.titleRes)
-                            else -> stringResource(R.string.settings_title)
-                        },
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (!useTwoPane && (selectedGroup != null || helpAndAboutOpen)) {
-                            selectedGroup = null
-                            helpAndAboutOpen = false
-                        } else {
-                            onBack()
-                        }
-                    }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = stringResource(R.string.settings_back_content_description),
-                        )
+        val destinationContent: @Composable (SettingsPage?, PaddingValues) -> Unit = { page, padding ->
+            when (page) {
+                null -> if (useTwoPane) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.settings_tablet_select_category), style = MaterialTheme.typography.titleMedium)
                     }
-                },
-                actions = {
-                    if (selectedGroup !in PageOnlyGroups) {
-                        IconButton(onClick = { showResetAllDialog = true }) {
-                            Icon(
-                                imageVector = Icons.Outlined.RestartAlt,
-                                contentDescription = stringResource(R.string.settings_reset_all_content_description),
-                            )
-                        }
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
-                windowInsets = WindowInsets(0, 0, 0, 0),
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { innerPadding ->
-        if (useTwoPane) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.weight(0.42f)) {
-                SettingsHub(
-                    contentPadding = innerPadding,
-                    query = query,
-                    visibleSettings = visibleSettings,
+                } else hub(padding)
+                SettingsPage.ABOUT -> SettingsAboutDetail(padding, pageStates.getValue(page))
+                SettingsPage.STORAGE -> SettingsStorageDetail(padding, pageStates.getValue(page), onDataUsageClick, onPrivacyClick) {
+                    openPage(SettingsPage.LIBRARY, SettingsRegistry.RecentlyDeletedRetention.key)
+                    returnPage = SettingsPage.STORAGE
+                }
+                else -> SettingsPageDetail(
+                    contentPadding = padding,
+                    page = page,
+                    showPageTitle = useTwoPane,
+                    state = pageStates.getValue(page),
+                    targetKey = settingsAnchorFor(page, selectedPage, targetKey),
+                    onTargetShown = { if (selectedPage == page) targetKey = null },
+                    onEdit = { editingSettingKey = it.key },
                     settings = settings,
-                    onHelpAndAboutClick = { helpAndAboutOpen = true },
-                    onQueryChange = { query = it },
-                    onGroupSelected = {
-                        selectedGroup = it
-                        helpAndAboutOpen = false
-                    },
+                    githubSyncSettingsTransferState = githubSyncSettingsTransferState,
+                    githubConnectionTestState = githubConnectionTestState,
+                    pendingCloudDeletions = pendingCloudDeletions,
+                    readerFontImportState = readerFontImportState,
+                    backupState = backupState,
+                    automaticBackup = automaticBackup,
+                    backupFolderFiles = backupFolderFiles,
                     onUpdate = onUpdate,
                     onReset = onReset,
+                    onCreateBackup = onCreateBackup,
+                    onChooseAutomaticBackupFolder = onChooseAutomaticBackupFolder,
+                    onSetAutomaticBackupKeepCount = onSetAutomaticBackupKeepCount,
+                    onSetAutomaticBackupFrequency = onSetAutomaticBackupFrequency,
+                    onDisableAutomaticBackup = onDisableAutomaticBackup,
+                    onRefreshBackupFolderFiles = onRefreshBackupFolderFiles,
+                    onPickRestoreFile = onPickRestoreFile,
+                    onDismissBackupState = onDismissBackupState,
+                    onExportGitHubSyncSettings = onExportGitHubSyncSettings,
+                    onImportGitHubSyncSettings = onImportGitHubSyncSettings,
+                    onTestGitHubConnection = onTestGitHubConnection,
+                    onImportReaderFont = onImportReaderFont,
+                    onSelectReaderCustomFont = onSelectReaderCustomFont,
+                    onDismissGitHubSyncSettingsTransferState = onDismissGitHubSyncSettingsTransferState,
+                    onDismissGitHubConnectionTestState = onDismissGitHubConnectionTestState,
+                    onDismissReaderFontImportState = onDismissReaderFontImportState,
+                    onOpenLibrary = onOpenLibrary,
                 )
-                }
-                Surface(
-                    modifier = Modifier
-                        .width(Strokes.hairline)
-                        .fillMaxHeight(),
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    content = {},
-                )
-                AnimatedContent(
-                    targetState = SettingsDestinationState(selectedGroup, helpAndAboutOpen),
-                    transitionSpec = vayanaContentTransform(),
-                    modifier = Modifier.weight(0.58f),
-                    label = "TabletSettingsDetail",
-                ) { destination ->
-                    destinationContent(destination, innerPadding)
-                }
-            }
-        } else {
-            AnimatedContent(
-                targetState = SettingsDestinationState(selectedGroup, helpAndAboutOpen),
-                transitionSpec = vayanaContentTransform(),
-                label = "SettingsNav",
-            ) { destination ->
-                destinationContent(destination, innerPadding)
             }
         }
-    }
-
-    if (showResetAllDialog) {
-        AlertDialog(
-            onDismissRequest = { showResetAllDialog = false },
-            icon = {
-                Surface(
-                    shape = RoundedCornerShape(Radii.large),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.RestartAlt,
-                        contentDescription = null,
-                        modifier = Modifier.padding(Spacing.md),
-                    )
-                }
-            },
-            title = {
-                Text(
-                    text = stringResource(R.string.settings_reset_all_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-            },
-            text = {
-                Text(
-                    text = stringResource(R.string.settings_reset_all_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showResetAllDialog = false
-                        onResetAll()
+        BackHandler(enabled = returnPage != null || (!useTwoPane && selectedPage != null)) {
+            selectedPage = returnPage; returnPage = null; targetKey = null
+        }
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                TopAppBar(
+                    title = { Text(stringResource(if (useTwoPane) R.string.settings_title else selectedPage?.title ?: R.string.settings_title), style = MaterialTheme.typography.titleLarge) },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            if (returnPage != null || (!useTwoPane && selectedPage != null)) {
+                                selectedPage = returnPage; returnPage = null; targetKey = null
+                            } else onBack()
+                        }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.settings_back_content_description)) }
                     },
-                    shape = RoundedCornerShape(Radii.full),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) {
-                    Text(stringResource(R.string.settings_reset_all_confirm))
-                }
+                    actions = {
+                        val canResetPage = selectedPage?.registeredSettings()?.isNotEmpty() == true
+                        if (useTwoPane || selectedPage == null || canResetPage) {
+                            Box {
+                                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.settings_menu)) }
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(if (canResetPage) R.string.settings_reset_page else R.string.settings_reset_all_content_description)) },
+                                        onClick = { menuOpen = false; resetPage = selectedPage.takeIf { canResetPage }; showResetDialog = true },
+                                    )
+                                    if (useTwoPane && canResetPage) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.settings_reset_all_content_description)) },
+                                            onClick = { menuOpen = false; resetPage = null; showResetDialog = true },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                )
             },
-            dismissButton = {
-                FilledTonalButton(
-                    onClick = { showResetAllDialog = false },
-                    shape = RoundedCornerShape(Radii.full),
-                ) {
-                    Text(stringResource(R.string.settings_reset_all_cancel))
+            containerColor = MaterialTheme.colorScheme.background,
+        ) { padding ->
+            if (useTwoPane) {
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(0.42f)) { hub(padding) }
+                    Surface(Modifier.width(Strokes.hairline).fillMaxHeight(), color = MaterialTheme.colorScheme.outlineVariant) {}
+                    AnimatedContent(selectedPage, transitionSpec = vayanaContentTransform(), modifier = Modifier.weight(0.58f), label = "TabletSettingsDetail") { page ->
+                        destinationContent(page, padding)
+                    }
                 }
-            },
-            shape = RoundedCornerShape(Radii.extraLargeIncreased),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = Elevations.shadowLarge,
-        )
-    }
-
-    if (backupState == BackupUiState.Restoring) {
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text(stringResource(R.string.settings_restore_working_title)) },
-            text = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    VayanaCircularProgressIndicator(modifier = Modifier.size(Sizes.iconSmall))
-                    Text(stringResource(R.string.settings_restore_working))
-                }
-            },
-            confirmButton = {},
-            shape = RoundedCornerShape(Radii.extraLargeIncreased),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = Elevations.shadowLarge,
-        )
-    }
-
-    when (restorePreview) {
-        is RestorePreviewState.Loading -> {
+            } else {
+                AnimatedContent(selectedPage, transitionSpec = vayanaContentTransform(), label = "SettingsNav") { page -> destinationContent(page, padding) }
+            }
+        }
+        if (showResetDialog) {
             AlertDialog(
-                onDismissRequest = onDismissRestorePreview,
-                confirmButton = {},
+                onDismissRequest = { showResetDialog = false },
+                title = { Text(resetPage?.let { stringResource(R.string.settings_reset_page_title, stringResource(it.title)) } ?: stringResource(R.string.settings_reset_all_title)) },
+                text = { Text(stringResource(if (resetPage == null) R.string.settings_reset_all_body else R.string.settings_reset_page_body)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showResetDialog = false
+                        val page = resetPage
+                        if (page == null) onResetAll() else onResetPage(page.registeredSettings())
+                    }) { Text(stringResource(R.string.settings_reset_all_confirm), color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { showResetDialog = false }) { Text(stringResource(R.string.settings_reset_all_cancel)) } },
+                shape = RoundedCornerShape(Radii.extraLargeIncreased),
+            )
+        }
+
+        if (backupState == BackupUiState.Restoring) {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text(stringResource(R.string.settings_restore_working_title)) },
                 text = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     ) {
                         VayanaCircularProgressIndicator(modifier = Modifier.size(Sizes.iconSmall))
-                        Text(stringResource(R.string.settings_restore_reading))
+                        Text(stringResource(R.string.settings_restore_working))
                     }
                 },
+                confirmButton = {},
                 shape = RoundedCornerShape(Radii.extraLargeIncreased),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 tonalElevation = Elevations.shadowLarge,
             )
         }
-        is RestorePreviewState.Failed -> {
-            AlertDialog(
-                onDismissRequest = onDismissRestorePreview,
-                icon = {
-                    Surface(
-                        shape = RoundedCornerShape(Radii.large),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    ) {
-                        Icon(imageVector = Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.padding(Spacing.md))
-                    }
-                },
-                title = { Text(stringResource(R.string.settings_restore_read_error_title)) },
-                text = { Text(restorePreview.message.asString()) },
-                confirmButton = {
-                    Button(onClick = onDismissRestorePreview, shape = RoundedCornerShape(Radii.full)) {
-                        Text(stringResource(R.string.settings_reset_all_cancel))
-                    }
-                },
-                shape = RoundedCornerShape(Radii.extraLargeIncreased),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = Elevations.shadowLarge,
-            )
-        }
-        is RestorePreviewState.Ready -> {
-            val inspection = restorePreview.inspection
-            AlertDialog(
-                onDismissRequest = onDismissRestorePreview,
-                icon = {
-                    Surface(
-                        shape = RoundedCornerShape(Radii.large),
-                        color = if (inspection.isCompatible) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
-                        contentColor = if (inspection.isCompatible) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    ) {
-                        Icon(imageVector = Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.padding(Spacing.md))
-                    }
-                },
-                title = { Text(stringResource(R.string.settings_restore_review_title)) },
-                text = {
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        if (!inspection.isCompatible) {
-                            Text(
-                                text = stringResource(R.string.settings_restore_incompatible),
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.settings_restore_summary_created,
-                                inspection.manifest.createdAt.formatBackupDate(),
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        if (inspection.manifest.appVersion.isNotBlank()) {
-                            Text(
-                                text = stringResource(R.string.settings_restore_summary_app_version, inspection.manifest.appVersion),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.settings_restore_summary_books, inspection.bookCount),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_restore_summary_notes, inspection.annotationCount),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_restore_summary_size, inspection.totalBytes.formatByteSize()),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = inspection.importedFontCount?.let { count ->
-                                stringResource(R.string.settings_restore_summary_customizations, count, inspection.pronunciationBookCount)
-                            } ?: stringResource(R.string.settings_restore_summary_customizations_missing),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                        Text(
-                            text = stringResource(R.string.settings_restore_confirm_body),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                confirmButton = {
-                    if (inspection.isCompatible) {
-                        Button(
-                            onClick = { onConfirmRestore(restorePreview.uri) },
-                            shape = RoundedCornerShape(Radii.full),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError,
-                            ),
+
+        when (restorePreview) {
+            is RestorePreviewState.Loading -> {
+                AlertDialog(
+                    onDismissRequest = onDismissRestorePreview,
+                    confirmButton = {},
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                         ) {
-                            Text(stringResource(R.string.settings_restore_confirm_action))
+                            VayanaCircularProgressIndicator(modifier = Modifier.size(Sizes.iconSmall))
+                            Text(stringResource(R.string.settings_restore_reading))
                         }
-                    }
-                },
-                dismissButton = {
-                    FilledTonalButton(onClick = onDismissRestorePreview, shape = RoundedCornerShape(Radii.full)) {
-                        Text(stringResource(R.string.settings_reset_all_cancel))
-                    }
-                },
-                shape = RoundedCornerShape(Radii.extraLargeIncreased),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = Elevations.shadowLarge,
-            )
+                    },
+                    shape = RoundedCornerShape(Radii.extraLargeIncreased),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = Elevations.shadowLarge,
+                )
+            }
+            is RestorePreviewState.Failed -> {
+                AlertDialog(
+                    onDismissRequest = onDismissRestorePreview,
+                    icon = {
+                        Surface(
+                            shape = RoundedCornerShape(Radii.large),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ) {
+                            Icon(imageVector = Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.padding(Spacing.md))
+                        }
+                    },
+                    title = { Text(stringResource(R.string.settings_restore_read_error_title)) },
+                    text = { Text(restorePreview.message.asString()) },
+                    confirmButton = {
+                        Button(onClick = onDismissRestorePreview, shape = RoundedCornerShape(Radii.full)) {
+                            Text(stringResource(R.string.settings_reset_all_cancel))
+                        }
+                    },
+                    shape = RoundedCornerShape(Radii.extraLargeIncreased),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = Elevations.shadowLarge,
+                )
+            }
+            is RestorePreviewState.Ready -> {
+                val inspection = restorePreview.inspection
+                AlertDialog(
+                    onDismissRequest = onDismissRestorePreview,
+                    icon = {
+                        Surface(
+                            shape = RoundedCornerShape(Radii.large),
+                            color = if (inspection.isCompatible) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            },
+                            contentColor = if (inspection.isCompatible) {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        ) {
+                            Icon(imageVector = Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.padding(Spacing.md))
+                        }
+                    },
+                    title = { Text(stringResource(R.string.settings_restore_review_title)) },
+                    text = {
+                        Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            if (!inspection.isCompatible) {
+                                Text(
+                                    text = stringResource(R.string.settings_restore_incompatible),
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    R.string.settings_restore_summary_created,
+                                    inspection.manifest.createdAt.formatBackupDate(),
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            if (inspection.manifest.appVersion.isNotBlank()) {
+                                Text(
+                                    text = stringResource(R.string.settings_restore_summary_app_version, inspection.manifest.appVersion),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.settings_restore_summary_books, inspection.bookCount),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_restore_summary_notes, inspection.annotationCount),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_restore_summary_size, inspection.totalBytes.formatByteSize()),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = inspection.importedFontCount?.let { count ->
+                                    stringResource(R.string.settings_restore_summary_customizations, count, inspection.pronunciationBookCount)
+                                } ?: stringResource(R.string.settings_restore_summary_customizations_missing),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                            Text(
+                                text = stringResource(R.string.settings_restore_confirm_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        if (inspection.isCompatible) {
+                            Button(
+                                onClick = { onConfirmRestore(restorePreview.uri) },
+                                shape = RoundedCornerShape(Radii.full),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError,
+                                ),
+                            ) {
+                                Text(stringResource(R.string.settings_restore_confirm_action))
+                            }
+                        }
+                    },
+                    dismissButton = {
+                        FilledTonalButton(onClick = onDismissRestorePreview, shape = RoundedCornerShape(Radii.full)) {
+                            Text(stringResource(R.string.settings_reset_all_cancel))
+                        }
+                    },
+                    shape = RoundedCornerShape(Radii.extraLargeIncreased),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = Elevations.shadowLarge,
+                )
+            }
+            RestorePreviewState.Idle -> Unit
         }
-        RestorePreviewState.Idle -> Unit
+        editingSettingKey?.let { key ->
+            SettingsRegistry.all.firstOrNull { it.key == key }?.let { setting ->
+                SettingEditor(setting, settings.valueFor(setting), onUpdate, onReset) { editingSettingKey = null }
+            }
+        }
+
     }
 }
 
@@ -648,56 +567,76 @@ private fun SettingsHub(
     query: String,
     visibleSettings: List<Setting<out Any>>,
     settings: SettingsSnapshot,
-    onHelpAndAboutClick: () -> Unit,
+    state: LazyListState,
+    selectedPage: SettingsPage?,
     onQueryChange: (String) -> Unit,
-    onGroupSelected: (SettingsGroup) -> Unit,
-    onUpdate: (Setting<Any>, Any) -> Unit,
-    onReset: (Setting<out Any>) -> Unit,
+    onPageSelected: (SettingsPage, String?) -> Unit,
 ) {
+    val resources = LocalResources.current
+    val normalized = query.trim()
+    val languageTags = resources.configuration.locales.toLanguageTags()
+    val pageMatches = remember(normalized, resources, languageTags) {
+        if (normalized.isEmpty()) emptyList() else settingsHomeSections.flatMap { it.pages }.filter { page ->
+            settingsSearchMatches(resources.getString(page.title) + " " + resources.getString(page.summary), normalized)
+        }
+    }
+    val customMatches = remember(normalized, resources, languageTags, pageMatches) {
+        if (normalized.isEmpty()) emptyList() else settingsCustomSearchEntries.filter { entry ->
+            settingsSearchMatches(resources.getString(entry.title) + " " + resources.getString(entry.keywords), normalized)
+        }.filterNot { it.page in pageMatches && it.title == it.page.title }
+    }
     PagedLazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = SettingsPagePadding,
-            top = contentPadding.calculateTopPadding() + SettingsPagePadding,
-            end = SettingsPagePadding,
-            bottom = contentPadding.calculateBottomPadding() + SettingsPagePadding + LocalFloatingNavigationInset.current,
-        ),
-        verticalArrangement = Arrangement.spacedBy(SettingsPagePadding),
+        state = state,
+        contentPadding = settingsContentPadding(contentPadding),
     ) {
-        item {
-            SettingsContentContainer {
-                SettingsSearchField(query = query, onQueryChange = onQueryChange)
-            }
-        }
-        if (query.isBlank()) {
-            item {
-                SettingsContentContainer {
-                    SettingsCategoryCards(
-                        categoryEntries = settingsCategoryEntries(settings),
-                        onGroupSelected = onGroupSelected,
-                    )
-                }
-            }
-            item {
-                SettingsContentContainer {
-                    HelpAndAboutHubCard(onClick = onHelpAndAboutClick)
-                }
-            }
-        } else if (visibleSettings.isEmpty()) {
-            item {
-                SettingsContentContainer {
-                    SettingsNoMatches()
+        item(key = "search") { SettingsContentContainer { SettingsSearchField(query, onQueryChange) } }
+        if (normalized.isEmpty()) {
+            settingsHomeSections.forEach { section ->
+                item(key = "section-${section.title}") {
+                    SettingsContentContainer {
+                        Column {
+                            SettingsSectionTitle(stringResource(section.title))
+                            section.pages.forEachIndexed { index, page ->
+                                SettingsConnectedSurface(index, section.pages.size, highlighted = page == selectedPage) {
+                                    SettingsNavigationRow(stringResource(page.title), stringResource(page.summary), page.icon()) { onPageSelected(page, null) }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         } else {
-            item {
+            if (visibleSettings.isEmpty() && pageMatches.isEmpty() && customMatches.isEmpty()) {
+                item { SettingsContentContainer { SettingsNoMatches() } }
+            }
+            items(pageMatches.size, key = { "page-${pageMatches[it]}" }) { index ->
+                val page = pageMatches[index]
                 SettingsContentContainer {
-                    SettingsPanelCard(
-                        settingsList = visibleSettings,
-                        settings = settings,
-                        onUpdate = onUpdate,
-                        onReset = onReset,
-                    )
+                    SettingsConnectedSurface(index, pageMatches.size) {
+                        SettingsNavigationRow(stringResource(page.title), stringResource(page.summary), page.icon()) { onPageSelected(page, null) }
+                    }
+                }
+            }
+            items(customMatches.size, key = { "custom-${customMatches[it].content}" }) { index ->
+                val entry = customMatches[index]
+                SettingsContentContainer {
+                    SettingsConnectedSurface(index, customMatches.size) {
+                        SettingsNavigationRow(stringResource(entry.title), stringResource(entry.page.title)) { onPageSelected(entry.page, entry.content.name) }
+                    }
+                }
+            }
+            items(visibleSettings.size, key = { visibleSettings[it].key }) { index ->
+                val setting = visibleSettings[index]
+                val page = setting.settingsPage()
+                val section = page.homeSection()
+                SettingsContentContainer {
+                    SettingsConnectedSurface(index, visibleSettings.size) {
+                        SettingsNavigationRow(
+                            stringResource(setting.titleRes),
+                            stringResource(R.string.settings_search_location, stringResource(section.title), stringResource(page.title)) + " · " + settingValueLabel(setting, settings.valueFor(setting)),
+                        ) { onPageSelected(page, setting.key) }
+                    }
                 }
             }
         }
@@ -705,10 +644,50 @@ private fun SettingsHub(
 }
 
 @Composable
-private fun SettingsGroupDetail(
+private fun settingsContentPadding(contentPadding: PaddingValues) = PaddingValues(
+    start = SettingsPagePadding,
+    top = contentPadding.calculateTopPadding() + Spacing.md,
+    end = SettingsPagePadding,
+    bottom = contentPadding.calculateBottomPadding() + Spacing.xl + LocalFloatingNavigationInset.current,
+)
+
+@Composable
+private fun SettingsStorageDetail(
     contentPadding: PaddingValues,
-    group: SettingsGroup?,
-    showBackupGroupHeader: Boolean,
+    state: LazyListState,
+    onDataUsageClick: () -> Unit,
+    onPrivacyClick: () -> Unit,
+    onRetentionClick: () -> Unit,
+) {
+    PagedLazyColumn(state = state, contentPadding = settingsContentPadding(contentPadding)) {
+        item {
+            SettingsContentContainer {
+                Column {
+                    SettingsSectionTitle(stringResource(R.string.settings_page_storage))
+                    SettingsConnectedSurface(0, 3) {
+                        SettingsNavigationRow(stringResource(R.string.data_usage_title), stringResource(R.string.settings_open_data_usage_subtitle)) { onDataUsageClick() }
+                    }
+                    SettingsConnectedSurface(1, 3) {
+                        SettingsNavigationRow(stringResource(R.string.settings_storage_recognition), stringResource(R.string.settings_storage_recognition_summary)) { onPrivacyClick() }
+                    }
+                    SettingsConnectedSurface(2, 3) {
+                        SettingsNavigationRow(stringResource(R.string.settings_section_retention), stringResource(R.string.settings_storage_retention_summary)) { onRetentionClick() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPageDetail(
+    contentPadding: PaddingValues,
+    page: SettingsPage,
+    showPageTitle: Boolean,
+    state: LazyListState,
+    targetKey: String?,
+    onTargetShown: () -> Unit,
+    onEdit: (Setting<out Any>) -> Unit,
     settings: SettingsSnapshot,
     githubSyncSettingsTransferState: GitHubSyncSettingsTransferState,
     githubConnectionTestState: GitHubConnectionTestState,
@@ -737,168 +716,86 @@ private fun SettingsGroupDetail(
     onDismissReaderFontImportState: () -> Unit,
     onOpenLibrary: () -> Unit,
 ) {
-    val groupSettings = remember(group, settings.displayProfile, settings.readNextEnabled) {
-        SettingsRegistry.all.filter { it.group == group && it.isVisibleFor(settings) }
+    val sections = page.sections().map { it.copy(settings = it.settings.filter { setting -> setting.isVisibleFor(settings) }) }
+        .filter { it.settings.isNotEmpty() || it.custom != null }
+    val keys = (if (showPageTitle) listOf("page-title") else emptyList()) + sections.flatMap { section -> (if (section.title != page.title) listOf("section-${section.title}") else emptyList()) + section.settings.map { it.key } + listOfNotNull(section.custom?.name) }
+    var highlightedKey by remember(page) { mutableStateOf<String?>(null) }
+    LaunchedEffect(page, targetKey, keys) {
+        if (targetKey != null) {
+            val index = keys.indexOf(targetKey)
+            if (index >= 0) { state.scrollToItem(index); highlightedKey = targetKey }
+            onTargetShown()
+        }
     }
     PagedLazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = SettingsPagePadding,
-            top = contentPadding.calculateTopPadding() + SettingsPagePadding,
-            end = SettingsPagePadding,
-            bottom = contentPadding.calculateBottomPadding() + SettingsPagePadding + LocalFloatingNavigationInset.current,
-        ),
-        verticalArrangement = Arrangement.spacedBy(SettingsPagePadding),
+        state = state,
+        contentPadding = settingsContentPadding(contentPadding),
     ) {
-        if (group != null && (group != SettingsGroup.BACKUP || showBackupGroupHeader)) {
-            item {
+        if (showPageTitle) {
+            item(key = "page-title") {
+                SettingsContentContainer { Text(stringResource(page.title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth().padding(top = Spacing.md)) }
+            }
+        }
+        sections.forEach { section ->
+            if (section.title != page.title) {
+                item(key = "section-${section.title}") { SettingsContentContainer { SettingsSectionTitle(stringResource(section.title)) } }
+            }
+            items(section.settings.size, key = { section.settings[it].key }) { index ->
+                val setting = section.settings[index]
                 SettingsContentContainer {
-                    SettingsGroupHeader(group = group, settingCount = groupSettings.size)
-                }
-            }
-        }
-        if (group == SettingsGroup.LIBRARY) {
-            item {
-                SettingsContentContainer {
-                    SettingsNavigationCard(
-                        title = stringResource(R.string.settings_library_import_title),
-                        subtitle = stringResource(R.string.settings_library_import_subtitle),
-                        icon = Icons.Outlined.AutoStories,
-                        onClick = onOpenLibrary,
-                    )
-                }
-            }
-        }
-        if (group == SettingsGroup.LIBRARY) {
-            item {
-                SettingsContentContainer { HomeLibraryCard() }
-            }
-        }
-        if (group == SettingsGroup.APPEARANCE) {
-            item {
-                SettingsContentContainer { AppLanguageCard() }
-            }
-        }
-        if (group == SettingsGroup.SYNC) {
-            item {
-                SettingsContentContainer {
-                    GitHubSyncHealthCard(settings = settings, connectionState = githubConnectionTestState, pendingCloudDeletions = pendingCloudDeletions)
-                }
-            }
-        }
-        if (groupSettings.isNotEmpty()) {
-            item {
-                SettingsContentContainer {
-                    SettingsPanelCard(
-                        settingsList = groupSettings,
-                        settings = settings,
-                        onUpdate = onUpdate,
-                        onReset = onReset,
-                    )
-                }
-            }
-        }
-        if (group == SettingsGroup.BACKUP) {
-            item {
-                SettingsContentContainer {
-                    BackupRestoreCard(
-                        backupState = backupState,
-                        automaticBackup = automaticBackup,
-                        backupFolderFiles = backupFolderFiles,
-                        onCreateBackup = onCreateBackup,
-                        onChooseAutomaticBackupFolder = onChooseAutomaticBackupFolder,
-                        onSetAutomaticBackupKeepCount = onSetAutomaticBackupKeepCount,
-                        onSetAutomaticBackupFrequency = onSetAutomaticBackupFrequency,
-                        onDisableAutomaticBackup = onDisableAutomaticBackup,
-                        onRefreshBackupFolderFiles = onRefreshBackupFolderFiles,
-                        onPickRestoreFile = onPickRestoreFile,
-                        onDismissBackupState = onDismissBackupState,
-                    )
-                }
-            }
-        }
-        if (group == SettingsGroup.READER_TEXT) {
-            item {
-                SettingsContentContainer { DictionariesCard() }
-            }
-        }
-        if (group == SettingsGroup.PROFILE) {
-            item {
-                SettingsContentContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(SettingsPagePadding)) {
-                        ShareProfileNameCard()
-                        ShareSealCard()
+                    SettingsConnectedSurface(index, section.settings.size, highlighted = highlightedKey == setting.key) {
+                        SettingRow(setting, settings.valueFor(setting), onUpdate, onEdit)
                     }
                 }
             }
-        }
-        if (group == SettingsGroup.READER_TEXT) {
-            item {
-                SettingsContentContainer {
-                    ReaderCustomFontsCard(
-                        fonts = settings.readerImportedFonts,
-                        selectedFontId = settings.readerCustomFontId,
-                        importState = readerFontImportState,
-                        onImport = onImportReaderFont,
-                        onSelectFont = onSelectReaderCustomFont,
-                        onDismissImportState = onDismissReaderFontImportState,
-                    )
-                }
-            }
-        }
-        if (group == SettingsGroup.SYNC) {
-            item {
-                SettingsContentContainer {
-                    GitHubConnectionTestCard(
-                        state = githubConnectionTestState,
-                        onTest = onTestGitHubConnection,
-                        onDismiss = onDismissGitHubConnectionTestState,
-                    )
-                }
-            }
-            item {
-                SettingsContentContainer {
-                    GitHubSyncSettingsTransferCard(
-                        state = githubSyncSettingsTransferState,
-                        onExport = onExportGitHubSyncSettings,
-                        onImport = onImportGitHubSyncSettings,
-                        onDismiss = onDismissGitHubSyncSettingsTransferState,
-                    )
-                }
-            }
-            item {
-                SettingsContentContainer {
-                    SyncHistoryCard()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsCategoryCards(
-    categoryEntries: List<Pair<SettingsGroup, Int>>,
-    onGroupSelected: (SettingsGroup) -> Unit,
-) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth >= SettingsTwoColumnBreakpoint) 2 else 1
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-            categoryEntries.chunked(columns).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-                ) {
-                    row.forEach { (group, settingCount) ->
-                        Box(modifier = Modifier.weight(1f)) {
-                            SettingsGroupCard(
-                                group = group,
-                                settingCount = settingCount,
-                                onClick = { onGroupSelected(group) },
+            section.custom?.let { custom ->
+                item(key = custom.name) {
+                    SettingsContentContainer {
+                        Box(Modifier.fillMaxWidth().then(
+                            if (highlightedKey == custom.name) Modifier.border(Strokes.outline, MaterialTheme.colorScheme.primary, RoundedCornerShape(Radii.largeIncreased)) else Modifier,
+                        )) {
+                        when (custom) {
+                            SettingsCustomContent.IMPORT -> SettingsNavigationCard(
+                                title = stringResource(R.string.settings_library_import_title),
+                                subtitle = stringResource(R.string.settings_library_import_subtitle),
+                                icon = Icons.Outlined.AutoStories,
+                                onClick = onOpenLibrary,
                             )
+                            SettingsCustomContent.HOME_LIBRARY -> HomeLibraryCard()
+                            SettingsCustomContent.LANGUAGE -> AppLanguageCard()
+                            SettingsCustomContent.SYNC_HEALTH -> GitHubSyncHealthCard(settings, githubConnectionTestState, pendingCloudDeletions)
+                            SettingsCustomContent.BACKUP -> BackupRestoreCard(
+                                backupState = backupState,
+                                automaticBackup = automaticBackup,
+                                backupFolderFiles = backupFolderFiles,
+                                onCreateBackup = onCreateBackup,
+                                onChooseAutomaticBackupFolder = onChooseAutomaticBackupFolder,
+                                onSetAutomaticBackupKeepCount = onSetAutomaticBackupKeepCount,
+                                onSetAutomaticBackupFrequency = onSetAutomaticBackupFrequency,
+                                onDisableAutomaticBackup = onDisableAutomaticBackup,
+                                onRefreshBackupFolderFiles = onRefreshBackupFolderFiles,
+                                onPickRestoreFile = onPickRestoreFile,
+                                onDismissBackupState = onDismissBackupState,
+                            )
+                            SettingsCustomContent.DICTIONARIES -> DictionariesCard()
+                            SettingsCustomContent.PROFILE -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                                ShareProfileNameCard()
+                                ShareSealCard()
+                            }
+                            SettingsCustomContent.FONTS -> ReaderCustomFontsCard(
+                                fonts = settings.readerImportedFonts,
+                                selectedFontId = settings.readerCustomFontId,
+                                importState = readerFontImportState,
+                                onImport = onImportReaderFont,
+                                onSelectFont = onSelectReaderCustomFont,
+                                onDismissImportState = onDismissReaderFontImportState,
+                            )
+                            SettingsCustomContent.SYNC_TEST -> GitHubConnectionTestCard(githubConnectionTestState, onTestGitHubConnection, onDismissGitHubConnectionTestState)
+                            SettingsCustomContent.SYNC_TRANSFER -> GitHubSyncSettingsTransferCard(githubSyncSettingsTransferState, onExportGitHubSyncSettings, onImportGitHubSyncSettings, onDismissGitHubSyncSettingsTransferState)
+                            SettingsCustomContent.SYNC_HISTORY -> SyncHistoryCard()
                         }
-                    }
-                    repeat(columns - row.size) {
-                        Box(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -986,23 +883,11 @@ private fun ReaderCustomFontsCard(
                 .vayanaAnimateContentSize(),
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                SettingsIconBubble(icon = Icons.Outlined.FormatSize, selected = false)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_reader_custom_fonts_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_reader_custom_fonts_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            Text(
+                text = stringResource(R.string.settings_reader_custom_fonts_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             FilledTonalButton(
                 onClick = { importLauncher.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/font-woff", "application/font-woff2", "application/octet-stream", "*/*")) },
@@ -1018,10 +903,8 @@ private fun ReaderCustomFontsCard(
             }
 
             if (fonts.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     fonts.forEach { font ->
@@ -1068,42 +951,6 @@ private fun ReaderCustomFontsCard(
 }
 
 @Composable
-private fun SettingsGroupHeader(group: SettingsGroup, settingCount: Int) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-    ) {
-        Surface(
-            modifier = Modifier.size(SettingsCategoryBadgeSize),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-            contentColor = MaterialTheme.colorScheme.primary,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = group.icon(),
-                    contentDescription = null,
-                    modifier = Modifier.size(Sizes.iconMedium),
-                )
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(group.titleRes),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = stringResource(group.subtitleRes),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) {
     val focusManager = LocalFocusManager.current
     OutlinedTextField(
@@ -1139,79 +986,6 @@ private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) 
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
     )
-}
-
-@Composable
-private fun SettingsGroupCard(group: SettingsGroup, settingCount: Int, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.large))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(Radii.large),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = Elevations.none,
-    ) {
-        Row(
-            modifier = Modifier.padding(Paddings.card),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            Surface(
-                modifier = Modifier.size(SettingsCategoryBadgeSize),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                contentColor = MaterialTheme.colorScheme.primary,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = group.icon(),
-                        contentDescription = null,
-                        modifier = Modifier.size(Sizes.iconMedium),
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(group.titleRes),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = stringResource(group.subtitleRes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                if (settingCount > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(Radii.full),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ) {
-                        Text(
-                            text = "$settingCount",
-                            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    }
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = stringResource(R.string.settings_category_open_content_description),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -1268,120 +1042,8 @@ private fun SettingsNoMatches() {
     }
 }
 
-@Composable
-private fun SettingsPanelCard(
-    settingsList: List<Setting<out Any>>,
-    settings: SettingsSnapshot,
-    onUpdate: (Setting<Any>, Any) -> Unit,
-    onReset: (Setting<out Any>) -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radii.large),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = Elevations.none,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            settingsList.forEachIndexed { index, setting ->
-                SettingRow(
-                    setting = setting,
-                    value = settings.valueFor(setting),
-                    onUpdate = onUpdate,
-                    onReset = onReset,
-                )
-                if (index < settingsList.lastIndex) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = Paddings.card),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Suppress("UNCHECKED_CAST")
 internal fun Setting<out Any>.asAny(): Setting<Any> = this as Setting<Any>
-
-private fun SettingsSnapshot.valueFor(setting: Setting<out Any>): Any = when (setting) {
-    SettingsRegistry.ThemeMode -> themeMode
-    SettingsRegistry.DisplayProfile -> displayProfile
-    SettingsRegistry.EinkPalette -> einkPalette
-    SettingsRegistry.EinkAudioFeatures -> einkAudioFeaturesEnabled
-    SettingsRegistry.DarkVariant -> darkVariant
-    SettingsRegistry.Motion -> motionSetting
-    SettingsRegistry.NavigationMode -> navigationMode
-    SettingsRegistry.ReaderFontSize -> readerFontSizePercent
-    SettingsRegistry.ReaderLineHeight -> readerLineHeight
-    SettingsRegistry.ReaderFontFamily -> readerFontFamily
-    SettingsRegistry.ReaderTheme -> readerTheme
-    SettingsRegistry.ReaderSideMargin -> readerSideMarginPercent
-    SettingsRegistry.ReaderHeaderGap -> readerHeaderGapDp
-    SettingsRegistry.ReaderFooterGap -> readerFooterGapDp
-    SettingsRegistry.ReaderPublisherStyles -> readerUsePublisherStyles
-    SettingsRegistry.ReaderTapZoneMode -> readerTapZoneMode
-    SettingsRegistry.ReaderControlsTapMode -> readerControlsTapMode
-    SettingsRegistry.ReaderVolumeKeys -> readerVolumeKeys
-    SettingsRegistry.ReaderKeepAwake -> readerKeepAwake
-    SettingsRegistry.ReaderPersonalPace -> readerPersonalPace
-    SettingsRegistry.ReaderShowHeaders -> readerShowHeaders
-    SettingsRegistry.ReaderShowFooter -> readerShowFooter
-    SettingsRegistry.ReaderAutoHideIndicators -> readerAutoHideIndicators
-    SettingsRegistry.TodayCardEnabled -> todayCardEnabled
-    SettingsRegistry.ReadNextEnabled -> readNextEnabled
-    SettingsRegistry.ReadNextRecommendationCount -> readNextRecommendationCount
-    SettingsRegistry.BatteryWidgetSharing -> batteryWidgetSharingEnabled
-    SettingsRegistry.ReaderAutoMarkSelection -> readerAutoMarkSelection
-    SettingsRegistry.ReaderBionicReading -> readerBionicReading
-    SettingsRegistry.ReaderBolderText -> readerBolderText
-    SettingsRegistry.ReaderTextAlign -> readerTextAlign
-    SettingsRegistry.ReaderHyphenation -> readerHyphenation
-    SettingsRegistry.ReaderFullScreen -> readerFullScreen
-    SettingsRegistry.ReaderPageTurnAnimation -> readerPageTurnAnimation
-    SettingsRegistry.EinkRefreshEveryPages -> einkRefreshEveryPages
-    SettingsRegistry.FinishedPercent -> finishedPercent
-    SettingsRegistry.ReadingAutoSyncEveryPages -> readingAutoSyncEveryPages
-    SettingsRegistry.DynamicColor -> dynamicColor
-    SettingsRegistry.DateFormat -> dateFormatStyle
-    SettingsRegistry.StartScreen -> startScreen
-    SettingsRegistry.RecentlyDeletedRetention -> recentlyDeletedRetention
-    SettingsRegistry.WeekStart -> weekStart
-    SettingsRegistry.ReadAloudRate -> readAloudRate
-    SettingsRegistry.ReadAloudPitch -> readAloudPitch
-    SettingsRegistry.ReaderBrightness -> readerBrightnessPercent
-    SettingsRegistry.ReaderWarmLight -> readerWarmLightPercent
-    SettingsRegistry.ReaderEdgeSwipeLight -> readerEdgeSwipeLight
-    SettingsRegistry.DailyReadingGoalMinutes -> dailyReadingGoalMinutes
-    SettingsRegistry.ReadingReminderEnabled -> readingReminderEnabled
-    SettingsRegistry.ReadingReminderHour -> readingReminderHour
-    SettingsRegistry.BorrowReminders -> borrowRemindersEnabled
-    SettingsRegistry.YearlyBooksGoal -> yearlyBooksGoal
-    SettingsRegistry.DefaultCoverSource -> defaultCoverSource
-    SettingsRegistry.HomeLibrarySync -> homeLibrarySyncEnabled
-    SettingsRegistry.LandscapeTwoColumnLayout -> landscapeTwoColumnLayout
-    SettingsRegistry.KindleDeviceName -> kindleDeviceName
-    SettingsRegistry.GithubSyncEnabled -> githubSyncEnabled
-    SettingsRegistry.BackgroundFullSync -> backgroundFullSync
-    SettingsRegistry.GithubOwner -> githubOwner
-    SettingsRegistry.GithubRepository -> githubRepository
-    SettingsRegistry.GithubBranch -> githubBranch
-    SettingsRegistry.GithubToken -> githubToken
-    SettingsRegistry.GithubSyncPassphrase -> githubSyncPassphrase
-    else -> setting.defaultValue
-}
-
-private fun List<Setting<out Any>>.filterByQuery(query: String, resources: Resources): List<Setting<out Any>> {
-    val normalized = query.trim()
-    if (normalized.isEmpty()) return this
-    return filter { setting ->
-        setting.searchTokens(resources).contains(normalized, ignoreCase = true)
-    }
-}
-
-private fun Setting<out Any>.isVisibleFor(settings: SettingsSnapshot): Boolean =
-    ((this != SettingsRegistry.EinkAudioFeatures && this != SettingsRegistry.EinkPalette) ||
-        settings.displayProfile == DisplayProfile.E_INK) &&
-        (this != SettingsRegistry.ReadNextRecommendationCount || settings.readNextEnabled)
 
 private fun Setting<out Any>.searchTokens(resources: Resources): String {
     // Title, subtitle and keywords are resources, so settings search works in the reader's language.
@@ -1440,39 +1102,23 @@ private fun Setting<out Any>.searchTokens(resources: Resources): String {
         else -> null
     }
     return listOfNotNull(
-        key,
-        group.name,
+        resources.getString(settingsPage().title),
+        resources.getString(settingsPage().homeSection().title),
         resources.getString(titleRes),
+        (this as? ChoiceSetting<*>)?.options?.joinToString(" ") { resources.getString(it.labelRes) },
         subtitleRes?.let(resources::getString),
         keywords?.let(resources::getString),
     ).joinToString(" ")
 }
 
+/** One permission launcher for both reminder types. Permission is requested only in context. */
 @Composable
-internal fun SettingsGroup.icon(): ImageVector = when (this) {
-    SettingsGroup.APPEARANCE -> Icons.Outlined.Palette
-    SettingsGroup.LIBRARY -> Icons.Outlined.LocalLibrary
-    SettingsGroup.READER_TEXT -> Icons.Outlined.FormatSize
-    SettingsGroup.READER_PAGE -> Icons.Outlined.AutoStories
-    SettingsGroup.READER_CONTROLS -> Icons.Outlined.TouchApp
-    SettingsGroup.GOALS -> Icons.Outlined.Flag
-    SettingsGroup.SYNC -> Icons.Outlined.Sync
-    SettingsGroup.BACKUP -> Icons.Outlined.Backup
-    SettingsGroup.PROFILE -> Icons.Outlined.AccountCircle
-}
-
-/**
- * Turning the reading reminder on needs Android 13's notification permission; asked for then, when it matters, and
- * once per turn-on. (Borrowed-book reminders ride on the same permission once granted.)
- */
-@Composable
-private fun RequestNotificationPermissionFor(enabled: Boolean) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+private fun rememberNotificationPermissionRequest(): () -> Unit {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(enabled) {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-        if (enabled && !granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    return {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_battery_widget_sharing">"Делиться данными с Nerd Widgets"</string>
+    <string name="settings_battery_widget_sharing_subtitle">"Передавать сводки чтения и названия книг в Nerd Widgets на этом устройстве."</string>
+</resources>

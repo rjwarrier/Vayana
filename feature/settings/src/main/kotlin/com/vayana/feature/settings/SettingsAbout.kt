@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -20,12 +19,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.foundation.layout.heightIn
@@ -36,9 +32,6 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Book
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.DataUsage
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Inventory2
@@ -103,66 +96,10 @@ private enum class SharePromoTheme(@param:DrawableRes val imageRes: Int) {
 }
 
 @Composable
-internal fun HelpAndAboutHubCard(onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radii.large),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = Elevations.none,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(Paddings.card),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            Surface(
-                modifier = Modifier.size(SettingsCategoryBadgeSize),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                contentColor = MaterialTheme.colorScheme.primary,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(Sizes.iconMedium),
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_help_about_card_title),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.settings_help_about_card_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = stringResource(R.string.settings_category_open_content_description),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun HelpAndAboutDetail(
-    contentPadding: PaddingValues,
-    onHelpClick: () -> Unit,
-    onDiagnosticsClick: () -> Unit,
-    onDataUsageClick: () -> Unit,
-    onPrivacyClick: () -> Unit,
-) {
+internal fun SettingsAboutDetail(contentPadding: PaddingValues, state: androidx.compose.foundation.lazy.LazyListState) {
     PagedLazyColumn(
         modifier = Modifier.fillMaxSize(),
+        state = state,
         contentPadding = PaddingValues(
             start = SettingsPagePadding,
             top = contentPadding.calculateTopPadding() + SettingsPagePadding,
@@ -171,30 +108,7 @@ internal fun HelpAndAboutDetail(
         ),
         verticalArrangement = Arrangement.spacedBy(SettingsPagePadding),
     ) {
-        item {
-            SettingsContentContainer {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
-                    AboutEntryGroup(
-                        listOf(
-                            AboutEntry(stringResource(R.string.settings_open_help_title), stringResource(R.string.settings_open_help_subtitle), Icons.AutoMirrored.Outlined.HelpOutline, onHelpClick),
-                            AboutEntry(stringResource(R.string.settings_open_diagnostics_title), stringResource(R.string.settings_open_diagnostics_subtitle), Icons.Outlined.BugReport, onDiagnosticsClick),
-                            AboutEntry(stringResource(R.string.settings_open_data_usage_title), stringResource(R.string.settings_open_data_usage_subtitle), Icons.Outlined.DataUsage, onDataUsageClick),
-                            AboutEntry(stringResource(R.string.privacy_title), stringResource(R.string.privacy_open_subtitle), Icons.Outlined.Shield, onPrivacyClick),
-                        ),
-                    )
-                    Spacer(modifier = Modifier.height(Spacing.xs))
-                    Text(
-                        text = stringResource(R.string.settings_about_section_title),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    SettingsAboutSection()
-                }
-            }
-        }
+        item { SettingsContentContainer { SettingsAboutSection() } }
     }
 }
 
@@ -336,38 +250,6 @@ private fun SettingsAboutSection() {
                 coroutineScope.launch { context.shareApp(shareTitle, message, imageRes) }
             },
         )
-    }
-}
-
-private data class AboutEntry(val title: String, val subtitle: String, val icon: ImageVector, val onClick: () -> Unit)
-
-/** M3 Expressive segmented list: rows a hair apart, the group's outer corners round and the inner ones tight. */
-@Composable
-private fun AboutEntryGroup(entries: List<AboutEntry>) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs / 2)) {
-        entries.forEachIndexed { index, entry ->
-            val top = if (index == 0) Radii.extraLargeIncreased else Radii.extraSmall
-            val bottom = if (index == entries.lastIndex) Radii.extraLargeIncreased else Radii.extraSmall
-            Surface(
-                onClick = entry.onClick,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                ) {
-                    SettingsIconBubble(icon = entry.icon, selected = false)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold))
-                        Text(entry.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
     }
 }
 

@@ -109,6 +109,7 @@ class WidgetConfigureActivity : ComponentActivity() {
             val settings = viewModel.settings.collectAsStateWithLifecycle().value ?: return@setContent
             VayanaTheme(
                 themeMode = settings.themeMode,
+                interfaceFont = settings.interfaceFont,
                 displayProfile = settings.displayProfile,
                 einkPalette = settings.einkPalette,
                 darkVariant = settings.darkVariant,

@@ -212,6 +212,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.resetAll() }
     }
 
+    fun resetSettings(settings: List<Setting<out Any>>) {
+        viewModelScope.launch { settingsRepository.reset(settings) }
+    }
+
     fun createBackup(destination: Uri) {
         if (_backupState.value == BackupUiState.Creating || _backupState.value == BackupUiState.Restoring) return
         _backupState.value = BackupUiState.Creating

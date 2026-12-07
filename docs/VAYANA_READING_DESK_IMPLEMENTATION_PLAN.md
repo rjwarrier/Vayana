@@ -1,6 +1,6 @@
 # Vayana Reading Desk and Library implementation plan
 
-Status: implementation handoff. Prepared 29 November 2026 from the current source in `C:\Projects\Vayana`. This is a proposed feature design; no application changes accompany it. All source paths below are relative to that Vayana repository unless explicitly qualified. The document is temporarily delivered in the BatteryWidget workspace; copy it to Vayana's `docs/` when implementation starts.
+Status: implementation handoff. Prepared 29 November 2026 from the current source in `C:\Projects\Vayana`. This is a proposed feature design; no application changes accompany it. All source paths below are relative to that Vayana repository unless explicitly qualified. The document is temporarily delivered in the Nerd Widgets workspace; copy it to Vayana's `docs/` when implementation starts.
 
 ## 1. Product decision
 
@@ -13,7 +13,7 @@ Replace the Library item in all navigation presentations with **Desk**. Keep the
 
 Many books may be currently reading at once, in any supported format. There is no active-book limit, and starting one book never pauses or removes another. A running timer is a separate concept: the existing physical reading timer remains a single durable session, with its existing phone/watch ownership rules.
 
-The desk uses Vayana's implemented Material 3 Expressive theme, typography, covers, surfaces, controls, density, motion settings, and E-Ink behavior. BatteryWidget's widget design rules do not define Vayana's in-app appearance.
+The desk uses Vayana's implemented Material 3 Expressive theme, typography, covers, surfaces, controls, density, motion settings, and E-Ink behavior. Nerd Widgets widget design rules do not define Vayana's in-app appearance.
 
 ### First release scope
 
@@ -343,7 +343,7 @@ Extract the clipping/summary logic into a layer available to the current consume
 - Existing Home Library catalog metadata remains owned by its provider. Vayana reading/session overlays can be edited only through already permitted repository paths. Verify add/pause/log on mirrored physical titles without writing back catalog fields.
 - Preserve ongoing timer preferences, boot recovery, unsaved stop logs and watch receipt state. A UI refactor must not clear `physical_reading_timer`.
 - Keep `observeContinueReading()` semantics for existing local-reader consumers. Add a shared all-format desk selector; do not change a public local-reader helper to return an audiobook that cannot open.
-- Preserve the BatteryWidget provider v1 shape, security, sharing setting, snapshot freshness, covers and invalidation. Its single `currentBook` remains the documented compatibility projection; do not serialize an arbitrary array under it. If an all-format continuation projection is later desired, version it independently. Library aggregate counts should use compatible shared state rules.
+- Preserve the Nerd Widgets provider v1 shape, security, sharing setting, snapshot freshness, covers and invalidation. Its single `currentBook` remains the documented compatibility projection; do not serialize an arbitrary array under it. If an all-format continuation projection is later desired, version it independently. Library aggregate counts should use compatible shared state rules.
 - Update backup/import settings validation for `READING_DESK`, preserving unknown-value fallback. Use a fresh restore fixture plus an older backup fixture. No user-data resets to test this feature.
 
 ## 10. Implementation sequence and concrete completion gates

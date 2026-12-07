@@ -150,7 +150,7 @@ internal fun DictionariesCard(modifier: Modifier = Modifier, viewModel: Dictiona
     val starDictPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importUri = uri.toString()
     }
-    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(Radii.large), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(Radii.largeIncreased), color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(modifier = Modifier.padding(Paddings.card), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             Column {
                 Text(

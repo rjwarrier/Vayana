@@ -63,10 +63,10 @@ internal fun GitHubSyncHealthCard(settings: SettingsSnapshot, connectionState: G
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = Radii.cardShape,
+        shape = RoundedCornerShape(Radii.largeIncreased),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = Elevations.level1,
+        tonalElevation = Elevations.none,
     ) {
         Column(
             modifier = Modifier.padding(Paddings.card),
@@ -143,16 +143,12 @@ private fun SyncHealthRow(label: String, value: String, healthy: Boolean) {
             text = label,
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f, fill = false),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -164,7 +160,7 @@ private fun GitHubConnectionTestState.healthLabel(): String = when (this) {
     GitHubConnectionTestState.Connected -> stringResource(R.string.settings_github_connection_test_connected)
     GitHubConnectionTestState.ReadyForInitialSync -> stringResource(R.string.settings_github_connection_test_ready_initial)
     GitHubConnectionTestState.MissingConfig -> stringResource(R.string.settings_github_connection_test_missing_config)
-    is GitHubConnectionTestState.Failed -> stringResource(R.string.settings_github_connection_test_failed, message)
+    is GitHubConnectionTestState.Failed -> stringResource(R.string.settings_github_connection_test_failed, message.asString())
 }
 
 @Composable
@@ -176,7 +172,7 @@ internal fun GitHubConnectionTestCard(
     val working = state is GitHubConnectionTestState.Working
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radii.large),
+        shape = RoundedCornerShape(Radii.largeIncreased),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = Elevations.none,
     ) {
@@ -265,7 +261,7 @@ internal fun GitHubSyncSettingsTransferCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radii.large),
+        shape = RoundedCornerShape(Radii.largeIncreased),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = Elevations.none,
     ) {
@@ -292,14 +288,14 @@ internal fun GitHubSyncSettingsTransferCard(
                     )
                 }
             }
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 FilledTonalButton(
                     onClick = { exportLauncher.launch(exportFileName) },
                     enabled = !working,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(imageVector = Icons.Outlined.FileUpload, contentDescription = null, modifier = Modifier.size(Sizes.iconSmall))
                     Text(stringResource(R.string.settings_github_transfer_export), modifier = Modifier.padding(start = Spacing.xs))
@@ -307,7 +303,7 @@ internal fun GitHubSyncSettingsTransferCard(
                 FilledTonalButton(
                     onClick = { importLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
                     enabled = !working,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(imageVector = Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(Sizes.iconSmall))
                     Text(stringResource(R.string.settings_github_transfer_import), modifier = Modifier.padding(start = Spacing.xs))

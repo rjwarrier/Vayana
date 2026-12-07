@@ -95,6 +95,17 @@ internal fun BackupRestoreCard(
     var frequencyMenuExpanded by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        if (automaticBackup.folderUri != null) {
+            BackupPanel {
+                Text(stringResource(R.string.settings_section_backup_status), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (automaticBackup.lastSuccessAt > 0L) stringResource(R.string.settings_auto_backup_last_success, automaticBackup.lastSuccessAt.formatBackupDate())
+                    else stringResource(R.string.settings_auto_backup_never),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+
         BackupPanel {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 Text(
@@ -109,30 +120,13 @@ internal fun BackupRestoreCard(
                 )
             }
 
-            Row(
+            FilledTonalButton(
+                onClick = { createBackupLauncher.launch("vayana-backup-${SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date())}.zip") },
+                enabled = !working,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                FilledTonalButton(
-                    onClick = {
-                        createBackupLauncher.launch("vayana-backup-${SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date())}.zip")
-                    },
-                    enabled = !working,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(imageVector = Icons.Outlined.Backup, contentDescription = null, modifier = Modifier.size(Sizes.iconSmall))
-                    Text(stringResource(R.string.settings_backup_create), modifier = Modifier.padding(start = Spacing.xs))
-                }
-                FilledTonalButton(
-                    onClick = {
-                        pickRestoreFileLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
-                    },
-                    enabled = !working,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(imageVector = Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(Sizes.iconSmall))
-                    Text(stringResource(R.string.settings_backup_restore), modifier = Modifier.padding(start = Spacing.xs))
-                }
+                Icon(Icons.Outlined.Backup, contentDescription = null, modifier = Modifier.size(Sizes.iconSmall))
+                Text(stringResource(R.string.settings_backup_create), modifier = Modifier.padding(start = Spacing.xs))
             }
 
             when (backupState) {
@@ -181,35 +175,31 @@ internal fun BackupRestoreCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
-                    Text(stringResource(R.string.settings_auto_backup_location), modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.settings_auto_backup_location), modifier = Modifier.fillMaxWidth())
                     FilledTonalButton(
                         onClick = { folderPicker.launch(automaticBackup.folderUri?.let(Uri::parse)) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             automaticBackup.folderName ?: stringResource(R.string.settings_auto_backup_choose_folder),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
-                    Text(stringResource(R.string.settings_auto_backup_frequency), modifier = Modifier.weight(1f))
-                    Box(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_auto_backup_frequency), modifier = Modifier.fillMaxWidth())
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         FilledTonalButton(
                             onClick = { frequencyMenuExpanded = true },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(stringResource(automaticBackup.frequency.labelResource()), maxLines = 1)
+                            Text(stringResource(automaticBackup.frequency.labelResource()), modifier = Modifier.weight(1f))
                             Icon(imageVector = Icons.Outlined.ArrowDropDown, contentDescription = null)
                         }
                         VayanaDropdownMenu(
@@ -240,16 +230,6 @@ internal fun BackupRestoreCard(
                         Text(stringResource(R.string.settings_auto_backup_disable))
                     }
                 }
-                if (automaticBackup.folderUri != null) Text(
-                    if (automaticBackup.lastSuccessAt > 0L) {
-                        stringResource(
-                            R.string.settings_auto_backup_last_success,
-                            automaticBackup.lastSuccessAt.formatBackupDate(),
-                        )
-                    } else stringResource(R.string.settings_auto_backup_never),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 automaticBackup.lastError?.let { error ->
                     Text(
                         stringResource(R.string.settings_auto_backup_error, error),
@@ -270,6 +250,18 @@ internal fun BackupRestoreCard(
                 )
             }
         }
+        BackupPanel {
+            Text(stringResource(R.string.settings_backup_restore), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.settings_restore_confirm_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FilledTonalButton(
+                onClick = { pickRestoreFileLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                enabled = !working,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(Sizes.iconSmall))
+                Text(stringResource(R.string.settings_backup_restore), modifier = Modifier.padding(start = Spacing.xs))
+            }
+        }
     }
 }
 
@@ -277,7 +269,7 @@ internal fun BackupRestoreCard(
 private fun BackupPanel(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(Radii.large),
+        shape = RoundedCornerShape(Radii.largeIncreased),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = Elevations.none,
     ) {

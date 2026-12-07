@@ -42,7 +42,7 @@ class ReadingWidgetProvider : ContentProvider() {
                 BatteryWidgetPackage, BatteryWidgetCertificate, PackageManager.CERT_INPUT_SHA256,
             )
         ) {
-            throw SecurityException("Caller is not the approved BatteryWidget app")
+            throw SecurityException("Caller is not the approved Nerd Widgets app")
         }
         return app
     }
@@ -115,6 +115,6 @@ class ReadingWidgetProvider : ContentProvider() {
 
 internal const val BatteryWidgetPackage = "com.rj.batterywidget"
 private const val SnapshotUri = "content://com.vayana.app.readingwidget/v1/snapshot"
-// apksigner verify --print-certs on the BatteryWidget app APK.
+// apksigner verify --print-certs on the Nerd Widgets app APK.
 private val BatteryWidgetCertificate = "111105bec3ca2b9dea3e6fc5adf2cf4481f7e426e0dcdacf0ce333fe3b5cb9cf"
     .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
