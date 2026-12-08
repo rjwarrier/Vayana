@@ -114,11 +114,186 @@ function Vayana:onDispatcherRegisterActions()
     if not ok or type(Dispatcher) ~= "table" or not Dispatcher.registerAction then return end
     Dispatcher:registerAction("vayana_open_library", { category = "none", event = "ShowVayanaLibrary",
         title = "Open Vayana library", general = true })
+    Dispatcher:registerAction("vayana_quick_panel", { category = "none", event = "ShowVayanaQuickPanel",
+        title = "Vayana quick panel (sync and library)", general = true })
+    Dispatcher:registerAction("vayana_sync_now", { category = "none", event = "VayanaSyncNow",
+        title = "Sync with Vayana now", general = true })
 end
 
 function Vayana:onShowVayanaLibrary()
     self:browse()
     return true
+end
+
+function Vayana:onShowVayanaQuickPanel()
+    self:quickPanel()
+    return true
+end
+
+function Vayana:onVayanaSyncNow()
+    self:syncNow()
+    return true
+end
+
+-- Reading-screen shortcuts -------------------------------------------------------------------
+
+-- Holding this corner of the page opens the quick panel, once the reader agrees to it. It is a
+-- KOReader gesture (Gesture manager), so it can be moved or removed there like any other.
+local CORNER_GESTURE = "hold_top_right_corner"
+local READER_MENU_ITEMS = { "vayana_reader_library", "vayana_reader_sync", "----------------------------" }
+
+-- Put "Vayana library" and "Sync with Vayana" at the top of the reader's main (☰) menu tab rather
+-- than at its end, where KOReader places plugin items it has no order for.
+local function placeReaderMenuItems()
+    local ok, order = pcall(require, "ui/elements/reader_menu_order")
+    if not ok or type(order) ~= "table" or type(order.main) ~= "table" then return false end
+    for _, id in ipairs(order.main) do if id == READER_MENU_ITEMS[1] then return true end end
+    for index, id in ipairs(READER_MENU_ITEMS) do table.insert(order.main, index, id) end
+    return true
+end
+
+function Vayana:gestureManager()
+    local gestures = self.ui and self.ui.document and self.ui.gestures
+    if type(gestures) == "table" and type(gestures.gestures) == "table" then return gestures end
+end
+
+function Vayana:cornerShortcutOn()
+    local gestures = self:gestureManager()
+    local actions = gestures and gestures.gestures[CORNER_GESTURE]
+    return type(actions) == "table" and actions.vayana_quick_panel == true
+end
+
+-- Turning it off clears the corner only while it still holds just the Vayana panel.
+function Vayana:setCornerShortcut(on)
+    local gestures = self:gestureManager()
+    if not gestures then return false end
+    if on then
+        gestures.gestures[CORNER_GESTURE] = { vayana_quick_panel = true }
+    elseif self:cornerShortcutOn() then
+        gestures.gestures[CORNER_GESTURE] = nil
+    else
+        return true
+    end
+    gestures.updated = true
+    if gestures.onFlushSettings then pcall(gestures.onFlushSettings, gestures) end
+    return true
+end
+
+-- Asked once, in a Vayana book, while the corner has no other action.
+function Vayana:offerCornerShortcut()
+    local gestures = self:gestureManager()
+    if self.settings:readSetting("corner_shortcut_offered") or self.awaiting_resume or not self:currentBinding()
+        or not gestures or gestures.gestures[CORNER_GESTURE] ~= nil then return false end
+    self.settings:saveSetting("corner_shortcut_offered", true)
+    self.settings:flush()
+    UIManager:show(ConfirmBox:new{
+        text = "Open Vayana while reading by holding the top-right corner of the page?\n\n"
+            .. "It shows Sync now and the Vayana library. Vayana library and Sync with Vayana are also at the top "
+            .. "of the reader's ☰ menu.\n\nChange this later under Vayana → Hold top-right corner opens Vayana.",
+        ok_text = "Turn on", cancel_text = "Not now",
+        ok_callback = function()
+            if self:setCornerShortcut(true) then
+                UIManager:show(InfoMessage:new{ text = "Hold the top-right corner to open Vayana.", timeout = 3 })
+            end
+        end,
+    })
+    return true
+end
+
+function Vayana:lastSyncText()
+    local last = math.max(self.settings:readSetting("last_auto_sync") or 0, self.settings:readSetting("last_highlight_sync") or 0)
+    if last <= 0 then return "Not synced yet" end
+    if os.date("%Y%m%d", last) == os.date("%Y%m%d") then return "Last sync " .. os.date("%H:%M", last) end
+    return "Last sync " .. os.date("%d %b %H:%M", last)
+end
+
+function Vayana:quickPanel()
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local binding = self.ui.document and self:currentBinding()
+    local panel
+    local reading = self.ui.document ~= nil
+    if reading then self:onReadingPaused() end
+    local function resume() if reading then self:onReadingResumed() end end
+    local function action(run) return function() UIManager:close(panel); resume(); run() end end
+    local lines = { "Vayana" }
+    if binding then
+        local line = self:lastSyncText()
+        local state = self:statusSync()
+        if state ~= "" then line = line .. " · " .. state end
+        lines[#lines + 1] = line
+    elseif reading then
+        lines[#lines + 1] = "This book was not opened from the Vayana library."
+    end
+    local buttons = {}
+    if binding then
+        buttons[#buttons + 1] = { { text = "Sync now", callback = action(function() self:syncNow() end) } }
+        buttons[#buttons + 1] = {
+            { text = "Resume cloud position", callback = action(function() self:pullPosition() end) },
+            { text = "Sync status", callback = action(function() self:syncStatus() end) },
+        }
+    else
+        buttons[#buttons + 1] = { { text = "Sync library", callback = action(function() self:refresh() end) } }
+    end
+    buttons[#buttons + 1] = {
+        { text = "Vayana library", callback = action(function() self:browse() end) },
+        { text = "Close", callback = function() UIManager:close(panel); resume() end },
+    }
+    panel = ButtonDialog:new{ title = table.concat(lines, "\n"), title_align = "center",
+        tap_close_callback = resume, buttons = buttons }
+    UIManager:show(panel)
+end
+
+-- One tap from the reading screen: send this Kindle's position, reading time and highlight changes,
+-- and bring in what other devices saved. When another device is ahead, ask which position wins.
+-- Outside a Vayana book it refreshes the library instead.
+function Vayana:syncNow()
+    local binding = self.ui.document and self:currentBinding()
+    if not binding then self:refresh(); return end
+    if auto_worker or position_prompt then self:message("A Vayana sync is already running. Try again in a moment."); return end
+    if not self:selfTestPassed() then
+        self:message("Run Vayana → Connection and checks → Check companion before your first sync."); return
+    end
+    local function highlights(note)
+        local highlighting = self:highlightsEnabled()
+        UIManager:show(InfoMessage:new{ text = note .. (highlighting and "\nChecking highlights…" or ""), timeout = 3 })
+        if highlighting then self:syncHighlights(true) end
+    end
+    self:fetchCurrent("Syncing with Vayana…", function(state, book)
+        local current = self:currentBinding()
+        if not current then return end
+        local fetched = { state = state, book = book }
+        local stamp = Protocol.progressStamp(book)
+        local cloud = type(book.lastLocator) == "string" and book.lastLocator ~= ""
+        if stamp <= (current.baseline or 0) or not cloud then
+            self:sendPosition(false, highlights, fetched)
+            return
+        end
+        -- Another device saved a newer position. Dismissing the question changes nothing.
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local where = type(book.readingPercent) == "number"
+            and string.format(" (%d%%)", math.floor(book.readingPercent * 100 + 0.5)) or ""
+        local dialog
+        position_prompt = true; self.awaiting_resume = true; self:onReadingPaused()
+        local function finish()
+            if dialog then UIManager:close(dialog); dialog = nil end
+            position_prompt = false; self.awaiting_resume = false; self:onReadingResumed()
+        end
+        dialog = ButtonDialog:new{
+            title = "Another device saved a newer reading position" .. where .. ".",
+            tap_close_callback = function() dialog = nil; finish(); self:scheduleAutoSync(false) end,
+            buttons = {
+                { { text = "Go to newer position", callback = function()
+                    finish(); self:resume(book); self:rememberObservedPosition(); self:scheduleAutoSync(false)
+                    highlights("Moved to the position from your other device.")
+                end } },
+                { { text = "Keep Kindle position and send", callback = function()
+                    finish(); self:sendPosition(true, highlights, fetched)
+                end } },
+                { { text = "Cancel", callback = function() finish(); self:scheduleAutoSync(false) end } },
+            },
+        }
+        UIManager:show(dialog)
+    end)
 end
 
 -- True once per KOReader start when the home-screen tile launched it. The flag is removed either way.
@@ -198,8 +373,20 @@ function Vayana:currentBinding()
 end
 
 function Vayana:addToMainMenu(items)
+    if self.ui.document then
+        placeReaderMenuItems()
+        items.vayana_reader_library = { text = "Vayana library", sorting_hint = "main", callback = function() self:browse() end }
+        items.vayana_reader_sync = { sorting_hint = "main",
+            text_func = function()
+                if not self:currentBinding() then return "Sync Vayana library" end
+                return "Sync with Vayana (" .. self:lastSyncText():lower() .. ")"
+            end,
+            callback = function() self:syncNow() end }
+    end
     items.vayana = { text = "Vayana", sorting_hint = "tools", sub_item_table = {
         { text = "Open Vayana library", callback = function() self:browse() end },
+        { text = "Sync this book now", enabled_func = function() return self:currentBinding() ~= nil end,
+            callback = function() self:syncNow() end },
         { text = "Sync library", callback = function() self:refresh() end },
         { text = "Resume cloud position", enabled_func = function() return self:currentBinding() ~= nil end,
             callback = function() self:pullPosition() end },
@@ -215,6 +402,21 @@ function Vayana:addToMainMenu(items)
             callback = function() self:toggleGoodreads() end },
         { text_func = function() return self:readingLightLabel() end, sub_item_table_func = function() return self:readingLightMenu() end },
         { text = "Status bar", sub_item_table_func = function() return self:statusMenu() end },
+        { text = "Hold top-right corner opens Vayana", keep_menu_open = true,
+            enabled_func = function() return self:gestureManager() ~= nil end,
+            checked_func = function() return self:cornerShortcutOn() end,
+            callback = function()
+                local gestures = self:gestureManager()
+                local taken = gestures and gestures.gestures[CORNER_GESTURE] ~= nil and not self:cornerShortcutOn()
+                if taken then
+                    UIManager:show(ConfirmBox:new{
+                        text = "Holding the top-right corner already does something else. Replace it with the Vayana quick panel?",
+                        ok_text = "Replace", ok_callback = function() self:setCornerShortcut(true) end,
+                    })
+                else
+                    self:setCornerShortcut(not self:cornerShortcutOn())
+                end
+            end },
         { text = "Wi-Fi off after closing a book", checked_func = function() return self:wifiOffEnabled() end,
             callback = function() self:toggleWifiOff() end },
         { text = "Sync status / pending positions", callback=function()self:syncStatus()end },
@@ -1361,8 +1563,7 @@ end
 function Vayana:offerStatusBarFix()
     -- One question per book: the top bar is offered when the bottom bar needs nothing.
     if self.settings:readSetting("status_bar_offered") or self.awaiting_resume or not self:bottomItemsHidden() then
-        self:offerTopBar()
-        return
+        return self:offerTopBar()
     end
     self.settings:saveSetting("status_bar_offered",true)
     self.settings:flush()
@@ -1373,6 +1574,7 @@ function Vayana:offerStatusBarFix()
         ok_text="Show all", cancel_text="Not now",
         ok_callback=function()self:setAllFooterItems(true)end,
     })
+    return true
 end
 
 function Vayana:statusMenu()
@@ -1508,7 +1710,7 @@ function Vayana:onReaderReady()
     pcall(self.applyTopBarChoice,self)
     pcall(self.installStatusItems,self)
     -- Later than the resume prompt below, which comes first.
-    UIManager:scheduleIn(2,function()if self.reader_ready and self.ui.document then pcall(self.offerStatusBarFix,self)end end)
+    UIManager:scheduleIn(2,function()if self.reader_ready and self.ui.document then pcall(self.offerReaderTips,self)end end)
     if pending_open and self.ui.document and pending_open.path == self.ui.document.file then
         local book, offer = pending_open.book, pending_open.offer
         pending_open = nil
@@ -1525,6 +1727,11 @@ function Vayana:onReaderReady()
             })
         end
     end
+end
+
+-- At most one question per book opening: the status bar ones first, then the corner shortcut.
+function Vayana:offerReaderTips()
+    if not self:offerStatusBarFix() then self:offerCornerShortcut() end
 end
 
 function Vayana:keepKindlePosition(book)
@@ -2036,7 +2243,9 @@ function Vayana:pullPosition()
     end)
 end
 
-function Vayana:sendPosition(replace)
+-- after(note), when given, runs instead of the closing message; fetched skips a second download of
+-- the library state that syncNow has just fetched.
+function Vayana:sendPosition(replace, after, fetched)
     if auto_worker then self:message("An automatic position sync is running. Try again in a moment.");return end
     local document, binding = self.ui.document, self:currentBinding()
     if not document or not binding then self:message("Open a Vayana book first."); return end
@@ -2064,13 +2273,13 @@ function Vayana:sendPosition(replace)
     end
     local fraction = document.info.has_pages and self.ui.paging:getLastPercent() or self.ui.rolling:getLastPercent()
     if type(fraction) ~= "number" then self:message("Reading progress is not ready yet."); return end
-    self:fetchCurrent("Checking for changes from other devices…", function(state, book)
+    local function publish(state, book)
         local stamp = Protocol.progressStamp(book)
         if stamp > (binding.baseline or 0) and not replace then
             UIManager:show(ConfirmBox:new{
                 text = "Another device has saved a newer position. Replace it with the current Kindle position?",
                 ok_text = "Send Kindle position", cancel_text = "Cancel",
-                ok_callback = function() self:sendPosition(true) end,
+                ok_callback = function() self:sendPosition(true, after) end,
             })
             return
         end
@@ -2095,9 +2304,13 @@ function Vayana:sendPosition(replace)
             self.settings:saveSetting("last_auto_sync",os.time())
             self.settings:saveSetting("auto_sync_error",nil)
             self:save()
+            self:statusChanged()
+            if after then after("Kindle position sent.") return end
             self:message("Kindle position sent. Sync in Android Vayana to resume there.")
         end)
-    end)
+    end
+    if fetched then publish(fetched.state, fetched.book) return end
+    self:fetchCurrent("Checking for changes from other devices…", publish)
 end
 
 -- Highlights ---------------------------------------------------------------------------------
