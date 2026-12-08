@@ -72,32 +72,29 @@ print("PASS: quick panel offers sync and the library, and resumes reading when c
 calls={}
 reader:syncNow()
 assert(calls[1]=="refresh")
--- In a Vayana book with no newer cloud position: send this Kindle's, then sync highlights.
+-- In a Vayana book: one send that may ask first, then highlights.
 binding={format="EPUB",baseline=50}
-local fetched_book={lastLocator="epubcfi(/6/4!/4/2)",readingPercent=0.42,lastReadAt=40}
+local fetched_book={lastLocator="epubcfi(/6/4!/4/2)",readingPercent=0.42,lastReadAt=90}
 local sent
 reader.selfTestPassed=function()return true end
 reader.highlightsEnabled=function()return true end
-reader.fetchCurrent=function(_,_,done)done({library={}},fetched_book)end
-reader.sendPosition=function(_,replace,after,fetched)sent={replace=replace,after=after,fetched=fetched}end
+reader.sendPosition=function(_,replace,after,choose)sent={replace=replace,after=after,choose=choose}end
 reader.syncHighlights=function(_,manual)calls[#calls+1]="highlights"..tostring(manual) end
 reader.scheduleAutoSync=function()end
-local stamp=50
-local real_stamp=Protocol.progressStamp
-Protocol.progressStamp=function()return stamp end
 reader:syncNow()
-assert(sent and sent.replace==false and sent.fetched.book==fetched_book,"Sync now did not send the Kindle position")
+assert(sent and sent.replace==false and sent.choose==true,"Sync now did not send in one step")
 sent.after("Kindle position sent.")
 assert(calls[#calls]=="highlightstrue" and last().text:find("Checking highlights",1,true))
+local after=sent.after
 -- Another device is ahead: ask; dismissing sends nothing.
-stamp=90;sent=nil
-reader:syncNow()
+sent=nil
+reader:askNewerPosition(fetched_book,after)
 local question=last()
 assert(question.title:find("newer reading position (42%)",1,true),question.title)
 question.tap_close_callback()
 assert(sent==nil,"Dismissing the question sent the Kindle position")
 -- Keep Kindle position replaces the cloud one.
-reader:syncNow()
+reader:askNewerPosition(fetched_book,after)
 button(last(),"Keep Kindle position and send").callback()
 assert(sent and sent.replace==true)
 -- Go to newer position moves there and syncs highlights.
@@ -105,10 +102,10 @@ sent=nil
 local resumed_to
 reader.resume=function(_,book)resumed_to=book end
 reader.rememberObservedPosition=function()end
-reader:syncNow()
+reader:askNewerPosition(fetched_book,after)
 button(last(),"Go to newer position").callback()
 assert(resumed_to==fetched_book and sent==nil and calls[#calls]=="highlightstrue")
-Protocol.progressStamp=real_stamp
+reader.sendPosition=nil
 print("PASS: Sync now sends, or asks which position wins when another device is ahead")
 
 -- Corner shortcut: offered once in a Vayana book while the corner is free, and switchable.

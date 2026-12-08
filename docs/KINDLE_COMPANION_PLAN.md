@@ -6,7 +6,7 @@ Target device: Kindle Paperwhite 3 (2015, Wi-Fi), firmware 5.16.2.1.1, jailbroke
 
 Never put the sync passphrase, GitHub token, sync repository name or any decrypted setup in source, logs, docs or GitHub. Credentials stay on the device (`koreader/settings/vayana-connection.json`, gitignored).
 
-## Current status (0.7.1 preview)
+## Current status (0.7.2 preview)
 
 Done and confirmed on the Kindle (with 0.1):
 
@@ -38,6 +38,8 @@ Host checks: `node kindle/tests/run.cjs` (see `kindle/README.md`). All suites pa
 5. Highlights: on one EPUB, make a highlight with a note on each device and sync both ways; edit and delete on each side; confirm Goodreads popular highlights appear on the Kindle with their counts and that a Kindle highlight opens at the right passage on Android (CFI range from crengine). Check a PDF highlight reaches Android.
 
 ## Version history
+
+- **0.7.2: Sync optimization.** `sendPosition` checks the book, takes the snapshot, decides on a newer cloud position and publishes in one `job` subprocess; it returns `{newer=book}` or `{timestamp}` only, so the reader no longer JSON-decodes the whole library state (`fetchCurrent` likewise returns just the book). Sync now is one step and asks only when another device is ahead (`askNewerPosition`). Book checksums are cached per binding as `verified={sha256,size,modified}` (`hashVerified`/`rememberVerified`/`checkHash`); opening, automatic uploads and manual sends hash the file only when size or mtime changed, and a freshly decrypted download is recorded as verified. Host-tested; Kindle timing pending.
 
 - **0.7.1: Status bar items.** Vayana → Status bar has Top status bar and Bottom status bar menus listing every item each bar can show: KOReader's own (taken from `ReaderCoptListener:getAltStatusBarMenu()` and the Status bar items list `ReaderFooter:addToMainMenu()` builds, so toggles behave exactly as in KOReader) plus Vayana's three items as checkboxes. Falls back to Vayana's items alone when KOReader's menus are unavailable. Host-tested; Kindle confirmation pending.
 

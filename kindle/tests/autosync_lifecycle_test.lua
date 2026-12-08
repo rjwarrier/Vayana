@@ -132,18 +132,17 @@ page=5;reader:queueCurrentPosition()
 data.position_queue[doc.file]={repository="reader/library/main",syncId="book",fileHash="hash",sha256="sha",
  locator=doc:getEPubCFI(),fraction=.05,capturedAt=2060000,baseline=52,sequence=1,blocked="conflict"}
 reader.bindings[doc.file].baseline=52
-function reader:fetchCurrent(_,done)done({},FakeClient:snapshot().library[1])end
 local completion
 function reader:job(_,task,done)completion=done end
 reader:sendPosition(false)
 assert(completion,"Manual send did not reach publisher")
-completion(60)
+completion({timestamp=60})
 assert(data.position_queue[doc.file]==nil,"Manual send left an acknowledged conflict queued")
 -- A newer page must survive completion of an older manual send.
 page=6;reader.observed_position=nil;data.auto_position_sync=true;reader:queueCurrentPosition()
 reader:sendPosition(false)
 page=7;reader:queueCurrentPosition()
-completion(61)
+completion({timestamp=61})
 assert(data.position_queue[doc.file] and data.position_queue[doc.file].baseline==61,
  "Manual send did not advance a newer queued page's baseline")
 -- Failed process launch and timeout must retry without another page turn.
@@ -233,7 +232,7 @@ fresh:onSuspend();now=now+60;fresh:onResume()
 -- The cloud-resume prompt holds position uploads and excludes time until a choice.
 local prompt
 ui.show=function(_,widget)prompt=widget end
-function fresh:fetchCurrent(_,done)done({},cloud)end
+function fresh:fetchCurrent(_,done)done(cloud)end
 fresh:pullPosition();local old_pid=pid_counter
 fresh:flushAutoSync()
 assert(pid_counter==old_pid and fresh.awaiting_resume and not fresh.reading_timer,
