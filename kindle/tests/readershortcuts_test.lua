@@ -1,0 +1,140 @@
+-- Sync and library access from the reading screen: KOReader actions, the reader menu, the quick
+-- panel, Sync now and the corner shortcut. Runs after launch_test.lua, reusing its stubs.
+local plugin=LoadMain()
+local UIManager=require("ui/uimanager")
+local saved_show,saved_close=UIManager.show,UIManager.close
+local shown,closed={},{}
+UIManager.show=function(_,widget)shown[#shown+1]=widget end
+UIManager.close=function(_,widget)closed[#closed+1]=widget end
+package.loaded["ui/widget/buttondialog"]={new=function(_,args)return args end}
+local function last()return shown[#shown] end
+local function button(dialog,text)
+ for _,row in ipairs(dialog.buttons)do for _,b in ipairs(row)do if b.text==text then return b end end end
+ error("No button "..text)
+end
+
+-- KOReader actions for gestures, QuickMenus and Profiles.
+local registered={}
+package.loaded["dispatcher"]={registerAction=function(_,id,definition)registered[id]=definition end}
+local calls={}
+local reader=setmetatable({ui={document={file="book.epub"},menu={registerToMainMenu=function()end}},
+ settings={readSetting=function(_,_,default)return default end,saveSetting=function()end,flush=function()end}},{__index=plugin})
+reader:onDispatcherRegisterActions()
+assert(registered.vayana_quick_panel.event=="ShowVayanaQuickPanel" and registered.vayana_sync_now.event=="VayanaSyncNow")
+reader.quickPanel=function()calls[#calls+1]="panel" end
+reader.syncNow=function()calls[#calls+1]="sync" end
+assert(reader:onShowVayanaQuickPanel()==true and reader:onVayanaSyncNow()==true)
+assert(calls[1]=="panel" and calls[2]=="sync")
+reader.quickPanel,reader.syncNow=nil,nil
+print("PASS: Vayana quick panel and Sync now KOReader actions")
+
+-- Reader menu: Vayana library and Sync with Vayana at the top of the main tab, once.
+local order={main={"history","open_previous_document"}}
+package.loaded["ui/elements/reader_menu_order"]=order
+local binding
+reader.currentBinding=function()return binding end
+local items={}
+reader:addToMainMenu(items)
+reader:addToMainMenu({})
+assert(order.main[1]=="vayana_reader_library" and order.main[2]=="vayana_reader_sync" and order.main[4]=="history" and #order.main==5,
+ table.concat(order.main,","))
+assert(items.vayana_reader_library and items.vayana_reader_sync and items.vayana_reader_sync.text_func()=="Sync Vayana library")
+binding={format="EPUB"}
+assert(items.vayana_reader_sync.text_func()=="Sync with Vayana (not synced yet)")
+-- The file manager keeps its own menu: no reader items there.
+local manager=setmetatable({ui={menu={}}},{__index=reader})
+local fm_items={}
+manager:addToMainMenu(fm_items)
+assert(fm_items.vayana and not fm_items.vayana_reader_library)
+print("PASS: reader menu puts Vayana library and Sync with Vayana first, once")
+
+-- Quick panel: a Vayana book offers Sync now and the library, and pauses reading while open.
+local paused,resumed=0,0
+reader.onReadingPaused=function()paused=paused+1 end
+reader.onReadingResumed=function()resumed=resumed+1 end
+reader.statusSync=function()return "2 unsent" end
+reader.browse=function()calls[#calls+1]="browse" end
+reader.refresh=function()calls[#calls+1]="refresh" end
+calls={}
+reader:quickPanel()
+local panel=last()
+assert(panel.title=="Vayana\nNot synced yet · 2 unsent",panel.title)
+assert(paused==1)
+button(panel,"Vayana library").callback()
+assert(calls[1]=="browse" and resumed==1 and closed[#closed]==panel)
+binding=nil
+reader:quickPanel()
+button(last(),"Sync library").callback()
+assert(calls[2]=="refresh")
+print("PASS: quick panel offers sync and the library, and resumes reading when closed")
+
+-- Sync now outside a Vayana book refreshes the library.
+calls={}
+reader:syncNow()
+assert(calls[1]=="refresh")
+-- In a Vayana book with no newer cloud position: send this Kindle's, then sync highlights.
+binding={format="EPUB",baseline=50}
+local fetched_book={lastLocator="epubcfi(/6/4!/4/2)",readingPercent=0.42,lastReadAt=40}
+local sent
+reader.selfTestPassed=function()return true end
+reader.highlightsEnabled=function()return true end
+reader.fetchCurrent=function(_,_,done)done({library={}},fetched_book)end
+reader.sendPosition=function(_,replace,after,fetched)sent={replace=replace,after=after,fetched=fetched}end
+reader.syncHighlights=function(_,manual)calls[#calls+1]="highlights"..tostring(manual) end
+reader.scheduleAutoSync=function()end
+local stamp=50
+local real_stamp=Protocol.progressStamp
+Protocol.progressStamp=function()return stamp end
+reader:syncNow()
+assert(sent and sent.replace==false and sent.fetched.book==fetched_book,"Sync now did not send the Kindle position")
+sent.after("Kindle position sent.")
+assert(calls[#calls]=="highlightstrue" and last().text:find("Checking highlights",1,true))
+-- Another device is ahead: ask; dismissing sends nothing.
+stamp=90;sent=nil
+reader:syncNow()
+local question=last()
+assert(question.title:find("newer reading position (42%)",1,true),question.title)
+question.tap_close_callback()
+assert(sent==nil,"Dismissing the question sent the Kindle position")
+-- Keep Kindle position replaces the cloud one.
+reader:syncNow()
+button(last(),"Keep Kindle position and send").callback()
+assert(sent and sent.replace==true)
+-- Go to newer position moves there and syncs highlights.
+sent=nil
+local resumed_to
+reader.resume=function(_,book)resumed_to=book end
+reader.rememberObservedPosition=function()end
+reader:syncNow()
+button(last(),"Go to newer position").callback()
+assert(resumed_to==fetched_book and sent==nil and calls[#calls]=="highlightstrue")
+Protocol.progressStamp=real_stamp
+print("PASS: Sync now sends, or asks which position wins when another device is ahead")
+
+-- Corner shortcut: offered once in a Vayana book while the corner is free, and switchable.
+local flushed=0
+local gestures={gestures={},onFlushSettings=function(self)flushed=flushed+1;self.updated=false end}
+reader.ui.gestures=gestures
+local stored={}
+reader.settings={readSetting=function(_,key,default)if stored[key]==nil then return default end return stored[key]end,
+ saveSetting=function(_,key,value)stored[key]=value end,flush=function()end}
+assert(reader:offerCornerShortcut()==true)
+local offer=last()
+offer.ok_callback()
+assert(reader:cornerShortcutOn() and gestures.gestures.hold_top_right_corner.vayana_quick_panel==true and flushed==1)
+assert(reader:offerCornerShortcut()==false,"The corner shortcut was offered twice")
+assert(reader:setCornerShortcut(false) and gestures.gestures.hold_top_right_corner==nil)
+-- Another action on the corner is never replaced silently, and turning off leaves it alone.
+gestures.gestures.hold_top_right_corner={toggle_bookmark=true}
+stored.corner_shortcut_offered=nil
+assert(reader:offerCornerShortcut()==false)
+reader:setCornerShortcut(false)
+assert(gestures.gestures.hold_top_right_corner.toggle_bookmark==true)
+-- Without the gesture manager (or in the file manager) nothing happens.
+reader.ui.gestures=nil
+assert(reader:setCornerShortcut(true)==false and not reader:cornerShortcutOn())
+print("PASS: hold-corner shortcut is offered once, only on a free corner, and can be turned off")
+
+UIManager.show,UIManager.close=saved_show,saved_close
+package.loaded["dispatcher"]=nil
+package.loaded["ui/elements/reader_menu_order"]=nil

@@ -6,7 +6,7 @@ Target device: Kindle Paperwhite 3 (2015, Wi-Fi), firmware 5.16.2.1.1, jailbroke
 
 Never put the sync passphrase, GitHub token, sync repository name or any decrypted setup in source, logs, docs or GitHub. Credentials stay on the device (`koreader/settings/vayana-connection.json`, gitignored).
 
-## Current status (0.6.9 preview)
+## Current status (0.7.0 preview)
 
 Done and confirmed on the Kindle (with 0.1):
 
@@ -38,6 +38,8 @@ Host checks: `node kindle/tests/run.cjs` (see `kindle/README.md`). All suites pa
 5. Highlights: on one EPUB, make a highlight with a note on each device and sync both ways; edit and delete on each side; confirm Goodreads popular highlights appear on the Kindle with their counts and that a Kindle highlight opens at the right passage on Android (CFI range from crengine). Check a PDF highlight reaches Android.
 
 ## Version history
+
+- **0.7.0: Sync and library from the reading screen.** A Vayana quick panel (Sync now, Resume cloud position, Sync status, Vayana library) opens from a hold on the top-right page corner, offered once while that corner is free, and from KOReader actions for gestures and QuickMenus. Vayana library and Sync with Vayana sit at the top of the reader's ☰ menu. Sync now sends position, reading time and highlight changes and pulls highlights in one step; when another device is ahead it asks which position wins, and dismissing changes nothing. Host-tested; Kindle confirmation pending.
 
 - **0.6.9: Storage debug pass.** Page-size measurements now live only for the open library screen, with no cache entry per changing storage total or filtered book count. Temporary native title bars and button tables used for measuring are explicitly freed. Host regression checks cover reuse during paging/filtering, refresh on reopening and widget cleanup. Kindle visual confirmation remains pending.
 
