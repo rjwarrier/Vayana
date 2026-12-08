@@ -24,6 +24,10 @@ The tile writes `koreader/settings/vayana-open-library` with the time it was tap
 
 **Open the library with a gesture.** "Open Vayana library" is a KOReader action. Assign it under **Settings → Taps and gestures → Gesture manager**, for example to a two-finger tap, in the file browser, the reader or both. It also appears wherever KOReader offers actions, such as Profiles and QuickMenus.
 
+## Choose status bar items, 0.7.1
+
+**Tools → Vayana → Status bar** now has **Top status bar** and **Bottom status bar**. Each lists every item that bar can show, as checkboxes: KOReader's own items (top bar: book title, author, clock, current page, total pages, progress, chapter marks, battery; bottom bar: current page, pages left, clock, battery, progress, time left, chapter title, Wi-Fi and the rest of KOReader's list) and Vayana's **Session time**, **Today's reading** and **Sync state**. Tick an item to show it in that bar; ticking a Vayana item in one bar moves it there from the other. KOReader's items use KOReader's own switches, so they behave exactly as in KOReader's Status bar menu and stay in effect for every book. Top bar items need an EPUB open, bottom bar items a book open; in the file browser the lists show only Vayana's items. To change the order of bottom items, use KOReader's **Status bar → Configure items → Arrange items in status bar**.
+
 ## Sync and library from the reading screen, 0.7.0
 
 While reading a Vayana book, you no longer need Tools → Vayana:
@@ -73,9 +77,9 @@ In Vayana books, the companion adds three short items to KOReader's status bars:
 - **Today's reading** (`Today 47m`): today's reading time on this Kindle. Time after midnight counts for the new day. Bottom bar by default.
 - **Sync state**: hidden while all is well. Shows `3 unsent` when highlight changes wait to upload, `Sync retrying` after a failed upload, and `Review position` or `Refresh book` when a position needs attention. Bottom bar by default.
 
-**If you don't see them:** KOReader's bottom bar shows one item at a time by default (tap the bar to step through them), and its top bar is off, so all three items start out on a page of the bottom bar you reach only by tapping. The first time this hides them in a Vayana book (0.5.6), the companion asks once whether to show all bottom bar items at once; this is KOReader's own **Status bar → Show all selected items at once** setting. Turn it on or off later with **Vayana → Status bar → Show all bottom bar items at once**. To use the top bar, turn on KOReader's top status bar (the Alt status bar) from the bottom menu while reading an EPUB.
+**If you don't see them:** KOReader's bottom bar shows one item at a time by default (tap the bar to step through them), and its top bar is off, so all three items start out on a page of the bottom bar you reach only by tapping. The first time this hides them in a Vayana book (0.5.6), the companion asks once whether to show all bottom bar items at once; this is KOReader's own **Status bar → Show all selected items at once** setting. Turn it on or off later with **Vayana → Status bar → Bottom status bar → Show all bottom bar items at once**. To use the top bar, turn on KOReader's top status bar (the Alt status bar) from the bottom menu while reading an EPUB.
 
-Tap an item under Vayana → Status bar to move it between top, bottom and off. Top items use KOReader's top status bar (the Alt status bar), which exists only for EPUBs in page mode; when it is off, or in PDFs, they show at the bottom. Bottom items appear as the status bar's External content item, which you can move with the status bar's Arrange items setting. Times follow the page-turn rules above, and they update when the bars redraw on page turns, so they add no screen refreshes. While a page is being read, the shown time grows by at most one typical page.
+Tick an item under Vayana → Status bar → Top status bar or Bottom status bar to show it there; untick it to turn it off. Top items use KOReader's top status bar (the Alt status bar), which exists only for EPUBs in page mode; when it is off, or in PDFs, they show at the bottom. Bottom items appear as the status bar's External content item, which you can move with the status bar's Arrange items setting. Times follow the page-turn rules above, and they update when the bars redraw on page turns, so they add no screen refreshes. While a page is being read, the shown time grows by at most one typical page.
 
 ## Reading light, 0.5.1
 
@@ -143,7 +147,7 @@ Regression checks cover these failures, Android active-interval compatibility, o
 KOReader's top status bar (its **Alt status bar**) is off by default, so Vayana's session time showed at the bottom with everything else. Now:
 
 - The first time you open a Vayana EPUB with the top bar off, Vayana offers to **turn it on**, once.
-- **Tools → Vayana → Status bar → Show top status bar (EPUB)** turns it on or off at any time. It works like KOReader's own switch (bottom menu, gear tab, **Alt status bar**) and also applies to books you open later.
+- **Tools → Vayana → Status bar → Top status bar → Show top status bar (EPUB)** turns it on or off at any time. It works like KOReader's own switch (bottom menu, gear tab, **Alt status bar**) and also applies to books you open later.
 
 With it on, **Session time** shows at the top by default, next to KOReader's own top-bar items such as time and battery; KOReader's **Status bar** settings choose those. Move any Vayana item between top, bottom and off in the same **Status bar** menu. PDFs and scroll mode have no top bar, so top items show at the bottom there.
 

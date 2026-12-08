@@ -437,15 +437,41 @@ assert(texts(header)=="3m")
 settings.data.highlight_error="Highlight changes queued"
 assert(texts(footer_items)=="Today 0m|Sync retrying")
 settings.data.highlight_error=nil
--- The menu moves an item between top, bottom and off.
+-- The Top and Bottom status bar menus move an item between top, bottom and off.
+local function menuEntry(menu,text)for _,entry in ipairs(menu)do if entry.text==text then return entry end end end
 local status_menu=Reader:statusMenu()
-assert(status_menu[1].text_func()=="Session time: top")
-status_menu[1].callback()
-assert(#header==0 and #footer_items==3 and status_menu[1].text_func()=="Session time: bottom")
-status_menu[1].callback()
-assert(#header==0 and #footer_items==2 and status_menu[1].text_func()=="Session time: off")
-status_menu[1].callback()
-assert(#header==1 and #footer_items==2)
+assert(status_menu[1].text=="Top status bar" and status_menu[2].text=="Bottom status bar")
+local top_session=menuEntry(status_menu[1].sub_item_table_func(),"Session time (Vayana)")
+local bottom_session=menuEntry(status_menu[2].sub_item_table_func(),"Session time (Vayana)")
+assert(top_session.checked_func() and not bottom_session.checked_func())
+bottom_session.callback()
+assert(#header==0 and #footer_items==3 and bottom_session.checked_func() and not top_session.checked_func())
+bottom_session.callback()
+assert(#header==0 and #footer_items==2 and not bottom_session.checked_func() and not top_session.checked_func())
+top_session.callback()
+assert(#header==1 and #footer_items==2 and top_session.checked_func())
+-- KOReader's own items join each bar's menu, taken from the menus KOReader builds (its About entry left out).
+do
+ local footer=reader_ui.view.footer
+ local saved_alt,saved_add,saved_titles=reader_ui.crelistener.getAltStatusBarMenu,footer.addToMainMenu,footer.textOptionTitles
+ assert(menuEntry(Reader:topStatusMenu(),"Open an EPUB to choose KOReader's top bar items"),"no note without KOReader's top items")
+ assert(menuEntry(Reader:bottomStatusMenu(),"Open a book to choose KOReader's bottom bar items"),"no note without KOReader's bottom items")
+ local title={text="Book title",checked_func=function()return true end,callback=function()end}
+ reader_ui.crelistener.getAltStatusBarMenu=function()return {sub_item_table={{text="About alt status bar"},title}} end
+ local clock={text_func=function()return "Current time" end}
+ local page={text_func=function()return "Current page (/)" end}
+ footer.textOptionTitles=function(_,option)return option=="page_progress" and "Current page (/)" or option end
+ footer.addToMainMenu=function(_,menu)menu.status_bar={sub_item_table={{text="Progress bar",sub_item_table={{text="Show progress bar"}}},
+  {text="Status bar items",sub_item_table={page,clock}}}} end
+ local top=Reader:topStatusMenu()
+ assert(top[#top]==title and not menuEntry(top,"About alt status bar") and top[#top-1].separator)
+ local bottom=Reader:bottomStatusMenu()
+ assert(bottom[#bottom]==clock and bottom[#bottom-1]==page and bottom[#bottom-2].separator)
+ -- A KOReader whose menus fail to build still shows Vayana's items.
+ footer.addToMainMenu=function()error("changed menu") end
+ assert(menuEntry(Reader:bottomStatusMenu(),"Today's reading (Vayana)"))
+ reader_ui.crelistener.getAltStatusBarMenu,footer.addToMainMenu,footer.textOptionTitles=saved_alt,saved_add,saved_titles
+end
 -- With KOReader's top bar off, top items show at the bottom instead.
 doc.configurable.status_line=1
 Reader:onSetStatusLine()
@@ -518,7 +544,7 @@ do
  assert(doc.configurable.status_line==0 and global.copt_status_line==0 and seen[#seen]=="SetStatusLine:0")
  assert(#header==1 and #footer_items==2,"session time did not move to the top bar")
  local switch
- for _,entry in ipairs(Reader:statusMenu())do if entry.text=="Show top status bar (EPUB)" then switch=entry end end
+ for _,entry in ipairs(Reader:topStatusMenu())do if entry.text=="Show top status bar (EPUB)" then switch=entry end end
  assert(switch and switch.enabled_func() and switch.checked_func())
  switch.callback()
  assert(doc.configurable.status_line==1 and global.copt_status_line==1 and #header==0 and #footer_items==3)
@@ -573,7 +599,7 @@ do
  G_reader_settings=saved_global
  -- The Status bar menu switch reflects and toggles the same setting.
  local switch
- for _,entry in ipairs(Reader:statusMenu())do if entry.text=="Show all bottom bar items at once" then switch=entry end end
+ for _,entry in ipairs(Reader:bottomStatusMenu())do if entry.text=="Show all bottom bar items at once" then switch=entry end end
  assert(switch and switch.enabled_func() and switch.checked_func()==true)
  switch.callback();assert(footer.settings.all_at_once==false and switch.checked_func()==false)
  switch.callback();assert(footer.settings.all_at_once==true)
