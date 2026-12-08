@@ -24,6 +24,11 @@ The tile writes `koreader/settings/vayana-open-library` with the time it was tap
 
 **Open the library with a gesture.** "Open Vayana library" is a KOReader action. Assign it under **Settings → Taps and gestures → Gesture manager**, for example to a two-finger tap, in the file browser, the reader or both. It also appears wherever KOReader offers actions, such as Profiles and QuickMenus.
 
+## Faster syncing and opening, 0.7.2
+
+- **Sync now**, **Send Kindle position** and **Resume cloud position** each run as one background step: the companion checks the cloud position and sends in the same step, and only this book's record comes back to the reader, not the whole library. Sync now shows one "Syncing with Vayana…" wait instead of two.
+- **No re-reading the whole book on every sync.** A downloaded book's checksum is checked once, then again only when its size or modification time changes. Opening a downloaded book, automatic uploads and manual syncs skip reading the full file otherwise, which mattered most for large PDFs. A book just downloaded counts as checked.
+
 ## Choose status bar items, 0.7.1
 
 **Tools → Vayana → Status bar** now has **Top status bar** and **Bottom status bar**. Each lists every item that bar can show, as checkboxes: KOReader's own items (top bar: book title, author, clock, current page, total pages, progress, chapter marks, battery; bottom bar: current page, pages left, clock, battery, progress, time left, chapter title, Wi-Fi and the rest of KOReader's list) and Vayana's **Session time**, **Today's reading** and **Sync state**. Tick an item to show it in that bar; ticking a Vayana item in one bar moves it there from the other. KOReader's items use KOReader's own switches, so they behave exactly as in KOReader's Status bar menu and stay in effect for every book. Top bar items need an EPUB open, bottom bar items a book open; in the file browser the lists show only Vayana's items. To change the order of bottom items, use KOReader's **Status bar → Configure items → Arrange items in status bar**.

@@ -74,6 +74,21 @@ end
 local function mkdir(path)
     if lfs.attributes(path, "mode") ~= "directory" then assert(lfs.mkdir(path), "Could not create the Vayana folder") end
 end
+-- Size and modification time of a book file: whether it changed since its checksum was last checked.
+local function fileStamp(path)
+    local attributes = lfs.attributes(path)
+    if type(attributes) == "table" and attributes.mode == "file" then
+        return { size = attributes.size, modified = attributes.modification }
+    end
+end
+-- In a background process: whether the file still has this checksum, and, when it was hashed now, the stamp to
+-- remember so the next check can skip reading the whole file. verified: the parent already knows it is unchanged.
+local function checkHash(path, sha256, verified)
+    if verified then return true end
+    local stamp = fileStamp(path)
+    if crypto.fileHash(path) ~= sha256 then return false end
+    return true, stamp
+end
 
 local Vayana = WidgetContainer:extend{ name = "vayana", is_doc_only = false }
 
@@ -258,42 +273,8 @@ function Vayana:syncNow()
         UIManager:show(InfoMessage:new{ text = note .. (highlighting and "\nChecking highlights…" or ""), timeout = 3 })
         if highlighting then self:syncHighlights(true) end
     end
-    self:fetchCurrent("Syncing with Vayana…", function(state, book)
-        local current = self:currentBinding()
-        if not current then return end
-        local fetched = { state = state, book = book }
-        local stamp = Protocol.progressStamp(book)
-        local cloud = type(book.lastLocator) == "string" and book.lastLocator ~= ""
-        if stamp <= (current.baseline or 0) or not cloud then
-            self:sendPosition(false, highlights, fetched)
-            return
-        end
-        -- Another device saved a newer position. Dismissing the question changes nothing.
-        local ButtonDialog = require("ui/widget/buttondialog")
-        local where = type(book.readingPercent) == "number"
-            and string.format(" (%d%%)", math.floor(book.readingPercent * 100 + 0.5)) or ""
-        local dialog
-        position_prompt = true; self.awaiting_resume = true; self:onReadingPaused()
-        local function finish()
-            if dialog then UIManager:close(dialog); dialog = nil end
-            position_prompt = false; self.awaiting_resume = false; self:onReadingResumed()
-        end
-        dialog = ButtonDialog:new{
-            title = "Another device saved a newer reading position" .. where .. ".",
-            tap_close_callback = function() dialog = nil; finish(); self:scheduleAutoSync(false) end,
-            buttons = {
-                { { text = "Go to newer position", callback = function()
-                    finish(); self:resume(book); self:rememberObservedPosition(); self:scheduleAutoSync(false)
-                    highlights("Moved to the position from your other device.")
-                end } },
-                { { text = "Keep Kindle position and send", callback = function()
-                    finish(); self:sendPosition(true, highlights, fetched)
-                end } },
-                { { text = "Cancel", callback = function() finish(); self:scheduleAutoSync(false) end } },
-            },
-        }
-        UIManager:show(dialog)
-    end)
+    -- One background step checks and sends; it asks first only when another device is ahead.
+    self:sendPosition(false, highlights, true)
 end
 
 -- True once per KOReader start when the home-screen tile launched it. The flag is removed either way.
@@ -560,6 +541,23 @@ end
 
 function Vayana:isDownloaded(path)
     return lfs.attributes(path,"mode") == "file"
+end
+
+-- A book whose checksum matched is not hashed again while its size and modification time stay the same:
+-- hashing reads the whole file, seconds of flash reads for a large PDF on every open and sync.
+function Vayana:hashVerified(path, sha256)
+    local binding = self.bindings[path]
+    local verified = binding and binding.verified
+    local stamp = fileStamp(path)
+    return type(verified) == "table" and stamp ~= nil and verified.sha256 == sha256
+        and verified.size == stamp.size and verified.modified == stamp.modified
+end
+
+function Vayana:rememberVerified(path, sha256, stamp)
+    local binding = self.bindings[path]
+    if not binding or type(stamp) ~= "table" or binding.sha256 ~= sha256 then return end
+    binding.verified = { sha256 = sha256, size = stamp.size, modified = stamp.modified }
+    self:saveSoon()
 end
 
 function Vayana:storageUsage()
@@ -929,7 +927,7 @@ function Vayana:openBook(book, path)
             sha256 = local_book.fileAsset.sha256, format = local_book.format,
             baseline = old and old.baseline or Protocol.progressStamp(local_book),
             local_fraction = old and old.local_fraction, local_read_at = old and old.local_read_at,
-            repository = repository }
+            repository = repository, verified = old and old.verified }
         self:save()
         pending_open = { path = path, book = local_book,
             offer = not old or Protocol.progressStamp(local_book) > (old.baseline or 0) }
@@ -941,20 +939,26 @@ function Vayana:openBook(book, path)
         else ReaderUI:showReader(path) end
     end
     if lfs.attributes(path, "mode") == "file" then
-        self:job("Verifying the downloaded book…", function()
+        local sha256 = book.fileAsset.sha256
+        local verified = self:hashVerified(path, sha256)
+        self:job(verified and "Opening the book…" or "Verifying the downloaded book…", function()
             modules()
-            assert(crypto.fileHash(path) == book.fileAsset.sha256, "Downloaded book verification failed. Remove this companion download and try again.")
+            local same, stamp = checkHash(path, sha256, verified)
+            assert(same, "Downloaded book verification failed. Remove this companion download and try again.")
             if session and NetworkMgr:isOnline() then
                 local ok,state=pcall(function()return self:client():snapshot()end)
                 if ok then
                     for _,fresh in ipairs(state.library)do
                         if fresh.syncId==book.syncId and fresh.fileHash==book.fileHash
-                            and fresh.fileAsset.sha256==book.fileAsset.sha256 then return fresh end
+                            and fresh.fileAsset.sha256==sha256 then return { book = fresh, verified = stamp } end
                     end
                 end
             end
-            return book
-        end, show)
+            return { book = book, verified = stamp }
+        end, function(result)
+            show(result.book)
+            if result.verified then self:rememberVerified(path, sha256, result.verified) end
+        end)
         return
     end
     self:connected(function()
@@ -970,7 +974,11 @@ function Vayana:openBook(book, path)
                 "This book changed. Refresh the library before downloading it.")
             self:downloadVerified(client, fresh, state.commit, path, "")
             return fresh
-        end, show, function() os.remove(encrypted); os.remove(partial) end, function()
+        end, function(fresh)
+            show(fresh)
+            -- Decryption checked the checksum as it wrote the file: no need to read it again on the next open.
+            self:rememberVerified(path, fresh.fileAsset.sha256, fileStamp(path))
+        end, function() os.remove(encrypted); os.remove(partial) end, function()
             local plain = lfs.attributes(partial, "size")
             if plain then return "Verifying… " .. Library.progress(plain, size) end
             local received = lfs.attributes(encrypted, "size")
@@ -2029,18 +2037,21 @@ function Vayana:flushAutoSync()
     if not ok then return end
     local ffiutil=require("ffi/util")
     local name=self:deviceName()
+    local verified=entry and self:hashVerified(path,entry.sha256)
     last_auto_attempt=os.time()
     local spawned,pid,fd=pcall(ffiutil.runInSubProcess,function(_,output_fd)
         local succeeded,result=pcall(function()
             local client=self:client()
             local state=client:snapshot()
-            local decision
+            local decision,stamp
             if entry then
                 -- A removed download keeps its queued position; the hash was verified when it was captured.
-                if lfs.attributes(path,"mode")=="file" and crypto.fileHash(path)~=entry.sha256 then decision="source_changed"
+                local same=true
+                if lfs.attributes(path,"mode")=="file" then same,stamp=checkHash(path,entry.sha256,verified) end
+                if not same then decision="source_changed"
                 else local _;_,decision=AutoSync.prepare(state,entry,Protocol) end
             end
-            local result={}
+            local result={verified=stamp}
             if decision=="send" or decision=="already_synced" then
                 -- Re-decide against each fresh snapshot when another device commits first.
                 result=client:retrying(state,function(current)
@@ -2105,6 +2116,7 @@ function Vayana:flushAutoSync()
         local output=ffiutil.readAllFromFD(fd);worker.fd=nil;auto_worker=nil
         local parsed,result=pcall(json.decode,output or "")
         if parsed and type(result)=="table" then
+            if type(result.verified)=="table" and entry then self:rememberVerified(path,entry.sha256,result.verified) end
             if result.time_sent then ReadingTime.ack(time_queue,sessions) end
             if type(result.highlights)=="table" then
                 Highlights.ack(highlight_queue,result.highlights)
@@ -2259,31 +2271,29 @@ function Vayana:onSuspend()
 end
 function Vayana:onExit()self:onSuspend();self:save()end
 
+-- Checks the book file and returns this book's cloud record only: the rest of the library stays in the background
+-- process, so the reader never decodes it.
 function Vayana:fetchCurrent(title, done)
     local document, binding = self.ui.document, self:currentBinding()
     if not document or not binding then self:message("Open a book from the Vayana library first."); return end
-    local file = document.file
+    local file, sha256 = document.file, binding.sha256
+    local verified = self:hashVerified(file, sha256)
     self:connected(function()
         self:job(title, function()
-            assert(crypto.fileHash(file) == binding.sha256, "The local book file changed. Download it again from Vayana.")
+            local same, stamp = checkHash(file, sha256, verified)
+            assert(same, "The local book file changed. Download it again from Vayana.")
             local state = self:client():snapshot()
-            for _, book in ipairs(state.library) do
-                if book.syncId == binding.syncId then
-                    assert(book.fileHash == binding.fileHash and book.fileAsset.sha256 == binding.sha256,
-                        "This book's source changed. Refresh and download the current version.")
-                    return { state = state, book = book }
-                end
-            end
-            error("This book is no longer in the synced library", 0)
+            return { book = GitHub.findBook(state, binding.syncId, binding.fileHash, sha256), verified = stamp }
         end, function(result)
-            if self.ui.document and self.ui.document.file == file then done(result.state, result.book) end
+            if result.verified then self:rememberVerified(file, sha256, result.verified) end
+            if self.ui.document and self.ui.document.file == file then done(result.book) end
         end)
     end)
 end
 
 function Vayana:pullPosition()
     self:stopAutomaticWorker()
-    self:fetchCurrent("Checking Vayana reading position…", function(_, book)
+    self:fetchCurrent("Checking Vayana reading position…", function(book)
         position_prompt=true;self.awaiting_resume=true;self:onReadingPaused()
         local function finish()
             position_prompt=false;self.awaiting_resume=false
@@ -2295,9 +2305,39 @@ function Vayana:pullPosition()
     end)
 end
 
--- after(note), when given, runs instead of the closing message; fetched skips a second download of
--- the library state that syncNow has just fetched.
-function Vayana:sendPosition(replace, after, fetched)
+-- Sync now's question when another device saved a newer position. Dismissing it changes nothing.
+function Vayana:askNewerPosition(book, after)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local where = type(book.readingPercent) == "number"
+        and string.format(" (%d%%)", math.floor(book.readingPercent * 100 + 0.5)) or ""
+    local dialog
+    position_prompt = true; self.awaiting_resume = true; self:onReadingPaused()
+    local function finish()
+        if dialog then UIManager:close(dialog); dialog = nil end
+        position_prompt = false; self.awaiting_resume = false; self:onReadingResumed()
+    end
+    dialog = ButtonDialog:new{
+        title = "Another device saved a newer reading position" .. where .. ".",
+        tap_close_callback = function() dialog = nil; finish(); self:scheduleAutoSync(false) end,
+        buttons = {
+            { { text = "Go to newer position", callback = function()
+                finish(); self:resume(book); self:rememberObservedPosition(); self:scheduleAutoSync(false)
+                if after then after("Moved to the position from your other device.") end
+            end } },
+            { { text = "Keep Kindle position and send", callback = function()
+                finish(); self:sendPosition(true, after)
+            end } },
+            { { text = "Cancel", callback = function() finish(); self:scheduleAutoSync(false) end } },
+        },
+    }
+    UIManager:show(dialog)
+end
+
+-- One background step checks the book file and the cloud position and, unless another device is ahead (and
+-- replace is off), sends this Kindle's position and pending reading time. Only this book's record comes back.
+-- after(note), when given, runs instead of the closing message. choose: when another device is ahead, ask Sync
+-- now's three-way question rather than whether to replace it.
+function Vayana:sendPosition(replace, after, choose)
     if auto_worker then self:message("An automatic position sync is running. Try again in a moment.");return end
     local document, binding = self.ui.document, self:currentBinding()
     if not document or not binding then self:message("Open a Vayana book first."); return end
@@ -2309,10 +2349,11 @@ function Vayana:sendPosition(replace, after, fetched)
     if binding.format ~= "PDF" and (binding.format ~= "EPUB" or not document.getEPubCFI) then
         self:message("This preview sends EPUB positions from a CFI-capable KOReader build."); return
     end
+    local file = document.file
     local send_entry
-    if position_queue[document.file] then
+    if position_queue[file] then
         send_entry={}
-        for key,value in pairs(position_queue[document.file])do send_entry[key]=value end
+        for key,value in pairs(position_queue[file])do send_entry[key]=value end
     end
     local locator
     if binding.format == "PDF" then
@@ -2325,32 +2366,47 @@ function Vayana:sendPosition(replace, after, fetched)
     end
     local fraction = document.info.has_pages and self.ui.paging:getLastPercent() or self.ui.rolling:getLastPercent()
     if type(fraction) ~= "number" then self:message("Reading progress is not ready yet."); return end
-    local function publish(state, book)
-        local stamp = Protocol.progressStamp(book)
-        if stamp > (binding.baseline or 0) and not replace then
-            UIManager:show(ConfirmBox:new{
-                text = "Another device has saved a newer position. Replace it with the current Kindle position?",
-                ok_text = "Send Kindle position", cancel_text = "Cancel",
-                ok_callback = function() self:sendPosition(true, after) end,
-            })
-            return
-        end
-        local baseline = replace and stamp or (binding.baseline or 0)
+    local sha256, baseline, finished = binding.sha256, binding.baseline or 0, binding.finished_at
+    local verified = self:hashVerified(file, sha256)
+    self:connected(function()
         local sessions=ReadingTime.pending(time_queue,AutoSync.repository(session))
-        local finished=binding.finished_at
-        self:job("Sending Kindle reading position…", function()
+        local name=self:deviceName()
+        self:job(choose and "Syncing with Vayana…" or "Sending Kindle reading position…", function()
+            local same, stamp = checkHash(file, sha256, verified)
+            assert(same, "The local book file changed. Download it again from Vayana.")
             local client = self:client()
-            return client:retrying(state, function(current)
-                local fresh = GitHub.findBook(current, binding.syncId, binding.fileHash, binding.sha256)
-                return client:publishPosition(current, fresh, locator, fraction, baseline, self:deviceName(), sessions, ReadingTime, finished)
+            local state = client:snapshot()
+            local book = GitHub.findBook(state, binding.syncId, binding.fileHash, sha256)
+            local cloud = Protocol.progressStamp(book)
+            if cloud > baseline and not replace then return { newer = book, verified = stamp } end
+            local base = replace and cloud or baseline
+            local timestamp = client:retrying(state, function(current)
+                local fresh = GitHub.findBook(current, binding.syncId, binding.fileHash, sha256)
+                return client:publishPosition(current, fresh, locator, fraction, base, name, sessions, ReadingTime, finished)
             end)
-        end, function(timestamp)
+            return { timestamp = timestamp, verified = stamp }
+        end, function(result)
+            if result.verified then self:rememberVerified(file, sha256, result.verified) end
+            if result.newer then
+                if not self.ui.document or self.ui.document.file ~= file then return end
+                if choose and type(result.newer.lastLocator) == "string" and result.newer.lastLocator ~= "" then
+                    self:askNewerPosition(result.newer, after)
+                    return
+                end
+                UIManager:show(ConfirmBox:new{
+                    text = "Another device has saved a newer position. Replace it with the current Kindle position?",
+                    ok_text = "Send Kindle position", cancel_text = "Cancel",
+                    ok_callback = function() self:sendPosition(true, after) end,
+                })
+                return
+            end
+            local timestamp = result.timestamp
             binding.baseline, binding.last_synced_cfi = timestamp, locator
             if finished then binding.finish_synced = finished end
             ReadingTime.ack(time_queue,sessions)
             if send_entry then
-                AutoSync.ack(position_queue,document.file,send_entry,timestamp)
-                local current=position_queue[document.file]
+                AutoSync.ack(position_queue,file,send_entry,timestamp)
+                local current=position_queue[file]
                 if current and current.repository==send_entry.repository and current.sha256==send_entry.sha256 then current.blocked=nil end
             end
             self.settings:saveSetting("last_auto_sync",os.time())
@@ -2360,9 +2416,7 @@ function Vayana:sendPosition(replace, after, fetched)
             if after then after("Kindle position sent.") return end
             self:message("Kindle position sent. Sync in Android Vayana to resume there.")
         end)
-    end
-    if fetched then publish(fetched.state, fetched.book) return end
-    self:fetchCurrent("Checking for changes from other devices…", publish)
+    end)
 end
 
 -- Highlights ---------------------------------------------------------------------------------
