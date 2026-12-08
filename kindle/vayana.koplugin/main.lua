@@ -1385,7 +1385,6 @@ local STATUS_ITEMS={
     {key="status_sync",default="bottom",label="Sync state",text=function(self)return self:statusSync()end},
 }
 local STATUS_PLACES={top="top",bottom="bottom",off="off"}
-local STATUS_NEXT={top="bottom",bottom="off",off="top"}
 
 function Vayana:statusPlace(item)
     return STATUS_PLACES[self.settings:readSetting(item.key,item.default)] or item.default
@@ -1577,40 +1576,93 @@ function Vayana:offerStatusBarFix()
     return true
 end
 
-function Vayana:statusMenu()
+-- KOReader's own bottom bar items, taken from the Status bar menu KOReader builds, so each toggle does exactly
+-- what it does there (redraw, page margin, auto refresh). Nil outside a book or on a KOReader without it.
+function Vayana:koreaderFooterItems()
+    local footer=self.ui and self.ui.view and self.ui.view.footer
+    if type(footer)~="table" or not footer.addToMainMenu or not footer.textOptionTitles then return nil end
+    local ok,items=pcall(function()
+        local menu={}
+        footer:addToMainMenu(menu)
+        local first=footer:textOptionTitles("page_progress")
+        for _,entry in ipairs(menu.status_bar and menu.status_bar.sub_item_table or {})do
+            local list=entry.sub_item_table
+            if type(list)=="table" and type(list[1])=="table" and list[1].text_func and list[1].text_func()==first then return list end
+        end
+    end)
+    return ok and items or nil
+end
+
+-- KOReader's own top bar (Alt status bar) items, from its own menu, without its About entry. EPUBs only.
+function Vayana:koreaderHeaderItems()
+    local listener=self.ui and self.ui.crelistener
+    if type(listener)~="table" or not listener.getAltStatusBarMenu then return nil end
+    local ok,menu=pcall(listener.getAltStatusBarMenu,listener)
+    if not ok or type(menu)~="table" or type(menu.sub_item_table)~="table" then return nil end
+    local items={}
+    for index,item in ipairs(menu.sub_item_table)do if index>1 then items[#items+1]=item end end
+    return items
+end
+
+-- Vayana's items as checkboxes in one bar's menu: ticking moves an item to this bar, unticking turns it off.
+function Vayana:vayanaStatusToggles(place)
     local items={}
     for _,item in ipairs(STATUS_ITEMS)do
-        items[#items+1]={keep_menu_open=true,
-            text_func=function()
-                local place=self:statusPlace(item)
-                return item.label..": "..(place=="top" and "top" or place=="bottom" and "bottom" or "off")
-            end,
+        items[#items+1]={text=item.label.." (Vayana)",
+            checked_func=function()return self:statusPlace(item)==place end,
             callback=function()
-                self.settings:saveSetting(item.key,STATUS_NEXT[self:statusPlace(item)])
+                self.settings:saveSetting(item.key,self:statusPlace(item)==place and "off" or place)
                 self.settings:flush()
                 self:installStatusItems()
             end}
     end
-    items[#items+1]={text="Show top status bar (EPUB)",keep_menu_open=true,
+    return items
+end
+
+local function appendGroup(items,group)
+    if #group==0 then return end
+    if #items>0 then items[#items].separator=true end
+    for _,item in ipairs(group)do items[#items+1]=item end
+end
+
+function Vayana:topStatusMenu()
+    local items={{text="Show top status bar (EPUB)",keep_menu_open=true,
         enabled_func=function()return self:topBarSupported()end,
         checked_func=function()return self:headerAvailable()end,
-        callback=function()self:setTopBar(not self:headerAvailable())end}
+        callback=function()self:setTopBar(not self:headerAvailable())end}}
+    appendGroup(items,self:vayanaStatusToggles("top"))
+    appendGroup(items,self:koreaderHeaderItems() or {{text="Open an EPUB to choose KOReader's top bar items",enabled=false}})
+    return items
+end
+
+function Vayana:bottomStatusMenu()
     local function footerSettings()local f=self.ui.view and self.ui.view.footer;return f and type(f.settings)=="table" and f.settings end
-    items[#items+1]={text="Show all bottom bar items at once",keep_menu_open=true,
+    local items={{text="Show all bottom bar items at once",keep_menu_open=true,
         enabled_func=function()return footerSettings() and true or false end,
         checked_func=function()local f=footerSettings();return f and f.all_at_once==true or false end,
-        callback=function()local f=footerSettings();if f then self:setAllFooterItems(not f.all_at_once)end end}
-    items[#items+1]={text="About these items",keep_menu_open=true,callback=function()
-        self:message("Tap an item to move it between the top bar, the bottom bar and off.\n\n"
-            .."Top items show in KOReader's top status bar (the Alt status bar) in EPUBs in page mode; "
-            .."when it is off, or in PDFs, they show at the bottom instead. Show top status bar turns it on "
-            .."for this book and books you open later. Bottom items show as the "
-            .."status bar's External content item, which you can move with its Arrange items setting. "
-            .."KOReader shows one bottom item at a time unless Show all bottom bar items at once is on.\n\n"
-            .."Session and today's time count page turns only, and update as you turn pages. "
-            .."Sync state shows only when changes wait to upload or something needs attention.")
-    end}
+        callback=function()local f=footerSettings();if f then self:setAllFooterItems(not f.all_at_once)end end}}
+    appendGroup(items,self:vayanaStatusToggles("bottom"))
+    appendGroup(items,self:koreaderFooterItems() or {{text="Open a book to choose KOReader's bottom bar items",enabled=false}})
     return items
+end
+
+function Vayana:statusMenu()
+    return {
+        {text="Top status bar",sub_item_table_func=function()return self:topStatusMenu()end},
+        {text="Bottom status bar",sub_item_table_func=function()return self:bottomStatusMenu()end},
+        {text="About these items",keep_menu_open=true,callback=function()
+            self:message("Top status bar and Bottom status bar list every item each bar can show: KOReader's own "
+                .."(clock, battery, pages, chapter and more) and Vayana's session time, today's reading and sync state. "
+                .."Tick an item to show it in that bar.\n\n"
+                .."The top bar is KOReader's Alt status bar, which exists only in EPUBs in page mode; when it is off, "
+                .."or in PDFs, Vayana's top items show at the bottom instead. Show top status bar turns it on for this "
+                .."book and books you open later. Vayana's bottom items show as the bottom bar's External content item, "
+                .."which you can move with KOReader's Status bar → Configure items → Arrange items. KOReader shows one "
+                .."bottom item at a time unless Show all bottom bar items at once is on.\n\n"
+                .."Session and today's time count page turns only, and update as you turn pages. "
+                .."Sync state shows only when changes wait to upload or something needs attention.")
+        end},
+    }
 end
 
 -- Turning KOReader's top bar on or off, or switching page and scroll mode (scroll mode has no top
