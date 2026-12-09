@@ -290,4 +290,26 @@ function Client:publishPosition(state, book, locator, fraction, baseline, device
     return timestamp
 end
 
+-- Ratings set on this Kindle, in their own commit of the progress slice. Returns the ratings now in the cloud
+-- (sent, or already there), for the queue to forget.
+function Client:publishRatings(state, ratings, device_name)
+    if state.manifest.sliceVersion ~= 2 or type(state.manifest.slices) ~= "table" or not state.manifest.slices.books then
+        error("Run a full sync with current Android Vayana before sending a rating", 0)
+    end
+    device_name = self.protocol.deviceName(device_name)
+    local timestamp = os.time() * 1000
+    local progress, sent = self.protocol.ratingDocument(state.progress, ratings, timestamp)
+    if not progress then return sent end
+    local path = "vayana/snapshot-slices/" .. string.format("%.0f", timestamp) .. "/reading-progress.json"
+    local manifest = state.manifest
+    manifest.slices.readingProgress, manifest.exportedAt = path, math.max(tonumber(manifest.exportedAt) or 0, timestamp)
+    manifest.deviceLabel, manifest.appBuild = device_name, nil
+    progress.deviceLabel = device_name
+    self:commitDocuments(state, {
+        { path = path, content = json.encode(progress) },
+        { path = "vayana/snapshot-latest.json", content = json.encode(manifest) },
+    }, "Sync Kindle book ratings")
+    return sent
+end
+
 return Client

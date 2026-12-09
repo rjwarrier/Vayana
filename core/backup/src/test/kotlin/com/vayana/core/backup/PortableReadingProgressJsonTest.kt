@@ -26,6 +26,18 @@ class PortableReadingProgressJsonTest {
         assertTrue(parsePortableReadingProgressSnapshot(json).dispositions.isEmpty())
     }
 
+    @Test fun kindleRatingsInTheProgressSliceAreReadWithTheirTime() {
+        val json = """{"books":[
+            {"syncId":"rated","fileHash":"h1","rating":4.5,"ratingUpdatedAt":500,"updatedAt":100},
+            {"syncId":"legacy","fileHash":"h2","rating":3,"updatedAt":100},
+            {"syncId":"wild","fileHash":"h3","rating":9,"ratingUpdatedAt":600,"updatedAt":100}]}"""
+        val states = parsePortableReadingProgressSnapshot(json).ratingStates
+        assertEquals(listOf("rated", "wild"), states.map { it.syncId })
+        assertEquals(4.5f, states[0].rating)
+        assertEquals(500L, states[0].updatedAt)
+        assertEquals(5f, states[1].rating)
+    }
+
     @Test fun rereadClearsCompletionAndCannotBeUndoneByOldProgress() {
         val json = """{"books":[{"syncId":"book","fileHash":"hash","lastLocator":"end","readingPercent":1,"lastReadAt":100,"updatedAt":100,"finishedReadingAt":100}]}"""
         val restart = PortableReadingProgressPatch("hash", null, 0f, 100, 50, null, 300,

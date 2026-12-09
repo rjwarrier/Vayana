@@ -621,6 +621,7 @@ private fun PortableBook.toJson(): JSONObject =
         .putOptional("lastLocator", lastLocator)
         .put("readingPercent", readingPercent.toDouble())
         .put("rating", rating.toDouble())
+        .putOptional("ratingUpdatedAt", ratingUpdatedAt)
         .putOptional("groupId", groupId)
         .put("isDeleted", isDeleted)
         .putOptional("wordCount", wordCount)

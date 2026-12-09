@@ -24,6 +24,12 @@ The tile writes `koreader/settings/vayana-open-library` with the time it was tap
 
 **Open the library with a gesture.** "Open Vayana library" is a KOReader action. Assign it under **Settings → Taps and gestures → Gesture manager**, for example to a two-finger tap, in the file browser, the reader or both. It also appears wherever KOReader offers actions, such as Profiles and QuickMenus.
 
+## Rate books on the Kindle, 0.8.1
+
+- **Rate** on a book's page (**Change rating** once rated) sets your rating from one to five stars, or clears it. The page shows it at once.
+- The rating is sent by the background sync in its own commit of the reading-progress slice, with the time you set it. It is kept on the Kindle until the cloud has it, and rating again before it is sent sends only the latest.
+- Android Vayana (database 42) applies a Kindle rating when it is newer than the phone's own, in both full and progress-only sync. Ratings set on the phone now carry their time too, so the newer rating wins wherever it was set. Older Android versions ignore Kindle ratings.
+
 ## Reading and library improvements, 0.8.0
 
 - **Next in series.** A book's page shows **Next in series: Title (#n)** when the library has the next numbered book in its series (fractional numbers such as 1.5 count). It opens that book's page.

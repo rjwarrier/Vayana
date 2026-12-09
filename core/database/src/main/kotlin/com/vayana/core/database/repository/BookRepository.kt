@@ -95,6 +95,8 @@ data class CloudBookRecord(
     val dispositionUpdatedAt: Long? = null,
     /** Set for a book mirrored from Home Library on some device: Home Library owns its catalog fields. */
     val homeLibrary: CloudHomeLibraryOrigin? = null,
+    /** When [rating] was last set; null from older app versions. */
+    val ratingUpdatedAt: Long? = null,
 )
 
 /** A Home Library book's provenance; [sourceUpdatedAt] versions the catalog fields Home Library owns. */
@@ -197,6 +199,9 @@ interface BookRepository {
     }
 
     suspend fun updateRating(id: Long, rating: Float)
+
+    /** Applies a rating set on another device (a Kindle) when it is newer than this book's own rating. */
+    suspend fun applySyncedRating(syncId: String, fileHash: String, rating: Float, ratingUpdatedAt: Long): Boolean = false
 
     /** Corrects when reading started and finished (null leaves the book unstarted or unfinished). */
     suspend fun updateReadingDates(id: Long, startedAt: Long?, finishedAt: Long?)

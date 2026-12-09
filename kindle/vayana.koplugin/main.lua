@@ -813,8 +813,10 @@ function Vayana:bookDetails(book)
     local has_large=large~=nil and lfs.attributes(large,"mode")=="file"
     local info={downloaded=downloaded,next=next_book,
         cover=has_large and large or (self.coverPath and self:coverPath(book))}
+    book=self:withMyRating(book)
     local actions
     actions={
+        rate=function()self:onReadingResumed();self:rateBook(book)end,
         primary=function()self:onReadingResumed();self:openBook(book,path)end,
         remove=downloaded and function()self:onReadingResumed();self:removeDownload(book,path)end or nil,
         back=function()self:onReadingResumed();self:browse()end,
@@ -832,6 +834,76 @@ function Vayana:bookDetails(book)
     end
 end
 
+-- Your rating -----------------------------------------------------------------------------------
+-- Set on a book's page and queued until the background sync sends it in the progress slice, where Android
+-- applies it when newer than the phone's own. Until then the queued rating is the one shown here.
+
+function Vayana:ratingQueue()
+    local queue=self.settings:readSetting("rating_queue")
+    if type(queue)~="table" then queue={};self.settings:saveSetting("rating_queue",queue) end
+    return queue
+end
+
+function Vayana:withMyRating(book)
+    local queued=book.syncId and self:ratingQueue()[book.syncId]
+    if type(queued)~="table" or (tonumber(queued.at) or 0)<=(tonumber(book.ratingUpdatedAt) or 0) then return book end
+    local copy={}
+    for key,value in pairs(book)do copy[key]=value end
+    copy.rating,copy.ratingUpdatedAt=queued.rating,queued.at
+    return copy
+end
+
+function Vayana:rateBook(book)
+    local ButtonDialog=require("ui/widget/buttondialog")
+    local current=tonumber(book.rating) or 0
+    local panel
+    local function choose(value)return function()
+        UIManager:close(panel)
+        if value~=current then self:setRating(book,value) end
+        self:bookDetails(book)
+    end end
+    local buttons={}
+    for value=5,1,-1 do
+        buttons[#buttons+1]={{text=string.rep("★",value)..string.rep("☆",5-value)..(value==current and "  ✓" or ""),callback=choose(value)}}
+    end
+    buttons[#buttons+1]={{text="Clear rating",enabled=current>0,callback=choose(0)},
+        {text="Cancel",callback=function()UIManager:close(panel);self:bookDetails(book)end}}
+    panel=ButtonDialog:new{title="Your rating for "..book.title,title_align="center",buttons=buttons}
+    UIManager:show(panel)
+end
+
+function Vayana:setRating(book,value)
+    if type(book.syncId)~="string" or type(book.fileHash)~="string" then return end
+    local repository=self.settings:readSetting("repository_key")
+    if type(repository)~="string" or repository=="" then self:message("Connect to Vayana sync to rate books.");return end
+    local queue=self:ratingQueue()
+    local previous=queue[book.syncId]
+    local at=math.max(os.time()*1000,(previous and tonumber(previous.at) or 0)+1,(tonumber(book.ratingUpdatedAt) or 0)+1)
+    queue[book.syncId]={syncId=book.syncId,fileHash=book.fileHash,rating=value,at=at,repository=repository}
+    self.settings:saveSetting("rating_queue",queue)
+    self:save()
+    if self:autoEnabled() then self:scheduleAutoSync(true) end
+end
+
+-- Queued ratings for a repository, at most 50 per upload.
+function Vayana:pendingRatings(repository)
+    local pending={}
+    for _,entry in pairs(self:ratingQueue())do
+        if type(entry)=="table" and entry.repository==repository and #pending<50 then pending[#pending+1]=entry end
+    end
+    return pending
+end
+
+-- Forgets the ratings the cloud now has, unless the book was rated again since.
+function Vayana:ackRatings(sent)
+    local queue=self:ratingQueue()
+    for _,rating in ipairs(sent or {})do
+        local queued=type(rating)=="table" and queue[rating.syncId]
+        if queued and tonumber(queued.at)==tonumber(rating.at) then queue[rating.syncId]=nil end
+    end
+    self.settings:saveSetting("rating_queue",queue)
+end
+
 -- The same details as a plain dialog: for a KOReader whose widgets differ, or a page that failed to draw.
 function Vayana:bookDetailsDialog(book,info,actions)
     BookPage=BookPage or dofile(directory.."/bookpage.lua")
@@ -843,6 +915,7 @@ function Vayana:bookDetailsDialog(book,info,actions)
     local function action(run)return function()UIManager:close(panel);run()end end
     local buttons={{{text=m.primary,callback=action(actions.primary)}}}
     if m.next and actions.next then buttons[#buttons+1]={{text=m.next,callback=action(actions.next)}} end
+    if actions.rate then buttons[#buttons+1]={{text=m.rating and "Change your rating" or "Rate this book",callback=action(actions.rate)}} end
     buttons[#buttons+1]={{text="Remove download",enabled=info.downloaded==true,callback=action(actions.remove or function()end)}}
     buttons[#buttons+1]={{text="Back to library",callback=action(actions.back)}}
     panel=ButtonDialog:new{tap_close_callback=function()self:onReadingResumed()end,title=table.concat(lines,"\n"),buttons=buttons}
@@ -2354,7 +2427,8 @@ function Vayana:flushAutoSync()
     local path,entry=AutoSync.next(position_queue,repository)
     local sessions=ReadingTime.pending(time_queue,repository)
     local marks=self:pendingHighlights(repository)
-    if not entry and #sessions==0 and #marks==0 then return end
+    local ratings=self:pendingRatings(repository)
+    if not entry and #sessions==0 and #marks==0 and #ratings==0 then return end
     local ok=pcall(modules)
     if not ok then return end
     local ffiutil=require("ffi/util")
@@ -2408,6 +2482,16 @@ function Vayana:flushAutoSync()
                 -- Only this fixed message is passed on; other failures may quote server bodies.
                 elseif tostring(settled):find(Highlights.ANNOTATIONS_UNSUPPORTED,1,true) then result.highlight_failed="android"
                 else result.highlight_failed=true end
+                state=nil
+            end
+            if #ratings>0 then
+                -- Ratings too go in their own commit; a failure leaves them queued for the next sync.
+                local sent,acked=pcall(function()
+                    return client:retrying(state or client:snapshot(),function(current)
+                        return client:publishRatings(current,ratings,name)
+                    end)
+                end)
+                if sent then result.ratings=acked else result.rating_failed=true end
             end
             return result
         end)
@@ -2459,11 +2543,12 @@ function Vayana:flushAutoSync()
                     if entry.finishedAt then binding.finish_synced=entry.finishedAt end
                 end
             end
+            if type(result.ratings)=="table" then self:ackRatings(result.ratings) end
             if result.blocked then
                 if path and position_queue[path] then position_queue[path].blocked=result.blocked end
                 self.settings:saveSetting("auto_sync_error",result.blocked=="conflict" and
                     "A newer cloud position needs your review; it was not overwritten." or "The synced book changed; refresh its download before sending progress.")
-            elseif result.timestamp or result.time_sent or result.highlights or result.highlight_failed then
+            elseif result.timestamp or result.time_sent or result.highlights or result.highlight_failed or result.ratings then
                 self.settings:saveSetting("auto_sync_error",nil)
             else
                 self.settings:saveSetting("auto_sync_error","Reading state queued: sync failed. It will retry while online.")

@@ -156,6 +156,11 @@ function P.overlay(document, progress)
                     book.lastReadAt=math.max(tonumber(patch.lastReadAt) or 0,disposition_stamp)
                 end
             end
+            local rating_stamp=tonumber(patch.ratingUpdatedAt) or 0
+            if rating_stamp>(tonumber(book.ratingUpdatedAt) or 0) and type(patch.rating)=="number"
+                and patch.rating>=0 and patch.rating<=5 then
+                book.rating,book.ratingUpdatedAt=patch.rating,rating_stamp
+            end
             if type(patch.lastReadAt)=="number" and patch.lastReadAt>P.progressStamp(book)
                 and type(patch.lastLocator)=="string" and #patch.lastLocator>0 and #patch.lastLocator<=16384 and valid_percent then
                 for _,field in ipairs(progress_fields)do book[field]=patch[field]end
@@ -165,6 +170,45 @@ function P.overlay(document, progress)
         end
     end
     return document
+end
+
+-- Ratings set on this Kindle, written into the progress slice where Android reads them with their time.
+-- Each is {syncId, fileHash, rating, at}; one already newer in the slice is left alone. Returns the
+-- document (nil when nothing changed) and the ratings it carries.
+function P.ratingDocument(previous, ratings, timestamp)
+    check(type(timestamp) == "number" and timestamp > 0, "Invalid rating time")
+    local entries, by_hash = {}, {}
+    for _, entry in ipairs(previous and previous.books or {}) do
+        if type(entry) == "table" then
+            local copy = {}
+            for key, value in pairs(entry) do copy[key] = value end
+            entries[#entries + 1] = copy
+            if type(copy.fileHash) == "string" and not by_hash[copy.fileHash] then by_hash[copy.fileHash] = copy end
+        end
+    end
+    local sent, changed = {}, false
+    for _, rating in ipairs(ratings) do
+        local value, at = tonumber(rating.rating), tonumber(rating.at)
+        if type(rating.fileHash) == "string" and #rating.fileHash > 0 and type(rating.syncId) == "string"
+            and value and value >= 0 and value <= 5 and at and at > 0 then
+            local entry = by_hash[rating.fileHash]
+            if not entry then
+                entry = { syncId = rating.syncId, fileHash = rating.fileHash }
+                entries[#entries + 1] = entry
+                by_hash[rating.fileHash] = entry
+            end
+            if (tonumber(entry.ratingUpdatedAt) or 0) < at then
+                entry.rating, entry.ratingUpdatedAt = value, at
+                changed = true
+            end
+            -- Sent, or already beaten by a newer rating in the cloud: either way it leaves the queue.
+            sent[#sent + 1] = rating
+        end
+    end
+    local result = {}
+    for key, value in pairs(previous or {}) do result[key] = value end
+    result.exportedAt, result.books = timestamp, entries
+    return changed and result or nil, sent
 end
 
 -- finished_at: when KOReader's book status became Finished on this Kindle. Android keeps the earliest

@@ -165,6 +165,7 @@ function B.show(book, info, actions)
             height = Screen:scaleBySize(58) } } }
         if m.next and actions.next then rows[#rows + 1] = { { text = m.next, callback = act(actions.next) } } end
         local last = { { text = "Back to library", callback = act(actions.back) } }
+        if actions.rate then table.insert(last, 1, { text = m.rating and "Change rating" or "Rate", callback = act(actions.rate) }) end
         if actions.remove then table.insert(last, 1, { text = "Remove download", callback = act(actions.remove) }) end
         rows[#rows + 1] = last
         local buttons = ButtonTable:new{ width = inner, buttons = rows, show_parent = self }

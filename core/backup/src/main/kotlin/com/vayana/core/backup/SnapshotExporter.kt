@@ -131,6 +131,7 @@ class SnapshotExporter @Inject constructor(
         readingDisposition = readingDisposition,
         dispositionReason = dispositionReason,
         dispositionUpdatedAt = dispositionUpdatedAt,
+        ratingUpdatedAt = ratingUpdatedAt,
         deletionUpdatedAt = deletionUpdatedAt,
         goodreadsUrl = goodreadsUrl,
         goodreadsRating = goodreadsRating,

@@ -259,6 +259,13 @@ class ReadingProgressOnlySyncer @Inject constructor(
                         syncedAt = parsedBooks.exportedAt,
                     )
                     pulled += pullRemoteReadNext(parsedBooks.readNextStates)
+                    for (state in parsedBooks.ratingStates) {
+                        // A Kindle rates books in the progress slice; a failed rating never holds back the rest.
+                        val applied = runCatchingCancellable {
+                            bookRepository.applySyncedRating(state.syncId, state.fileHash, state.rating, state.updatedAt)
+                        }.getOrDefault(false)
+                        if (applied) pulled += 1
+                    }
                     val sessionPull = runCatchingCancellable {
                         pullRemoteReadingSessions(remoteSnapshot.jsonFor(RemotePortableSnapshotSlice.ReadingSessions),
                             parsePortableBookFileHashes(booksJson))

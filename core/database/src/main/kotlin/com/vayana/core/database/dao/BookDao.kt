@@ -94,8 +94,15 @@ interface BookDao {
     @Query("UPDATE books SET title = :title, author = :author, series = :series, seriesNumber = :seriesNumber, description = :description, tagsCsv = :tagsCsv, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateMetadata(id: Long, title: String, author: String?, series: String?, seriesNumber: String?, description: String?, tagsCsv: String?, updatedAt: Long)
 
-    @Query("UPDATE books SET rating = :rating, updatedAt = :updatedAt WHERE id = :id")
+    @Query("UPDATE books SET rating = :rating, ratingUpdatedAt = :updatedAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateRating(id: Long, rating: Float, updatedAt: Long)
+
+    /** A rating from another device's progress slice (a Kindle), applied only when newer than this one. */
+    @Query(
+        "UPDATE books SET rating = :rating, ratingUpdatedAt = :ratingUpdatedAt, updatedAt = MAX(updatedAt, :ratingUpdatedAt) " +
+            "WHERE id = :id AND COALESCE(ratingUpdatedAt, 0) < :ratingUpdatedAt",
+    )
+    suspend fun applySyncedRating(id: Long, rating: Float, ratingUpdatedAt: Long): Int
 
     @Query("UPDATE books SET startedReadingAt = :startedAt, finishedReadingAt = :finishedAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateReadingDates(id: Long, startedAt: Long?, finishedAt: Long?, updatedAt: Long)

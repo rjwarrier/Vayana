@@ -3376,6 +3376,7 @@ private fun PortableCloudBook.toRecord(): CloudBookRecord? {
         originalPublicationYear = originalPublicationYear,
         physicalOwnership = physicalOwnership,
         borrowReturnAt = borrowReturnAt,
+        ratingUpdatedAt = ratingUpdatedAt,
         gutenbergId = gutenbergId,
         homeLibrary = homeLibrary?.let { CloudHomeLibraryOrigin(it.syncUuid, it.sourceUpdatedAt, it.sourceHasCover, it.sourceMetadata) },
     )

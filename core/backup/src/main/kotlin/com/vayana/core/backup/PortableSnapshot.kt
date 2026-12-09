@@ -78,6 +78,7 @@ data class PortableBook(
     val readingDisposition: String = "ACTIVE",
     val dispositionReason: String? = null,
     val dispositionUpdatedAt: Long? = null,
+    val ratingUpdatedAt: Long? = null,
     /** Home Library mirror provenance: Home Library owns these books' catalog fields (see BookSource). */
     val source: String? = null,
     val syncUuid: String? = null,

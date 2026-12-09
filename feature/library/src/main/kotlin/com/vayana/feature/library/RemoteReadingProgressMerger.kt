@@ -73,6 +73,9 @@ internal class RemoteReadingProgressMerger(
         remoteSnapshot.dispositions.forEach { state ->
             if (bookRepository.applySyncedReadingDisposition(state)) applied += 1
         }
+        remoteSnapshot.ratingStates.forEach { state ->
+            if (bookRepository.applySyncedRating(state.syncId, state.fileHash, state.rating, state.updatedAt)) applied += 1
+        }
         remoteSnapshot.readNextStates.forEach { state ->
             if (bookRepository.applySyncedReadNext(
                     syncId = state.syncId,

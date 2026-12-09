@@ -141,4 +141,24 @@ test("no finish leaves the cloud as it was", function()
  local p=Protocol.progressDocument(nil,book(),"middle",.5,5000)
  assert(p.books[1].finishedReadingAt==nil)
 end)
+test("kindle ratings go into the progress slice and never undo a newer one", function()
+ local b=book();local hash=b.fileHash
+ local previous={books={{fileHash=hash,syncId="book",lastLocator="x",readingPercent=.5,ratingUpdatedAt=100,rating=2}},kept=true}
+ local doc,sent=Protocol.ratingDocument(previous,{{syncId="book",fileHash=hash,rating=4,at=200},
+  {syncId="new",fileHash=string.rep("c",64),rating=5,at=300}},400)
+ assert(doc and doc.kept and doc.exportedAt==400 and #sent==2)
+ assert(doc.books[1].rating==4 and doc.books[1].ratingUpdatedAt==200 and doc.books[1].lastLocator=="x")
+ assert(doc.books[2].syncId=="new" and doc.books[2].rating==5 and doc.books[2].lastLocator==nil)
+ assert(previous.books[1].rating==2,"changed the previous document")
+ -- Older than the cloud's: nothing to commit, but it still leaves the queue.
+ local none,old=Protocol.ratingDocument(doc,{{syncId="book",fileHash=hash,rating=1,at=150}},500)
+ assert(none==nil and #old==1)
+ rejects(function()Protocol.ratingDocument(nil,{},0)end)
+ local bad=Protocol.ratingDocument(nil,{{syncId="book",fileHash=hash,rating=9,at=5}},600)
+ assert(bad==nil)
+ -- The overlay shows a newer rating from the slice, not an older one.
+ local c=book();c.rating,c.ratingUpdatedAt=3,250
+ Protocol.overlay({books={c}},doc);assert(c.rating==3)
+ c.ratingUpdatedAt=100;Protocol.overlay({books={c}},doc);assert(c.rating==4 and c.ratingUpdatedAt==200)
+end)
 print("PASS: " .. count .. " companion protocol/CFI tests")

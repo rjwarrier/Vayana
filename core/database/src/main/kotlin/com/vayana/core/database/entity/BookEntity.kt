@@ -93,4 +93,6 @@ data class BookEntity(
     @ColumnInfo(defaultValue = "'ACTIVE'") val readingDisposition: String = "ACTIVE",
     val dispositionReason: String? = null,
     val dispositionUpdatedAt: Long? = null,
+    /** When [rating] was last set, here or on another device (a Kindle rates through the progress slice). */
+    val ratingUpdatedAt: Long? = null,
 )

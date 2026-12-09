@@ -224,6 +224,15 @@ class BookRepositoryImpl @Inject constructor(
         bookDao.updateRating(id, rating.coerceIn(0f, 5f), System.currentTimeMillis())
     }
 
+    override suspend fun applySyncedRating(syncId: String, fileHash: String, rating: Float, ratingUpdatedAt: Long): Boolean {
+        if (syncId.isBlank() || fileHash.isBlank() || ratingUpdatedAt <= 0L || !rating.isFinite()) return false
+        return database.withTransaction {
+            val book = bookDao.findBySyncId(syncId) ?: bookDao.findByHash(fileHash) ?: return@withTransaction false
+            if (book.fileHash != fileHash || book.isDeleted) return@withTransaction false
+            bookDao.applySyncedRating(book.id, rating.coerceIn(0f, 5f), ratingUpdatedAt) > 0
+        }
+    }
+
     override suspend fun updateReadingDates(id: Long, startedAt: Long?, finishedAt: Long?) {
         val now = System.currentTimeMillis()
         database.withTransaction {
@@ -894,7 +903,8 @@ class BookRepositoryImpl @Inject constructor(
                     seriesNumber = if (shouldApplyRemoteMetadata) record.seriesNumber else existing.seriesNumber,
                     description = if (shouldApplyRemoteMetadata) record.description else existing.description,
                     tagsCsv = if (applyRemoteCatalog) record.tagsCsv.normalizedBookTagsCsv() else existing.tagsCsv,
-                    rating = if (applyRemoteCatalog) record.rating.coerceIn(0f, 5f) else existing.rating,
+                    rating = mergedRating(existing, record, applyRemoteCatalog),
+                    ratingUpdatedAt = maxOf(existing.ratingUpdatedAt ?: 0L, record.ratingUpdatedAt ?: 0L).takeIf { it > 0L },
                     fileAssetId = if (applyRemoteFile) record.assetId else existing.fileAssetId,
                     fileAssetSha256 = if (applyRemoteFile) record.assetSha256 else existing.fileAssetSha256,
                     fileAssetSizeBytes = if (applyRemoteFile) record.assetSizeBytes else existing.fileAssetSizeBytes,
@@ -939,6 +949,7 @@ class BookRepositoryImpl @Inject constructor(
                 .withMergedGutenbergIdFrom(existing)
                 .withMergedReadNextFrom(existing)
                 .withMergedDispositionFrom(existing)
+                .withMergedRatingFrom(existing)
                 .keepingResetProgress(existing, progressResetAt)
             // Cloud-only books come round again on every full sync; rewriting an unchanged row is pure waste.
             if (merged == existing) return CloudBookMergeResult.SKIPPED
@@ -1075,6 +1086,28 @@ private fun BookEntity.readNextState(): ReadNextState = ReadNextState(readNextAd
 
 private fun CloudBookRecord.readNextState(): ReadNextState = ReadNextState(readNextAddedAt, readNextUpdatedAt)
 
+/**
+ * A rating with a time set wins over one set earlier (or never stamped, from older app versions). When neither side
+ * has a time, the catalog rule decides, as before ratings were stamped.
+ */
+internal fun mergedRating(existing: BookEntity, record: CloudBookRecord, applyRemoteCatalog: Boolean): Float {
+    val local = existing.ratingUpdatedAt ?: 0L
+    val remote = record.ratingUpdatedAt ?: 0L
+    return when {
+        remote > local -> record.rating.coerceIn(0f, 5f)
+        local > 0L -> existing.rating
+        applyRemoteCatalog -> record.rating.coerceIn(0f, 5f)
+        else -> existing.rating
+    }
+}
+
+private fun BookEntity.withMergedRatingFrom(existing: BookEntity): BookEntity =
+    if ((existing.ratingUpdatedAt ?: 0L) > (ratingUpdatedAt ?: 0L)) {
+        copy(rating = existing.rating, ratingUpdatedAt = existing.ratingUpdatedAt)
+    } else {
+        this
+    }
+
 private fun BookEntity.withMergedReadNextFrom(existing: BookEntity): BookEntity {
     val readNext = existing.readNextState().mergedWith(readNextState())
     return copy(readNextAddedAt = readNext.addedAt, readNextUpdatedAt = readNext.updatedAt, readNextPinned = if (readNextState().version > existing.readNextState().version) readNextPinned else existing.readNextPinned)
@@ -1107,6 +1140,7 @@ private fun CloudBookRecord.toCloudOnlyEntity(id: Long, coverPath: String?): Boo
         lastLocator = lastLocator,
         readingPercent = readingPercent.sanitizedReadingPercent(),
         rating = rating.coerceIn(0f, 5f),
+        ratingUpdatedAt = ratingUpdatedAt,
         groupId = null,
         isDeleted = false,
         wordCount = wordCount,

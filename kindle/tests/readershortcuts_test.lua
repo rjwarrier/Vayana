@@ -159,6 +159,39 @@ do
 end
 print("PASS: end of a Vayana book offers Mark finished, the next in series and KOReader's own options")
 
+-- Rating a book: queued with its time, shown on the page until sent, and forgotten once the cloud has it.
+do
+ local saved_settings,saved_details,saved_auto,saved_save=reader.settings,reader.bookDetails,reader.autoEnabled,reader.save
+ local store={repository_key="me/lib/main"}
+ reader.settings={readSetting=function(_,key,default)if store[key]==nil then return default end return store[key] end,
+  saveSetting=function(_,key,value)store[key]=value end,flush=function()end}
+ reader.save=function()end
+ reader.autoEnabled=function()return false end
+ local reopened
+ reader.bookDetails=function(_,b)reopened=b end
+ local book={syncId="one",fileHash="h1",title="Rama",rating=2,ratingUpdatedAt=100}
+ reader:rateBook(book)
+ local dialog=last()
+ assert(dialog.title=="Your rating for Rama")
+ dialog.buttons[2][1].callback() -- 4 stars
+ local queued=store.rating_queue.one
+ assert(queued and queued.rating==4 and queued.at>100 and queued.repository=="me/lib/main" and reopened==book)
+ local shown_book=reader:withMyRating(book)
+ assert(shown_book.rating==4 and book.rating==2,"queued rating not shown, or the library copy changed")
+ assert(#reader:pendingRatings("me/lib/main")==1 and #reader:pendingRatings("other")==0)
+ -- A newer rating from the cloud wins over the queued one on the page.
+ assert(reader:withMyRating({syncId="one",rating=5,ratingUpdatedAt=queued.at+1}).rating==5)
+ -- Rated again before the upload finished: the old acknowledgement keeps the new rating queued.
+ local first={syncId="one",at=queued.at}
+ reader:setRating(book,3)
+ reader:ackRatings({first})
+ assert(store.rating_queue.one and store.rating_queue.one.rating==3)
+ reader:ackRatings({{syncId="one",at=store.rating_queue.one.at}})
+ assert(store.rating_queue.one==nil)
+ reader.settings,reader.bookDetails,reader.autoEnabled,reader.save=saved_settings,saved_details,saved_auto,saved_save
+end
+print("PASS: rating a book queues it with its time and shows it until the cloud has it")
+
 -- Sync now outside a Vayana book refreshes the library.
 calls={}
 reader:syncNow()

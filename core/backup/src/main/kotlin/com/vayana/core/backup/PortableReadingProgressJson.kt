@@ -25,6 +25,15 @@ data class PortableReadingProgressSnapshot(
     val progresses: List<PortableReadingProgress>,
     val readNextStates: List<PortableReadNextState> = emptyList(),
     val dispositions: List<CloudReadingDisposition> = emptyList(),
+    /** Ratings another device set in the progress slice (a Kindle rates there), each with when it was set. */
+    val ratingStates: List<PortableRatingState> = emptyList(),
+)
+
+data class PortableRatingState(
+    val syncId: String,
+    val fileHash: String,
+    val rating: Float,
+    val updatedAt: Long,
 )
 
 data class PortableReadNextState(
@@ -79,6 +88,8 @@ data class PortableCloudBook(
     val dispositionUpdatedAt: Long? = null,
     /** Set only for a book mirrored from Home Library; see [PortableHomeLibraryOrigin]. */
     val homeLibrary: PortableHomeLibraryOrigin? = null,
+    /** When [rating] was last set; null from older app versions. */
+    val ratingUpdatedAt: Long? = null,
 )
 
 /** Where a Home Library book's catalog came from, so each device keeps the newest copy of what Home Library owns. */
@@ -416,6 +427,7 @@ fun parsePortableCloudBooks(jsonText: String): List<PortableCloudBook> {
                     lastLocator = book.optBoundedString("lastLocator", MaxLocatorChars),
                     readingPercent = book.optDouble("readingPercent", 0.0).toFloat().coerceIn(0f, 1f),
                     rating = book.optDouble("rating", 0.0).toFloat().coerceIn(0f, 5f),
+                    ratingUpdatedAt = book.optPositiveLongOrNull("ratingUpdatedAt"),
                     wordCount = book.optPositiveIntOrNull("wordCount"),
                     pageEstimate = book.optPositiveIntOrNull("pageEstimate"),
                     createdAt = book.optPositiveLongOrNull("createdAt") ?: updatedAt,
@@ -485,6 +497,7 @@ fun parsePortableReadingProgressSnapshot(jsonText: String): PortableReadingProgr
     val progresses = ArrayList<PortableReadingProgress>()
     val readNextStates = ArrayList<PortableReadNextState>()
     val dispositions = ArrayList<CloudReadingDisposition>()
+    val ratingStates = ArrayList<PortableRatingState>()
     for (index in 0 until books.length()) {
         val book = books.optJSONObject(index) ?: continue
         val syncId = book.optBoundedString("syncId", MaxSyncIdChars) ?: continue
@@ -511,6 +524,11 @@ fun parsePortableReadingProgressSnapshot(jsonText: String): PortableReadingProgr
                 pinned = book.optBoolean("readNextPinned", false),
             )
         }
+        val ratingUpdatedAt = book.optPositiveLongOrNull("ratingUpdatedAt")
+        val rating = book.optFiniteFloatOrNull("rating", min = 0f, max = 5f)
+        if (ratingUpdatedAt != null && rating != null) {
+            ratingStates += PortableRatingState(syncId, fileHash, rating, ratingUpdatedAt)
+        }
         val lastLocator = book.optBoundedString("lastLocator", MaxLocatorChars) ?: continue
         val updatedAt = book.optLong("updatedAt", 0L).takeIf { it > 0L } ?: continue
         progresses += PortableReadingProgress(
@@ -531,6 +549,7 @@ fun parsePortableReadingProgressSnapshot(jsonText: String): PortableReadingProgr
         progresses = progresses,
         readNextStates = readNextStates,
         dispositions = dispositions,
+        ratingStates = ratingStates,
     )
 }
 
