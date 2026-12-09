@@ -467,6 +467,8 @@ do
  assert(top[#top]==title and not menuEntry(top,"About alt status bar") and top[#top-1].separator)
  local bottom=Reader:bottomStatusMenu()
  assert(bottom[#bottom]==clock and bottom[#bottom-1]==page and bottom[#bottom-2].separator)
+ -- KOReader's progress bar is not a text item: its own submenu sits under the all-at-once switch.
+ assert(bottom[2].text=="Progress bar" and bottom[2].sub_item_table[1].text=="Show progress bar")
  -- A KOReader whose menus fail to build still shows Vayana's items.
  footer.addToMainMenu=function()error("changed menu") end
  assert(menuEntry(Reader:bottomStatusMenu(),"Today's reading (Vayana)"))

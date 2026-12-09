@@ -1586,19 +1586,32 @@ end
 
 -- KOReader's own bottom bar items, taken from the Status bar menu KOReader builds, so each toggle does exactly
 -- what it does there (redraw, page margin, auto refresh). Nil outside a book or on a KOReader without it.
-function Vayana:koreaderFooterItems()
+-- Also KOReader's Progress bar submenu (show it, chapter bar, position, chapter markers): the bar is not
+-- a text item, so without it the bar could not be hidden from Vayana's menu. Nil for either when missing.
+local function koreaderText(text)
+    local ok,gettext=pcall(require,"gettext")
+    return ok and type(gettext)=="function" and gettext(text) or text
+end
+
+function Vayana:koreaderFooterMenus()
     local footer=self.ui and self.ui.view and self.ui.view.footer
-    if type(footer)~="table" or not footer.addToMainMenu or not footer.textOptionTitles then return nil end
-    local ok,items=pcall(function()
+    if type(footer)~="table" or not footer.addToMainMenu or not footer.textOptionTitles then return nil,nil end
+    local ok,items,progress=pcall(function()
         local menu={}
         footer:addToMainMenu(menu)
         local first=footer:textOptionTitles("page_progress")
+        local progress_title,items,progress=koreaderText("Progress bar")
         for _,entry in ipairs(menu.status_bar and menu.status_bar.sub_item_table or {})do
             local list=entry.sub_item_table
-            if type(list)=="table" and type(list[1])=="table" and list[1].text_func and list[1].text_func()==first then return list end
+            if type(list)=="table" and type(list[1])=="table" then
+                if not items and list[1].text_func and list[1].text_func()==first then items=list
+                elseif not progress and entry.text==progress_title then progress={text=entry.text,sub_item_table=list} end
+            end
         end
+        return items,progress
     end)
-    return ok and items or nil
+    if not ok then return nil,nil end
+    return items,progress
 end
 
 -- KOReader's own top bar (Alt status bar) items, from its own menu, without its About entry. EPUBs only.
@@ -1649,8 +1662,10 @@ function Vayana:bottomStatusMenu()
         enabled_func=function()return footerSettings() and true or false end,
         checked_func=function()local f=footerSettings();return f and f.all_at_once==true or false end,
         callback=function()local f=footerSettings();if f then self:setAllFooterItems(not f.all_at_once)end end}}
+    local koreader_items,progress=self:koreaderFooterMenus()
+    if progress then items[#items+1]=progress end
     appendGroup(items,self:vayanaStatusToggles("bottom"))
-    appendGroup(items,self:koreaderFooterItems() or {{text="Open a book to choose KOReader's bottom bar items",enabled=false}})
+    appendGroup(items,koreader_items or {{text="Open a book to choose KOReader's bottom bar items",enabled=false}})
     return items
 end
 
@@ -1666,7 +1681,8 @@ function Vayana:statusMenu()
                 .."or in PDFs, Vayana's top items show at the bottom instead. Show top status bar turns it on for this "
                 .."book and books you open later. Vayana's bottom items show as the bottom bar's External content item, "
                 .."which you can move with KOReader's Status bar → Configure items → Arrange items. KOReader shows one "
-                .."bottom item at a time unless Show all bottom bar items at once is on.\n\n"
+                .."bottom item at a time unless Show all bottom bar items at once is on. Bottom status bar → "
+                .."Progress bar holds KOReader's progress bar settings: hide the bar, or move it above, beside or below the items.\n\n"
                 .."Session and today's time count page turns only, and update as you turn pages. "
                 .."Sync state shows only when changes wait to upload or something needs attention.")
         end},
