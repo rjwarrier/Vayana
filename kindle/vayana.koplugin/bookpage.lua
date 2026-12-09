@@ -207,6 +207,9 @@ function B.show(book, info, actions)
         local filler = H - self.title_bar:getHeight() - body:getSize().h - buttons:getSize().h - gap
         body[#body + 1] = VerticalSpan:new{ width = math.max(gap, filler) }
         body[#body + 1] = buttons
+        -- getSize above cached the layout of the first children only: without this, painting the two
+        -- added after it finds no position for them and KOReader crashes.
+        body:resetLayout()
 
         self[1] = FrameContainer:new{ width = W, height = H, padding = 0, margin = 0, bordersize = 0,
             background = Blitbuffer.COLOR_WHITE,

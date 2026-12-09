@@ -40,3 +40,76 @@ assert(done.primary=="Open book" and done.status:find("Finished",1,true) and don
 local year=B.model({title="Old",format="EPUB",originalPublicationYear=1851,rating=0},{})
 assert(year.goodreads=="First published 1851" and year.rating==nil)
 print("PASS: book details page shows the record's details and the right Read / Resume button")
+
+-- The page itself, built from stand-ins that cache their layout on getSize like KOReader's groups:
+-- every child must have a position when painted (a child added after getSize crashed KOReader).
+do
+ local saved={}
+ local function stub(name,module)saved[name]=package.loaded[name];package.loaded[name]=module end
+ local function class(size)
+  local C={}
+  C.__index=C
+  function C:new(o)o=setmetatable(o or {},self);if o.init then o:init()end;return o end
+  function C:extend(o)o=o or {};o.__index=o;return setmetatable(o,{__index=self})end
+  function C:getSize()return {w=self.width or 10,h=size or self.height or 10}end
+  function C:free()end
+  function C:paintTo()self.painted=true end
+  return C
+ end
+ local function group(vertical)
+  local G=class()
+  function G:getSize()
+   if not self._size then
+    self._size,self._offsets={w=0,h=0},{}
+    for i,child in ipairs(self)do
+     local s=child:getSize()
+     self._offsets[i]={x=s.w,y=self._size.h}
+     if vertical then self._size.h=self._size.h+s.h else self._size.w=self._size.w+s.w end
+    end
+   end
+   return self._size
+  end
+  function G:resetLayout()self._size,self._offsets=nil,nil end
+  function G:paintTo()
+   self:getSize()
+   for i,child in ipairs(self)do assert(self._offsets[i],"child "..i.." has no layout position");child:paintTo()end
+  end
+  return G
+ end
+ local Frame=class()
+ function Frame:getSize()return self[1]:getSize()end
+ function Frame:paintTo()self[1]:paintTo()end
+ local Title=class(40);function Title:getHeight()return 40 end
+ local shown
+ stub("ffi/blitbuffer",{COLOR_WHITE=0})
+ stub("ui/widget/buttontable",class(120))
+ stub("device",{screen={getWidth=function()return 1072 end,getHeight=function()return 1448 end,scaleBySize=function(_,n)return n end},
+  hasKeys=function()return false end,isTouchDevice=function()return true end,input={group={}}})
+ stub("ui/font",{getFace=function()return {} end})
+ local Focus=class()
+ function Focus:new(o)o=setmetatable(o or {},self);o.key_events,o.ges_events={},{};if o.init then o:init()end;return o end
+ stub("ui/widget/focusmanager",Focus)
+ stub("ui/widget/container/framecontainer",Frame)
+ stub("ui/geometry",{new=function(_,o)return o end})
+ stub("ui/gesturerange",{new=function(_,o)return o end})
+ stub("ui/widget/horizontalgroup",group(false))
+ stub("ui/widget/verticalgroup",group(true))
+ stub("ui/widget/horizontalspan",class(1))
+ stub("ui/widget/verticalspan",class())
+ stub("ui/widget/imagewidget",class(240))
+ stub("ui/widget/scrolltextwidget",class())
+ stub("ui/widget/textboxwidget",class(30))
+ stub("ui/widget/titlebar",Title)
+ stub("ui/uimanager",{show=function(_,w)shown=w end,close=function()end,setDirty=function()end})
+ local opened
+ local page=B.show(book,{downloaded=true,cover="cover.png"},{primary=function()opened=true end,remove=function()end,back=function()end})
+ assert(shown==page)
+ page[1]:paintTo()
+ for name,module in pairs(saved)do package.loaded[name]=module end
+ for _,name in ipairs({"ffi/blitbuffer","ui/widget/buttontable","ui/widget/focusmanager","ui/widget/container/framecontainer",
+  "ui/geometry","ui/gesturerange","ui/widget/horizontalgroup","ui/widget/verticalgroup","ui/widget/horizontalspan",
+  "ui/widget/verticalspan","ui/widget/imagewidget","ui/widget/scrolltextwidget","ui/widget/textboxwidget","ui/widget/titlebar"})do
+  if saved[name]==nil then package.loaded[name]=nil end
+ end
+end
+print("PASS: book details page lays out and paints every part")
