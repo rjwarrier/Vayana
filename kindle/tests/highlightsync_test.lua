@@ -289,6 +289,8 @@ function powerd:setIntensity(n)light.intensity=n;light.on=n>0;return true end
 function powerd:turnOnFrontlight()light.on=true end
 function powerd:updateResumeFrontlightState()light.saved=light.on end
 package.loaded.device={hasFrontlight=function()return true end,getPowerDevice=function()return powerd end}
+assert(Reader:daytimeLightOff() and Reader:readingLightLabel()=="Reading light: 6, off 9–18","daytime light off is on by default")
+settings.data.light_off_daytime=false
 assert(Reader:readingLight()==6 and Reader:readingLightLabel()=="Reading light: 6")
 Reader:onSuspend();Reader:onResume()
 assert(not light.on,"the light changed before KOReader's own restore")
@@ -316,6 +318,32 @@ light.on=false;Reader:onSuspend();Reader:onResume();run(2)
 assert(not light.on,"the light changed with \"Don't change\" selected")
 -- Out-of-range levels are clamped to the device's scale.
 settings.data.reading_light=40;Reader:applyReadingLight();assert(light.on and light.intensity==24)
+-- Daytime (9:00 to 18:00): waking turns the light off and keeps it off; at night it is set to the level.
+do
+ local real_date,hour=os.date,10
+ os.date=function(format,t)if format=="*t" then return {hour=hour} end return real_date(format,t)end
+ function powerd:turnOffFrontlight()light.on=false end
+ settings.data.reading_light=10
+ local toggle
+ for _,entry in ipairs(Reader:readingLightMenu())do if entry.text=="Light off from 9:00 to 18:00" then toggle=entry end end
+ assert(toggle and not toggle.checked_func())
+ toggle.callback()
+ assert(toggle.checked_func() and settings.data.light_off_daytime==true)
+ assert(not light.on and light.saved==false,"turning on the daytime rule at 10:00 did not turn the light off")
+ light.on=true;Reader:onSuspend();Reader:onResume();run(2)
+ assert(not light.on,"waking at 10:00 left the light on")
+ hour=8;Reader:onSuspend();Reader:onResume();run(2)
+ assert(light.on and light.intensity==10,"waking at 8:00 did not set light 10")
+ hour=18;light.on=false;Reader:onSuspend();Reader:onResume();run(2)
+ assert(light.on and light.intensity==10,"waking at 18:00 did not set light 10")
+ hour=17;Reader:onSuspend();Reader:onResume();run(2)
+ assert(not light.on,"waking at 17:00 left the light on")
+ -- With "Don't change", daytime still turns it off and night leaves it alone.
+ settings.data.reading_light=0;light.on=true;Reader:applyReadingLight();assert(not light.on)
+ hour=22;Reader:applyReadingLight();assert(not light.on)
+ toggle.callback();assert(not Reader:daytimeLightOff())
+ os.date=real_date;powerd.turnOffFrontlight=nil
+end
 package.loaded.device=nil
 
 -- Page bookmarks travel both ways: a Kindle bookmark uploads at its page's CFI, an Android one is placed by page.

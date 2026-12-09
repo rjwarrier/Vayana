@@ -1700,8 +1700,23 @@ Vayana.onSetViewMode=Vayana.onSetStatusLine
 -- Reading light ---------------------------------------------------------------------------------
 -- On opening a book and on waking with a book open, the front light is set to one level
 -- (KOReader's own 0-24 scale, as in its frontlight panel). Changes while reading are left alone.
+-- In the daytime (9:00 to 18:00, on by default) the light is turned off instead.
 
 local LIGHT_LEVELS={2,4,6,8,10,12,16,20,24}
+local DAY_START,DAY_END=9,18
+
+function Vayana:daytimeLightOff()
+    return self.settings:readSetting("light_off_daytime",true)~=false
+end
+
+-- "off" in the daytime when that is on, otherwise the reading level, or nil to leave the light alone.
+function Vayana:lightTarget(now)
+    if self:daytimeLightOff() then
+        local hour=os.date("*t",now or os.time()).hour
+        if hour>=DAY_START and hour<DAY_END then return "off" end
+    end
+    return self:readingLight()
+end
 
 function Vayana:readingLight()
     local level=tonumber(self.settings:readSetting("reading_light",6))
@@ -1710,7 +1725,8 @@ end
 
 function Vayana:readingLightLabel()
     local level=self:readingLight()
-    return level and ("Reading light: "..level) or "Reading light: don't change"
+    local label=level and ("Reading light: "..level) or "Reading light: don't change"
+    return self:daytimeLightOff() and (label..", off 9–18") or label
 end
 
 local function frontlight()
@@ -1724,7 +1740,7 @@ end
 function Vayana:setReadingLight(level)
     self.settings:saveSetting("reading_light",level or 0)
     self.settings:flush()
-    if level then self:applyReadingLight() end
+    self:applyReadingLight()
 end
 
 function Vayana:readingLightMenu()
@@ -1741,15 +1757,34 @@ function Vayana:readingLightMenu()
         items[#items+1]={text="Light "..level,checked_func=function()return self:readingLight()==level end,
             callback=function()self:setReadingLight(level)end}
     end
+    items[#items].separator=true
+    items[#items+1]={text="Light off from 9:00 to 18:00",keep_menu_open=true,
+        help_text="When you open a book or wake the Kindle between 9:00 and 18:00, the light is turned off. "
+            .."At other times it is set to the reading light level above.",
+        checked_func=function()return self:daytimeLightOff()end,
+        callback=function()
+            self.settings:saveSetting("light_off_daytime",not self:daytimeLightOff())
+            self.settings:flush()
+            self:applyReadingLight()
+        end}
     return items
 end
 
 -- Set the light for reading; the same calls as KOReader's own brightness control.
 function Vayana:applyReadingLight()
-    local level=self:readingLight()
+    local level=self:lightTarget()
     if not level or suspended or not self.ui or not self.ui.document then return end
     local powerd=frontlight()
     if not powerd then return end
+    if level=="off" then
+        if not powerd:isFrontlightOn() or not powerd.turnOffFrontlight then return end
+        pcall(function()
+            powerd:turnOffFrontlight()
+            -- Keep it off across KOReader's own restore after the next sleep.
+            if powerd.updateResumeFrontlightState then powerd:updateResumeFrontlightState() end
+        end)
+        return
+    end
     level=math.max((powerd.fl_min or 0)+1,math.min(powerd.fl_max or level,level))
     if powerd:isFrontlightOn() and powerd:frontlightIntensity()==level then return end
     pcall(function()
@@ -1763,7 +1798,7 @@ end
 -- After waking, KOReader restores the previous light on a later tick: apply ours after that.
 function Vayana:scheduleReadingLight(delay)
     if self.light_task then UIManager:unschedule(self.light_task) end
-    if not self:readingLight() then self.light_task=nil;return end
+    if not self:lightTarget() then self.light_task=nil;return end
     self.light_task=function()self.light_task=nil;self:applyReadingLight()end
     UIManager:scheduleIn(delay,self.light_task)
 end
