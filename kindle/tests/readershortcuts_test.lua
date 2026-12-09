@@ -68,6 +68,47 @@ button(last(),"Sync library").callback()
 assert(calls[2]=="refresh")
 print("PASS: quick panel offers sync and the library, and resumes reading when closed")
 
+-- Quick panel: Vayana settings opens every Tools → Vayana item; Screenshot waits for the panel to go;
+-- Exit KOReader sends KOReader's own Exit event.
+do
+ local saved_in,saved_tick,saved_broadcast=UIManager.scheduleIn,UIManager.nextTick,UIManager.broadcastEvent
+ local later,events={},{}
+ UIManager.scheduleIn=function(_,delay,fn)later[#later+1]={delay=delay,fn=fn}end
+ UIManager.nextTick=function(_,fn)later[#later+1]={delay=0,fn=fn}end
+ UIManager.broadcastEvent=function(_,event)events[#events+1]=event end
+ local saved_device,saved_touch,saved_center=package.loaded.device,package.loaded["ui/widget/touchmenu"],package.loaded["ui/widget/container/centercontainer"]
+ package.loaded.device={screen={getSize=function()return {w=600,h=800}end,getWidth=function()return 600 end}}
+ package.loaded["ui/widget/touchmenu"]={new=function(_,args)return args end}
+ package.loaded["ui/widget/container/centercontainer"]={new=function(_,args)return args end}
+ paused,resumed=0,0
+ reader:quickPanel()
+ local panel=last()
+ button(panel,"Vayana settings").callback()
+ local container=last()
+ local menu=container[1]
+ local tab=menu.tab_item_table[1]
+ assert(tab.icon=="appbar.tools" and tab[1].text=="Open Vayana library" and #tab==#reader:settingsItems(),"settings menu lacks Vayana's items")
+ assert(paused==2 and resumed==1,"opening settings did not keep reading paused")
+ menu.close_callback()
+ assert(closed[#closed]==container and resumed==2)
+ reader:quickPanel()
+ local shots=0
+ reader.ui.screenshot={onScreenshot=function()shots=shots+1 end}
+ button(last(),"Screenshot").callback()
+ assert(shots==0 and later[#later].delay>=1,"the screenshot was taken with the panel still showing")
+ later[#later].fn()
+ assert(shots==1)
+ reader:quickPanel()
+ button(last(),"Exit KOReader").callback()
+ later[#later].fn()
+ local exit=events[#events]
+ assert(exit and (exit.name=="Exit" or exit[1]=="Exit"),"Exit KOReader did not send KOReader's Exit event ("..#events.." events, "..#later.." scheduled)")
+ reader.ui.screenshot=nil
+ UIManager.scheduleIn,UIManager.nextTick,UIManager.broadcastEvent=saved_in,saved_tick,saved_broadcast
+ package.loaded.device,package.loaded["ui/widget/touchmenu"],package.loaded["ui/widget/container/centercontainer"]=saved_device,saved_touch,saved_center
+end
+print("PASS: quick panel opens Vayana settings, takes a screenshot and exits KOReader")
+
 -- Sync now outside a Vayana book refreshes the library.
 calls={}
 reader:syncNow()

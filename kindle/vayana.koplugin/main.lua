@@ -203,7 +203,7 @@ function Vayana:offerCornerShortcut()
     self.settings:flush()
     UIManager:show(ConfirmBox:new{
         text = "Open Vayana while reading by holding the top-right corner of the page?\n\n"
-            .. "It shows Sync now and the Vayana library. Vayana library and Sync with Vayana are also at the top "
+            .. "It shows Sync now, the Vayana library, Vayana settings, Screenshot and Exit KOReader. Vayana library and Sync with Vayana are also at the top "
             .. "of the reader's ☰ menu.\n\nChange this later under Vayana → Hold top-right corner opens Vayana.",
         ok_text = "Turn on", cancel_text = "Not now",
         ok_callback = function()
@@ -250,12 +250,51 @@ function Vayana:quickPanel()
         buttons[#buttons + 1] = { { text = "Sync library", callback = action(function() self:refresh() end) } }
     end
     buttons[#buttons + 1] = {
-        { text = "Vayana library", callback = action(function() self:browse() end) },
-        { text = "Close", callback = function() UIManager:close(panel); resume() end },
+        { text = "Vayana settings", callback = action(function() self:showSettingsMenu() end) },
+        { text = "Screenshot", callback = action(function() self:takeScreenshot() end) },
     }
+    buttons[#buttons + 1] = {
+        { text = "Vayana library", callback = action(function() self:browse() end) },
+        { text = "Exit KOReader", callback = action(function() self:exitKOReader() end) },
+    }
+    buttons[#buttons + 1] = { { text = "Close", callback = function() UIManager:close(panel); resume() end } }
     panel = ButtonDialog:new{ title = table.concat(lines, "\n"), title_align = "center",
         tap_close_callback = resume, buttons = buttons }
     UIManager:show(panel)
+end
+
+-- KOReader's own screenshot, once the panel has gone from the screen; saved where KOReader saves them.
+function Vayana:takeScreenshot()
+    UIManager:scheduleIn(1, function()
+        if self.ui and self.ui.screenshot and self.ui.screenshot.onScreenshot then
+            self.ui.screenshot:onScreenshot()
+        else
+            self.ui:handleEvent(Event:new("Screenshot"))
+        end
+    end)
+end
+
+-- What KOReader's own Exit does (☰ menu → Exit): Vayana saves through its onExit on the way.
+function Vayana:exitKOReader()
+    UIManager:nextTick(function() UIManager:broadcastEvent(Event:new("Exit")) end)
+end
+
+-- Every Vayana setting, as in Tools → Vayana, opened straight from the quick panel.
+function Vayana:showSettingsMenu()
+    local CenterContainer = require("ui/widget/container/centercontainer")
+    local TouchMenu = require("ui/widget/touchmenu")
+    local Screen = require("device").screen
+    local reading = self.ui.document ~= nil
+    if reading then self:onReadingPaused() end
+    local items = self:settingsItems()
+    items.icon = "appbar.tools"
+    local container = CenterContainer:new{ covers_header = true, ignore = "height", dimen = Screen:getSize() }
+    container[1] = TouchMenu:new{ width = Screen:getWidth(), tab_item_table = { items }, show_parent = container,
+        close_callback = function()
+            UIManager:close(container)
+            if reading then self:onReadingResumed() end
+        end }
+    UIManager:show(container)
 end
 
 -- One tap from the reading screen: send this Kindle's position, reading time and highlight changes,
@@ -364,7 +403,11 @@ function Vayana:addToMainMenu(items)
             end,
             callback = function() self:syncNow() end }
     end
-    items.vayana = { text = "Vayana", sorting_hint = "tools", sub_item_table = {
+    items.vayana = { text = "Vayana", sorting_hint = "tools", sub_item_table = self:settingsItems() }
+end
+
+function Vayana:settingsItems()
+    return {
         { text = "Open Vayana library", callback = function() self:browse() end },
         { text = "Sync this book now", enabled_func = function() return self:currentBinding() ~= nil end,
             callback = function() self:syncNow() end },
@@ -404,7 +447,7 @@ function Vayana:addToMainMenu(items)
         { text = "Device name", callback = function() self:editDeviceName() end },
         { text = "Connection and checks", callback = function() self:connectionMenu() end },
         { text = "About Vayana for Kindle", callback = function() self:about() end },
-    } }
+    }
 end
 
 function Vayana:connectionMenu()

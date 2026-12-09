@@ -24,8 +24,9 @@ The tile writes `koreader/settings/vayana-open-library` with the time it was tap
 
 **Open the library with a gesture.** "Open Vayana library" is a KOReader action. Assign it under **Settings → Taps and gestures → Gesture manager**, for example to a two-finger tap, in the file browser, the reader or both. It also appears wherever KOReader offers actions, such as Profiles and QuickMenus.
 
-## Daytime light and progress bar, 0.7.3
+## Daytime light, progress bar and quick panel, 0.7.3
 
+- **More in the quick panel.** Holding the top-right corner (or the Vayana quick panel action) now also offers **Vayana settings**, every item of Tools → Vayana in one menu; **Screenshot**, KOReader's own, taken a moment after the panel closes and saved where KOReader saves screenshots (`koreader/screenshots/`); and **Exit KOReader**, the same as the ☰ menu's Exit.
 - **Light off in the daytime.** When you open a book or wake the Kindle between 9:00 and 18:00, the front light is turned off; at other times it is set to the **Reading light** level as before. It is on by default; turn it off with **Vayana → Reading light → Light off from 9:00 to 18:00**. With **Don't change** selected, the light is still turned off in the daytime and left alone at night. Changes made while reading are kept until the next wake.
 - **Progress bar in the Bottom status bar menu.** KOReader's progress bar is not a text item, so it could not be hidden from **Vayana → Status bar → Bottom status bar**. That menu now has **Progress bar**, KOReader's own progress bar settings: show or hide the bar, use a chapter bar, place it above, beside or below the items, and chapter markers.
 
