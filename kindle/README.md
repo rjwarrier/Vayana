@@ -24,6 +24,17 @@ The tile writes `koreader/settings/vayana-open-library` with the time it was tap
 
 **Open the library with a gesture.** "Open Vayana library" is a KOReader action. Assign it under **Settings → Taps and gestures → Gesture manager**, for example to a two-finger tap, in the file browser, the reader or both. It also appears wherever KOReader offers actions, such as Profiles and QuickMenus.
 
+## Reading and library improvements, 0.8.0
+
+- **Next in series.** A book's page shows **Next in series: Title (#n)** when the library has the next numbered book in its series (fractional numbers such as 1.5 count). It opens that book's page.
+- **End of a book.** Reaching the end of a Vayana book shows Vayana's prompt in place of KOReader's pop-up: **Mark finished** (KOReader's own status; the finish date uploads with your position), **Next in series**, which marks the book finished first, **Vayana library**, and **More options** for KOReader's own end-of-book pop-up. It appears only when KOReader is set to ask (Settings → Document → End of document action → Ask with popup dialog), as by default.
+- **Light switch in the quick panel.** **Light off** / **Light on** turns the light off, or on at your Reading light level (10 with Don't change).
+- **Daytime hours.** **Reading light → Daytime hours** sets when the light goes off on opening a book or waking, in whole hours; a start after the end spans midnight.
+- **Library tabs and sorting.** New **Read next** (your queue from the Android app, pinned first, unfinished only) and **Finished** tabs. The sort button cycles **Recent first**, **Title A-Z**, **Top rated** (Goodreads rating) and **By series** (each series in reading order, then the rest by title).
+- **Remove finished downloads.** In Vayana settings and Connection: removes the downloaded files of finished books after showing how many and how much space they free. The open book is skipped; reading progress and highlights are kept.
+- **Sharper covers on a book's page.** Opening a book's page fetches a 360 × 540 cover for it in the background and redraws the page. The 40 most recent are kept.
+- **Book page crash safety.** If the page cannot be drawn, it closes and shows the same details in a plain dialog instead of taking KOReader down.
+
 ## Book details, daytime light, progress bar and quick panel, 0.7.3
 
 - **Book details page.** Tapping a book in the Vayana library opens its page, as in the Android app: the cover, title, author and series; format, progress, reading time and whether it is on this Kindle; the Goodreads rating, ratings count and first publication year; your star rating; tags; started, finished and last-read dates; and **About this book**, the description, scrollable. The button on the page follows the book: **Read**, **Resume reading · 42%**, **Open book** once finished, or **Download and read** / **Download and resume** when it is not on the Kindle yet. **Remove download** and **Back to library** sit beside it; the close button or a swipe down from the top also returns to the library. Ratings are shown, not changed, on the Kindle.

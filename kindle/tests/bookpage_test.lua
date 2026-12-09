@@ -88,6 +88,7 @@ do
  stub("ui/font",{getFace=function()return {} end})
  local Focus=class()
  function Focus:new(o)o=setmetatable(o or {},self);o.key_events,o.ges_events={},{};if o.init then o:init()end;return o end
+ function Focus:paintTo(bb,x,y)self[1]:paintTo(bb,x,y)end
  stub("ui/widget/focusmanager",Focus)
  stub("ui/widget/container/framecontainer",Frame)
  stub("ui/geometry",{new=function(_,o)return o end})
@@ -105,6 +106,29 @@ do
  local page=B.show(book,{downloaded=true,cover="cover.png"},{primary=function()opened=true end,remove=function()end,back=function()end})
  assert(shown==page)
  page[1]:paintTo()
+ -- Next in series gets its own button; a page that fails to draw closes and shows the details another way.
+ local ButtonTable=package.loaded["ui/widget/buttontable"]
+ local made
+ local saved_new=ButtonTable.new
+ ButtonTable.new=function(self,o)made=o;return saved_new(self,o)end
+ local went,failed
+ local later
+ package.loaded["ui/uimanager"].nextTick=function(_,fn)later=fn end
+ local closed_page
+ package.loaded["ui/uimanager"].close=function(_,w)closed_page=w end
+ local next_book={title="Xenocide",seriesNumber="3"}
+ local page2=B.show(book,{downloaded=true,next=next_book},{primary=function()end,back=function()end,
+  next=function()went=true end,failed=function()failed=true end})
+ ButtonTable.new=saved_new
+ assert(made.buttons[2][1].text=="Next in series: Xenocide (#3)",made.buttons[2][1].text)
+ made.buttons[2][1].callback()
+ assert(went and page2.closed)
+ local page3=B.show(book,{downloaded=true},{primary=function()end,back=function()end,failed=function()failed=true end})
+ page3[1].paintTo=function()error("broken widget")end
+ page3:paintTo({},0,0)
+ assert(not failed and later,"the failure was handled during painting instead of after it")
+ later()
+ assert(failed and closed_page==page3 and page3.closed,"a page that failed to draw did not fall back")
  for name,module in pairs(saved)do package.loaded[name]=module end
  for _,name in ipairs({"ffi/blitbuffer","ui/widget/buttontable","ui/widget/focusmanager","ui/widget/container/framecontainer",
   "ui/geometry","ui/gesturerange","ui/widget/horizontalgroup","ui/widget/verticalgroup","ui/widget/horizontalspan",

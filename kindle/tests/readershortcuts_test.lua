@@ -110,6 +110,55 @@ do
 end
 print("PASS: quick panel opens Vayana settings, takes a screenshot and exits KOReader")
 
+-- End of a Vayana book: Vayana's prompt replaces KOReader's pop-up, only when KOReader is set to ask.
+do
+ local saved_top,saved_binding,saved_cached,saved_queue,saved_details=UIManager.getTopmostVisibleWidget,reader.currentBinding,
+  reader.cachedLibrary,reader.queueCurrentPosition,reader.bookDetails
+ local koreader_popup={name="end_document"}
+ UIManager.getTopmostVisibleWidget=function()return koreader_popup end
+ local end_action
+ _G.G_reader_settings={readSetting=function(_,key)if key=="end_document_action" then return end_action end end}
+ local summary={status="reading"}
+ local marked,queued,shown_status,details=0,0,0,nil
+ reader.ui.doc_settings={readSetting=function()return summary end}
+ reader.ui.status={markBook=function(_,read)marked=marked+1;summary.status="complete" end,
+  onEndOfBook=function()shown_status=shown_status+1;reader:onEndOfBook()end}
+ reader.queueCurrentPosition=function()queued=queued+1 end
+ reader.bookDetails=function(_,b)details=b end
+ reader.cachedLibrary=function()return {{syncId="one",title="Rama",series="Rama",seriesNumber="1"},
+  {syncId="two",title="Rama II",series="Rama",seriesNumber="2"}}end
+ -- Not a Vayana book: KOReader's pop-up stays.
+ reader.currentBinding=function()return nil end
+ closed={}
+ reader:onEndOfBook()
+ assert(#closed==0,"replaced KOReader's pop-up in a book that is not Vayana's")
+ reader.currentBinding=function()return {syncId="one"} end
+ end_action="nothing";reader:onEndOfBook();assert(#closed==0,"ignored KOReader's end-of-book setting")
+ end_action=nil
+ reader:onEndOfBook()
+ local panel=last()
+ assert(closed[#closed]==koreader_popup and panel.name=="vayana_end_document","KOReader's pop-up was not replaced")
+ assert(panel.title=="You've reached the end of Rama.")
+ button(panel,"Next in series: Rama II (#2)").callback()
+ assert(details and details.syncId=="two" and marked==1 and queued==1,"next in series did not mark the book finished first")
+ -- Finished already: no Mark finished; More options shows KOReader's own pop-up, once.
+ reader:onEndOfBook()
+ panel=last()
+ local has_mark=pcall(button,panel,"Mark finished")
+ assert(not has_mark)
+ local before=#shown
+ button(panel,"More options").callback()
+ assert(shown_status==1 and #shown==before,"More options did not hand over to KOReader")
+ summary.status="reading"
+ reader:onEndOfBook();button(last(),"Mark finished").callback()
+ assert(marked==2 and queued==2 and summary.status=="complete")
+ _G.G_reader_settings=nil
+ reader.ui.status,reader.ui.doc_settings=nil,nil
+ UIManager.getTopmostVisibleWidget,reader.currentBinding,reader.cachedLibrary,reader.queueCurrentPosition,reader.bookDetails=
+  saved_top,saved_binding,saved_cached,saved_queue,saved_details
+end
+print("PASS: end of a Vayana book offers Mark finished, the next in series and KOReader's own options")
+
 -- Sync now outside a Vayana book refreshes the library.
 calls={}
 reader:syncNow()

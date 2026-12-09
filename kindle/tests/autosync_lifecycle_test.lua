@@ -305,6 +305,28 @@ assert(shown:find("Close this book",1,true) and removed_path==nil)
 fresh:removeDownload({title="Other"},"other.epub");prompt.ok_callback()
 os.remove=real_remove
 assert(removed_path=="other.epub" and browsed)
+-- Remove finished downloads: only finished books on this Kindle, never the open one, after asking.
+do
+ local removed={}
+ os.remove=function(path)removed[#removed+1]=path;return true end
+ local saved_cached,saved_path,saved_downloaded,saved_open=fresh.cachedLibrary,fresh.bookPath,fresh.isDownloaded,fresh.isOpen
+ fresh.cachedLibrary=function()return {{syncId="done",title="Done",readingPercent=1},{syncId="open",title="Open done",finishedReadingAt=5},
+  {syncId="reading",title="Reading",readingPercent=.4},{syncId="cloud",title="Cloud done",readingPercent=1}}end
+ fresh.bookPath=function(_,b)return b.syncId..".epub" end
+ fresh.isDownloaded=function(_,path)return path~="cloud.epub" end
+ fresh.isOpen=function(_,path)return path=="open.epub" end
+ prompt=nil
+ fresh:removeFinishedDownloads()
+ assert(prompt and prompt.text:find("Remove 1 finished book",1,true) and prompt.text:find("Done",1,true),prompt and prompt.text)
+ assert(#removed==0,"removed before asking")
+ prompt.ok_callback()
+ assert(#removed==1 and removed[1]=="done.epub",table.concat(removed,","))
+ fresh.isDownloaded=function()return false end
+ fresh:removeFinishedDownloads()
+ assert(shown:find("No finished books",1,true))
+ os.remove=real_remove
+ fresh.cachedLibrary,fresh.bookPath,fresh.isDownloaded,fresh.isOpen=saved_cached,saved_path,saved_downloaded,saved_open
+end
 -- Prefetch downloads only unfinished books you are reading that are missing locally.
 local lfs_stub=package.loaded["libs/libkoreader-lfs"]
 local real_attributes=lfs_stub.attributes

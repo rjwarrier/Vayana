@@ -81,7 +81,8 @@ function H.show(controller, books, library, memo)
             {height=Screen:scaleBySize(64),text_font_size=21})}
     end
     local tabs={}
-    for _,tab in ipairs({{"all","All books"},{"reading","Reading"},{"downloaded","Downloaded"}}) do
+    for _,tab in ipairs({{"all","All books"},{"reading","Reading"},{"downloaded","Downloaded"},
+            {"readnext","Read next"},{"finished","Finished"}}) do
         local key,label=tab[1],tab[2]
         tabs[#tabs+1]=button(label,function()state.filter=key;state.page=1;redraw()end,
             {text_font_bold=state.filter==key,bordersize=state.filter==key and Screen:scaleBySize(2) or 0})
@@ -93,8 +94,9 @@ function H.show(controller, books, library, memo)
             buttons={{{text="Cancel",id="close",callback=function()UIManager:close(input)end},
                 {text="Search",callback=function()state.query=input:getInputText() or "";state.page=1;UIManager:close(input);redraw()end}}}}
         UIManager:show(input);input:onShowKeyboard()
-    end),button(state.sort=="recent" and "Recent first" or "Title A-Z",function()
-        state.sort=state.sort=="recent" and "title" or "recent";state.page=1;redraw()
+    end),button(library.SORT_LABELS and library.SORT_LABELS[state.sort] or "Recent first",function()
+        state.sort=library.nextSort and library.nextSort(state.sort) or (state.sort=="recent" and "title" or "recent")
+        state.page=1;redraw()
     end),button(state.layout=="grid" and "List view" or "Grid view",function()
         state.layout=state.layout=="grid" and "list" or "grid";state.page=1;redraw()
     end)}

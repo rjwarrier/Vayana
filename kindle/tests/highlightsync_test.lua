@@ -325,7 +325,7 @@ do
  function powerd:turnOffFrontlight()light.on=false end
  settings.data.reading_light=10
  local toggle
- for _,entry in ipairs(Reader:readingLightMenu())do if entry.text=="Light off from 9:00 to 18:00" then toggle=entry end end
+ for _,entry in ipairs(Reader:readingLightMenu())do if entry.text_func and entry.text_func()=="Light off from 9:00 to 18:00" then toggle=entry end end
  assert(toggle and not toggle.checked_func())
  toggle.callback()
  assert(toggle.checked_func() and settings.data.light_off_daytime==true)
@@ -348,6 +348,20 @@ do
  -- With "Don't change", daytime still turns it off and night leaves it alone.
  settings.data.reading_light=0;light.on=true;Reader:applyReadingLight();assert(not light.on)
  hour=22;Reader:applyReadingLight();assert(not light.on)
+ -- Hours can change, including a span across midnight; the label follows.
+ settings.data.reading_light=10
+ settings.data.light_day_start,settings.data.light_day_end=22,7
+ assert(Reader:readingLightLabel()=="Reading light: 10, off 22–7",Reader:readingLightLabel())
+ hour=23;assert(Reader:lightTarget()=="off");hour=3;assert(Reader:lightTarget()=="off")
+ hour=7;assert(Reader:lightTarget()==10);hour=12;assert(Reader:lightTarget()==10)
+ settings.data.light_day_start,settings.data.light_day_end=99,-4
+ assert(Reader:daytimeText()=="9:00 to 18:00","out-of-range hours fall back to 9 to 18")
+ settings.data.light_day_start,settings.data.light_day_end=nil,nil
+ -- The quick panel's light button: off when on, the reading level when off.
+ light.on,light.intensity=true,6
+ assert(Reader:lightIsOn());Reader:toggleLight();assert(not light.on)
+ Reader:toggleLight();assert(light.on and light.intensity==10)
+ settings.data.reading_light=0;light.on=false;Reader:toggleLight();assert(light.on and light.intensity==10)
  toggle.callback();assert(not Reader:daytimeLightOff())
  os.date=real_date;powerd.turnOffFrontlight=nil
 end

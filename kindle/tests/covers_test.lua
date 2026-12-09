@@ -4,6 +4,12 @@ end
 assert(Covers.reference(book(),Protocol) and Covers.path("covers",book(),Protocol)=="covers/"..string.rep("a",64)..".png")
 assert(not Covers.reference({},Protocol) and not Covers.reference(book(Covers.MAX_BYTES+1),Protocol))
 local invalid=book();invalid.coverAsset.sha256="../invalid";assert(not Covers.path("covers",invalid,Protocol))
+-- Large copies for the book page sit beside the thumbnails; only the newest are kept.
+assert(Covers.largePath("covers",book(),Protocol)=="covers/"..string.rep("a",64)..".large.png")
+assert(not Covers.largePath("covers",invalid,Protocol))
+local stale=Covers.staleLarge({{name="a.large.png",modified=3},{name="b.large.png",modified=1},{name="c.png",modified=0},
+ {name="d.large.png",modified=2}},2)
+assert(#stale==1 and stale[1]=="b.large.png",table.concat(stale,","))
 local old_remove,old_rename=os.remove,os.rename
 local old_render=package.loaded["ui/renderimage"]
 local removed,downloaded,decrypted,freed={}

@@ -254,10 +254,13 @@ function Vayana:quickPanel()
         { text = "Screenshot", callback = action(function() self:takeScreenshot() end) },
     }
     buttons[#buttons + 1] = {
-        { text = "Vayana library", callback = action(function() self:browse() end) },
+        { text = self:lightIsOn() and "Light off" or "Light on", callback = action(function() self:toggleLight() end) },
         { text = "Exit KOReader", callback = action(function() self:exitKOReader() end) },
     }
-    buttons[#buttons + 1] = { { text = "Close", callback = function() UIManager:close(panel); resume() end } }
+    buttons[#buttons + 1] = {
+        { text = "Vayana library", callback = action(function() self:browse() end) },
+        { text = "Close", callback = function() UIManager:close(panel); resume() end },
+    }
     panel = ButtonDialog:new{ title = table.concat(lines, "\n"), title_align = "center",
         tap_close_callback = resume, buttons = buttons }
     UIManager:show(panel)
@@ -438,6 +441,7 @@ function Vayana:settingsItems()
                     self:setCornerShortcut(not self:cornerShortcutOn())
                 end
             end },
+        { text = "Remove finished downloads", callback = function() self:removeFinishedDownloads() end },
         { text = "Wi-Fi off after closing a book", checked_func = function() return self:wifiOffEnabled() end,
             callback = function() self:toggleWifiOff() end },
         { text = "Sync status / pending positions", callback=function()self:syncStatus()end },
@@ -462,6 +466,7 @@ function Vayana:connectionMenu()
             callback=action(function()self:togglePrefetch()end)}},
         {{text=self:bulkButton("covers"),callback=action(function()self:bulkAction("covers")end)}},
         {{text=self:bulkButton("books"),callback=action(function()self:bulkAction("books")end)}},
+        {{text="Remove finished downloads",callback=action(function()self:removeFinishedDownloads()end)}},
         {{text="Sync status / pending positions",callback=action(function()self:syncStatus()end)}},
         {{text="Device name",callback=action(function()self:editDeviceName()end)}},
         {{text="Import Android sync setup",callback=action(function()self:chooseSetup(function()self:browse()end)end)}},
@@ -703,6 +708,42 @@ function Vayana:loadCovers(books,done,library,open)
     if not started then self.cover_filling=false end
 end
 
+-- One sharper cover for the book details page, in the background. done() runs only once it is saved.
+function Vayana:loadLargeCover(book,done)
+    if suspended or not session or not NetworkMgr:isOnline() or background.cover_large then return false end
+    local asset=Covers.reference(book,Protocol)
+    if not asset then return false end
+    local key=asset.sha256..":large"
+    if os.time()-(self.cover_failures[key] or 0)<900 then return false end
+    local commit=self.state and self.state.commit
+    local target=Covers.largePath(self.cover_dir,book,Protocol)
+    return self:background("cover_large",function()
+        modules();mkdir(self.cache_dir);mkdir(self.cover_dir)
+        local client=self:client()
+        commit=commit or client:snapshot().commit
+        return {ok=Covers.fetch(book,commit,self.cover_dir,client,crypto,Protocol,true)}
+    end,function(result)
+        if type(result)~="table" or not result.ok then self.cover_failures[key]=os.time();return end
+        self:pruneLargeCovers()
+        if done then done()end
+    end,120,function()
+        os.remove(target..".encrypted.part");os.remove(target..".plain.part");os.remove(target..".tmp")
+    end)
+end
+
+-- Keep only the newest large covers: they are for pages opened recently, not the whole library.
+function Vayana:pruneLargeCovers()
+    pcall(function()
+        local entries={}
+        for name in lfs.dir(self.cover_dir)do
+            if name:match("%.large%.png$") then
+                entries[#entries+1]={name=name,modified=lfs.attributes(self.cover_dir.."/"..name,"modification") or 0}
+            end
+        end
+        for _,name in ipairs(Covers.staleLarge(entries))do os.remove(self.cover_dir.."/"..name)end
+    end)
+end
+
 -- Run task in a KOReader subprocess without blocking reading. Results must stay small: the parent
 -- reads the pipe only after the child exits. done(result, ok, reason) runs on the UI loop.
 -- stopped() runs after the process exits when stopBackground() ends it (sleep, lock, cancel, timeout).
@@ -767,27 +808,44 @@ function Vayana:bookDetails(book)
     self:onReadingPaused()
     local path=self:bookPath(book)
     local downloaded=self:isDownloaded(path)
-    local info={downloaded=downloaded,cover=self.coverPath and self:coverPath(book)}
-    local actions={
+    local next_book=Library.nextInSeries(self:cachedLibrary() or {},book)
+    local large=self.cover_dir and Covers.largePath(self.cover_dir,book,Protocol)
+    local has_large=large~=nil and lfs.attributes(large,"mode")=="file"
+    local info={downloaded=downloaded,next=next_book,
+        cover=has_large and large or (self.coverPath and self:coverPath(book))}
+    local actions
+    actions={
         primary=function()self:onReadingResumed();self:openBook(book,path)end,
         remove=downloaded and function()self:onReadingResumed();self:removeDownload(book,path)end or nil,
         back=function()self:onReadingResumed();self:browse()end,
+        next=next_book and function()self:onReadingResumed();self:bookDetails(next_book)end or nil,
+        failed=function()self:bookDetailsDialog(book,info,actions)end,
     }
     BookPage=BookPage or dofile(directory.."/bookpage.lua")
-    if pcall(BookPage.show,book,info,actions) then return end
-    -- A KOReader whose widgets differ still gets the details, as a plain dialog.
+    local ok,page=pcall(BookPage.show,book,info,actions)
+    if not ok then self:bookDetailsDialog(book,info,actions);return end
+    -- Covers are cached small for the library grid; fetch a sharper one for this page, then redraw it.
+    if large and not has_large then
+        self:loadLargeCover(book,function()
+            if page and not page.closed then page:close();self:bookDetails(book)end
+        end)
+    end
+end
+
+-- The same details as a plain dialog: for a KOReader whose widgets differ, or a page that failed to draw.
+function Vayana:bookDetailsDialog(book,info,actions)
+    BookPage=BookPage or dofile(directory.."/bookpage.lua")
     local ButtonDialog=require("ui/widget/buttondialog")
     local m=BookPage.model(book,info)
     local lines={m.title}
     for _,line in ipairs(BookPage.lines(m))do lines[#lines+1]=line.text end
     local panel
     local function action(run)return function()UIManager:close(panel);run()end end
-    panel=ButtonDialog:new{tap_close_callback=function()self:onReadingResumed()end,title=table.concat(lines,"\n"),
-        buttons={
-            {{text=m.primary,callback=action(actions.primary)}},
-            {{text="Remove download",enabled=downloaded,callback=action(actions.remove or function()end)}},
-            {{text="Back to library",callback=action(actions.back)}},
-        }}
+    local buttons={{{text=m.primary,callback=action(actions.primary)}}}
+    if m.next and actions.next then buttons[#buttons+1]={{text=m.next,callback=action(actions.next)}} end
+    buttons[#buttons+1]={{text="Remove download",enabled=info.downloaded==true,callback=action(actions.remove or function()end)}}
+    buttons[#buttons+1]={{text="Back to library",callback=action(actions.back)}}
+    panel=ButtonDialog:new{tap_close_callback=function()self:onReadingResumed()end,title=table.concat(lines,"\n"),buttons=buttons}
     UIManager:show(panel)
 end
 
@@ -808,6 +866,44 @@ function Vayana:removeDownload(book,path)
             self:message(removed and "Download removed." or "Could not remove the download. Check Kindle storage.")
         end,
         cancel_callback=function()self:bookDetails(book)end,
+    })
+end
+
+-- Frees storage: removes the downloaded files of finished books, after asking. Like Remove download, only
+-- the book file goes: reading progress, highlights and KOReader's metadata stay, so a book can come back.
+function Vayana:removeFinishedDownloads()
+    local books=self:cachedLibrary()
+    if not books then self:message("Sync the Vayana library first.");return end
+    local downloaded,candidates={},{}
+    for _,book in ipairs(books)do
+        local path=self:bookPath(book)
+        downloaded[path]=self:isDownloaded(path)
+    end
+    local bytes=0
+    for _,book in ipairs(Library.finishedDownloads(books,downloaded,function(book)return self:bookPath(book)end))do
+        local path=self:bookPath(book)
+        if not self:isOpen(path) then
+            candidates[#candidates+1]={book=book,path=path}
+            bytes=bytes+(tonumber(lfs.attributes(path,"size")) or 0)
+        end
+    end
+    if #candidates==0 then self:message("No finished books are downloaded on this Kindle.");return end
+    local names={}
+    for i,item in ipairs(candidates)do
+        if i>5 then names[#names+1]="and "..(#candidates-5).." more";break end
+        names[#names+1]="• "..item.book.title
+    end
+    UIManager:show(ConfirmBox:new{
+        text="Remove "..#candidates..(#candidates==1 and " finished book" or " finished books").." from this Kindle? "
+            ..Library.storageText(bytes):gsub(" on Kindle","").." freed.\n\n"..table.concat(names,"\n")
+            .."\n\nReading progress and highlights are kept, and you can download them again.",
+        ok_text="Remove",
+        ok_callback=function()
+            local removed=0
+            for _,item in ipairs(candidates)do if os.remove(item.path) then removed=removed+1 end end
+            self:message(removed==#candidates and ("Removed "..removed..(removed==1 and " book." or " books."))
+                or ("Removed "..removed.." of "..#candidates.." books. Check Kindle storage."))
+        end,
     })
 end
 
@@ -1755,10 +1851,30 @@ Vayana.onSetViewMode=Vayana.onSetStatusLine
 -- Reading light ---------------------------------------------------------------------------------
 -- On opening a book and on waking with a book open, the front light is set to one level
 -- (KOReader's own 0-24 scale, as in its frontlight panel). Changes while reading are left alone.
--- In the daytime (9:00 to 18:00, on by default) the light is turned off instead.
+-- In the daytime (9:00 to 18:00 unless changed; on by default) the light is turned off instead.
 
 local LIGHT_LEVELS={2,4,6,8,10,12,16,20,24}
 local DAY_START,DAY_END=9,18
+
+-- Whole hours, 0-23 for the start and 1-24 for the end. A start after the end spans midnight.
+function Vayana:daytimeHours()
+    local start=math.floor(tonumber(self.settings:readSetting("light_day_start",DAY_START)) or DAY_START)
+    local finish=math.floor(tonumber(self.settings:readSetting("light_day_end",DAY_END)) or DAY_END)
+    if start<0 or start>23 then start=DAY_START end
+    if finish<1 or finish>24 then finish=DAY_END end
+    return start,finish
+end
+
+function Vayana:daytimeText()
+    local start,finish=self:daytimeHours()
+    return string.format("%d:00 to %d:00",start,finish)
+end
+
+local function inHours(hour,start,finish)
+    if start<finish then return hour>=start and hour<finish end
+    if start>finish then return hour>=start or hour<finish end
+    return false
+end
 
 function Vayana:daytimeLightOff()
     return self.settings:readSetting("light_off_daytime",true)~=false
@@ -1768,7 +1884,7 @@ end
 function Vayana:lightTarget(now)
     if self:daytimeLightOff() then
         local hour=os.date("*t",now or os.time()).hour
-        if hour>=DAY_START and hour<DAY_END then return "off" end
+        if inHours(hour,self:daytimeHours()) then return "off" end
     end
     return self:readingLight()
 end
@@ -1781,7 +1897,8 @@ end
 function Vayana:readingLightLabel()
     local level=self:readingLight()
     local label=level and ("Reading light: "..level) or "Reading light: don't change"
-    return self:daytimeLightOff() and (label..", off 9–18") or label
+    local start,finish=self:daytimeHours()
+    return self:daytimeLightOff() and (label..", off "..start.."–"..finish) or label
 end
 
 local function frontlight()
@@ -1815,15 +1932,48 @@ function Vayana:readingLightMenu()
             callback=function()self:setReadingLight(level)end}
     end
     items[#items].separator=true
-    items[#items+1]={text="Light off from 9:00 to 18:00",keep_menu_open=true,
-        help_text="When you open a book or wake the Kindle between 9:00 and 18:00, the light is turned off. "
+    items[#items+1]={text_func=function()return "Light off from "..self:daytimeText()end,keep_menu_open=true,
+        help_text="When you open a book or wake the Kindle in these hours, the light is turned off. "
             .."At other times it is set to the reading light level above.",
         checked_func=function()return self:daytimeLightOff()end,
         callback=function()
             self.settings:saveSetting("light_off_daytime",not self:daytimeLightOff())
             self.settings:flush()
         end}
+    items[#items+1]={text_func=function()return "Daytime hours: "..self:daytimeText()end,keep_menu_open=true,
+        callback=function(menu)self:editDaytimeHours(function()if menu and menu.updateItems then menu:updateItems()end end)end}
     return items
+end
+
+-- KOReader's two-number picker: start hour and end hour.
+function Vayana:editDaytimeHours(changed)
+    local start,finish=self:daytimeHours()
+    local ok,DoubleSpinWidget=pcall(require,"ui/widget/doublespinwidget")
+    if not ok then self:message("This KOReader cannot change the hours.");return end
+    UIManager:show(DoubleSpinWidget:new{
+        title_text="Light off during",info_text="From the first hour until the second. A start after the end spans midnight.",
+        left_text="From",left_min=0,left_max=23,left_value=start,left_default=DAY_START,left_wrap=true,
+        right_text="Until",right_min=1,right_max=24,right_value=finish,right_default=DAY_END,right_wrap=true,
+        is_range=true,unit=":00",
+        callback=function(left,right)
+            self.settings:saveSetting("light_day_start",left)
+            self.settings:saveSetting("light_day_end",right)
+            self.settings:flush()
+            if changed then changed()end
+        end,
+    })
+end
+
+-- The quick panel's light button: off when on; when off, the reading level (or 10 with "Don't change").
+function Vayana:lightIsOn()
+    local powerd=frontlight()
+    return powerd~=nil and powerd:isFrontlightOn()==true
+end
+
+function Vayana:toggleLight()
+    local powerd=frontlight()
+    if not powerd then self:message("This Kindle has no front light control here.");return end
+    if powerd:isFrontlightOn() then self:setLight(powerd,"off") else self:setLight(powerd,self:readingLight() or 10) end
 end
 
 -- Set the light for reading; the same calls as KOReader's own brightness control. level: a level
@@ -1833,6 +1983,11 @@ function Vayana:applyReadingLight(level)
     if not level or suspended or not self.ui or not self.ui.document then return end
     local powerd=frontlight()
     if not powerd then return end
+    self:setLight(powerd,level)
+end
+
+-- level: a number on KOReader's scale, or "off".
+function Vayana:setLight(powerd,level)
     if level=="off" then
         if not powerd:isFrontlightOn() or not powerd.turnOffFrontlight then return end
         pcall(function()
@@ -1997,6 +2152,65 @@ end
 function Vayana:rememberObservedPosition()
     local ok,locator=pcall(self.capturePosition,self)
     if ok then self.observed_position=locator end
+end
+
+-- End of a Vayana book: in place of KOReader's own end-of-book pop-up (only when KOReader is set to ask),
+-- offer Mark finished, the next book in the series and the library. More options shows KOReader's pop-up.
+function Vayana:onEndOfBook()
+    if self.skip_end_once then self.skip_end_once=nil;return end
+    local binding=self:currentBinding()
+    if not binding then return end
+    local action=G_reader_settings and G_reader_settings:readSetting("end_document_action") or "pop-up"
+    if action~="pop-up" then return end
+    -- KOReader handled the event first and its pop-up is on top now: replace it.
+    local top=UIManager.getTopmostVisibleWidget and UIManager:getTopmostVisibleWidget()
+    if type(top)=="table" and top.name=="end_document" then UIManager:close(top) end
+    self:endOfBookPanel(binding)
+end
+
+function Vayana:bookStatusComplete()
+    local ok,summary=pcall(function()return self.ui.doc_settings:readSetting("summary")end)
+    return ok and type(summary)=="table" and summary.status=="complete"
+end
+
+function Vayana:endOfBookPanel(binding)
+    local ButtonDialog=require("ui/widget/buttondialog")
+    local library=self:cachedLibrary() or {}
+    local book
+    for _,candidate in ipairs(library)do if candidate.syncId==binding.syncId then book=candidate;break end end
+    local next_book=book and Library.nextInSeries(library,book)
+    local title=book and book.title or "this book"
+    local panel
+    local function action(run)return function()UIManager:close(panel);run()end end
+    local buttons={}
+    if not self:bookStatusComplete() then
+        buttons[#buttons+1]={{text="Mark finished",callback=action(function()self:markFinished()end)}}
+    end
+    if next_book then
+        local n=next_book.seriesNumber and (" (#"..tostring(next_book.seriesNumber)..")") or ""
+        buttons[#buttons+1]={{text="Next in series: "..next_book.title..n,callback=action(function()
+            if not self:bookStatusComplete() then self:markFinished(true) end
+            self:bookDetails(next_book)
+        end)}}
+    end
+    buttons[#buttons+1]={
+        {text="Vayana library",callback=action(function()self:browse()end)},
+        {text="More options",callback=action(function()
+            self.skip_end_once=true
+            if self.ui.status and self.ui.status.onEndOfBook then self.ui.status:onEndOfBook() else self.skip_end_once=nil end
+        end)},
+    }
+    buttons[#buttons+1]={{text="Close",callback=function()UIManager:close(panel)end}}
+    panel=ButtonDialog:new{name="vayana_end_document",title="You've reached the end of "..title..".",title_align="center",buttons=buttons}
+    UIManager:show(panel)
+end
+
+-- KOReader's own Mark as finished; the finish date then uploads with the position, as from KOReader's pop-up.
+function Vayana:markFinished(quiet)
+    if not (self.ui.status and self.ui.status.markBook) then return end
+    pcall(function()self.ui.status:markBook(true)end)
+    self:queueCurrentPosition(true)
+    if not quiet then UIManager:show(InfoMessage:new{text="Marked as finished. Vayana sends it with your position.",timeout=3})end
 end
 
 -- KOReader's Book status (Finished, from its end-of-book dialog or the status screen). The finish time

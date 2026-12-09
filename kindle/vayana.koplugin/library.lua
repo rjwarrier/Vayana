@@ -5,6 +5,53 @@ function L.percent(book)
     if n ~= n then n = 0 end
     return math.floor(math.max(0, math.min(1, n)) * 100 + .5)
 end
+-- Finished: a finish date from any device, or read to the end.
+function L.finished(book)
+    return (tonumber(book.finishedReadingAt) or 0) > 0 or L.percent(book) >= 100
+end
+
+-- Series numbers can be fractions ("1.5" for a novella between 1 and 2).
+function L.seriesNumber(book)
+    local n = tonumber(type(book.seriesNumber) == "string" and book.seriesNumber:match("^%s*(.-)%s*$") or book.seriesNumber)
+    if n and n == n then return n end
+end
+
+local function seriesKey(book)
+    local name = type(book.series) == "string" and book.series:match("^%s*(.-)%s*$"):lower() or ""
+    return name ~= "" and name or nil
+end
+
+-- The book after this one in its series: the lowest number above it. Nil without a numbered series.
+function L.nextInSeries(books, book)
+    local key, number = seriesKey(book), L.seriesNumber(book)
+    if not key or not number then return nil end
+    local best, best_number
+    for _, other in ipairs(books) do
+        local n = L.seriesNumber(other)
+        if other ~= book and other.isDeleted ~= true and seriesKey(other) == key and n and n > number
+            and (not best_number or n < best_number) then
+            best, best_number = other, n
+        end
+    end
+    return best
+end
+
+-- Downloaded books that are finished: candidates for freeing storage.
+function L.finishedDownloads(books, downloaded, path_for)
+    local result = {}
+    for _, book in ipairs(books) do
+        if L.finished(book) and downloaded[path_for(book)] then result[#result + 1] = book end
+    end
+    return result
+end
+
+L.SORTS = { "recent", "title", "rating", "series" }
+L.SORT_LABELS = { recent = "Recent first", title = "Title A-Z", rating = "Top rated", series = "By series" }
+function L.nextSort(sort)
+    for i, name in ipairs(L.SORTS) do if name == sort then return L.SORTS[i % #L.SORTS + 1] end end
+    return L.SORTS[1]
+end
+
 function L.select(books, state, downloaded, bindings, path_for)
     local result, query = {}, (state.query or ""):lower()
     for _, source in ipairs(books) do
@@ -21,19 +68,40 @@ function L.select(books, state, downloaded, bindings, path_for)
             or (book.author or ""):lower():find(query, 1, true)
         local filter = state.filter or "all"
         if matches and (filter == "all" or (filter == "downloaded" and local_file)
-                or (filter == "reading" and (tonumber(book.lastReadAt) or 0) > 0 and percent < 100)) then
+                or (filter == "reading" and (tonumber(book.lastReadAt) or 0) > 0 and percent < 100)
+                or (filter == "readnext" and (tonumber(book.readNextAddedAt) or 0) > 0 and not L.finished(book))
+                or (filter == "finished" and L.finished(book))) then
             result[#result+1] = book
         end
     end
     -- Sort keys computed once per book, not on every comparison.
-    local stamp, title = {}, {}
+    local stamp, title, rating, series, number = {}, {}, {}, {}, {}
     for _, book in ipairs(result) do
         stamp[book] = tonumber(book.lastReadAt) or 0
         title[book] = (book.title or ""):lower()
+        rating[book] = tonumber(book.goodreadsRating) or tonumber(book.rating) or 0
+        series[book] = seriesKey(book)
+        number[book] = L.seriesNumber(book) or math.huge
     end
-    local recent = state.sort == "recent"
+    local sort = state.sort
+    -- Read next follows the queue order: pinned first, then as added.
+    local queue = state.filter == "readnext"
     table.sort(result, function(a,b)
-        if recent and stamp[a] ~= stamp[b] then return stamp[a] > stamp[b] end
+        if queue then
+            local pa, pb = a.readNextPinned == true, b.readNextPinned == true
+            if pa ~= pb then return pa end
+            local qa, qb = tonumber(a.readNextAddedAt) or 0, tonumber(b.readNextAddedAt) or 0
+            if qa ~= qb then return qa < qb end
+        end
+        if sort == "recent" and stamp[a] ~= stamp[b] then return stamp[a] > stamp[b] end
+        if sort == "rating" and rating[a] ~= rating[b] then return rating[a] > rating[b] end
+        if sort == "series" then
+            -- Books in a series first, grouped by series and in reading order; the rest by title.
+            local sa, sb = series[a], series[b]
+            if (sa == nil) ~= (sb == nil) then return sa ~= nil end
+            if sa and sa ~= sb then return sa < sb end
+            if sa and number[a] ~= number[b] then return number[a] < number[b] end
+        end
         if title[a] ~= title[b] then return title[a] < title[b] end
         return a.syncId < b.syncId
     end)

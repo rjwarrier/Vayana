@@ -95,6 +95,12 @@ function B.model(book, info)
     if not book.finishedReadingAt and date(book.lastReadAt) then dates[#dates + 1] = "Last read " .. date(book.lastReadAt) end
     if #dates > 0 then m.dates = table.concat(dates, "  ·  ") end
 
+    local next_book = info.next
+    if type(next_book) == "table" and text(next_book.title) ~= "" then
+        local n = text(tostring(next_book.seriesNumber or ""))
+        m.next = "Next in series: " .. text(next_book.title) .. (n ~= "" and (" (#" .. n .. ")") or "")
+    end
+
     m.description = B.plainText(book.description)
     if m.description == "" then m.description = "No description added yet." end
 
@@ -119,7 +125,8 @@ function B.lines(m)
     return lines
 end
 
--- actions: primary (open), remove (nil when not downloaded), back.
+-- actions: primary (open), remove (nil when not downloaded), back, next (the next book in the series, or nil),
+-- failed (the page could not be drawn: it closes itself and this shows the details another way).
 function B.show(book, info, actions)
     local Blitbuffer = require("ffi/blitbuffer")
     local ButtonTable = require("ui/widget/buttontable")
@@ -156,8 +163,10 @@ function B.show(book, info, actions)
 
         local rows = { { { text = m.primary, callback = act(actions.primary), font_size = 22, font_bold = true,
             height = Screen:scaleBySize(58) } } }
-        rows[2] = { { text = "Back to library", callback = act(actions.back) } }
-        if actions.remove then table.insert(rows[2], 1, { text = "Remove download", callback = act(actions.remove) }) end
+        if m.next and actions.next then rows[#rows + 1] = { { text = m.next, callback = act(actions.next) } } end
+        local last = { { text = "Back to library", callback = act(actions.back) } }
+        if actions.remove then table.insert(last, 1, { text = "Remove download", callback = act(actions.remove) }) end
+        rows[#rows + 1] = last
         local buttons = ButtonTable:new{ width = inner, buttons = rows, show_parent = self }
 
         -- Covers are cached as 160 × 240 thumbnails: at most 1.5 times that, so they stay sharp.
@@ -216,7 +225,18 @@ function B.show(book, info, actions)
             VerticalGroup:new{ align = "center", self.title_bar,
                 FrameContainer:new{ padding = 0, padding_left = margin, padding_right = margin, margin = 0, bordersize = 0, body } } }
     end
-    function Page:close() UIManager:close(self) end
+    function Page:close() self.closed = true; UIManager:close(self) end
+    -- A drawing error must not take KOReader down with it: close and show the details another way.
+    function Page:paintTo(bb, x, y)
+        local ok = pcall(FocusManager.paintTo, self, bb, x, y)
+        if not ok and not self.failed then
+            self.failed = true
+            UIManager:nextTick(function()
+                self:close()
+                if actions.failed then actions.failed() end
+            end)
+        end
+    end
     function Page:onClose() self:close(); actions.back(); return true end
     function Page:onSwipe(_, ges)
         if ges and ges.direction == "south" and ges.pos and ges.pos.y < Screen:getHeight() / 3 then return self:onClose() end

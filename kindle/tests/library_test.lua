@@ -64,4 +64,39 @@ test("storage text units and unavailable state",function()
  assert(Library.storageText(1610612736)=="1.5 GB on Kindle")
  assert(Library.storageText(nil)=="Storage unavailable")
 end)
+test("read next and finished filters",function()
+ local list={{syncId="q1",title="Queued",readNextAddedAt=20,readingPercent=0},
+  {syncId="q2",title="Pinned",readNextAddedAt=30,readNextPinned=true,readingPercent=0},
+  {syncId="q3",title="Queued done",readNextAddedAt=10,readingPercent=1},
+  {syncId="f1",title="Dated",finishedReadingAt=5,readingPercent=.5},
+  {syncId="n",title="None",readingPercent=.3}}
+ local q=Library.select(list,{filter="readnext",sort="title"},{},{},path)
+ assert(#q==2 and q[1].syncId=="q2" and q[2].syncId=="q1","read next: pinned first, then as added; finished left out")
+ local f=Library.select(list,{filter="finished",sort="title"},{},{},path)
+ assert(#f==2 and f[1].syncId=="f1" and f[2].syncId=="q3")
+end)
+test("rating and series sorts",function()
+ local list={{syncId="r1",title="B",goodreadsRating=3.9},{syncId="r2",title="A",goodreadsRating=4.4},{syncId="r3",title="C"},
+  {syncId="s2",title="Two",series="Rama",seriesNumber="2"},{syncId="s1",title="One",series=" rama ",seriesNumber="1.5"}}
+ local r=Library.select(list,{sort="rating"},{},{},path)
+ assert(r[1].syncId=="r2" and r[2].syncId=="r1","top rated first")
+ local s=Library.select(list,{sort="series"},{},{},path)
+ assert(s[1].syncId=="s1" and s[2].syncId=="s2" and s[3].title=="A","series grouped in reading order, then the rest by title")
+ assert(Library.nextSort("recent")=="title" and Library.nextSort("series")=="recent" and Library.nextSort(nil)=="recent")
+ assert(Library.SORT_LABELS.rating=="Top rated")
+end)
+test("next in series",function()
+ local list={{title="Rama",series="Rama",seriesNumber="1"},{title="Rama II",series="Rama",seriesNumber="2"},
+  {title="Bridge",series="RAMA",seriesNumber="1.5"},{title="Four",series="Rama",seriesNumber="4"},
+  {title="Other",series="Other",seriesNumber="2"},{title="Loose",series="Rama"}}
+ assert(Library.nextInSeries(list,list[1]).title=="Bridge")
+ assert(Library.nextInSeries(list,list[2]).title=="Four")
+ assert(Library.nextInSeries(list,list[4])==nil and Library.nextInSeries(list,list[6])==nil)
+ assert(Library.nextInSeries(list,{title="No series"})==nil)
+end)
+test("finished downloads",function()
+ local list={{syncId="d1",readingPercent=1},{syncId="d2",finishedReadingAt=9,readingPercent=.2},{syncId="d3",readingPercent=.5},{syncId="d4",readingPercent=1}}
+ local done=Library.finishedDownloads(list,{d1=true,d2=true,d3=true},path)
+ assert(#done==2 and done[1].syncId=="d1" and done[2].syncId=="d2")
+end)
 print("PASS: "..count.." library presentation tests")
