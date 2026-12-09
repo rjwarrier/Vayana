@@ -88,9 +88,10 @@ do
  local menu=container[1]
  local tab=menu.tab_item_table[1]
  assert(tab.icon=="appbar.tools" and tab[1].text=="Open Vayana library" and #tab==#reader:settingsItems(),"settings menu lacks Vayana's items")
- assert(paused==2 and resumed==1,"opening settings did not keep reading paused")
+ -- Like Tools → Vayana, the menu leaves reading alone: KOReader closes it after an item opens the library.
+ assert(paused==1 and resumed==1)
  menu.close_callback()
- assert(closed[#closed]==container and resumed==2)
+ assert(closed[#closed]==container and paused==1 and resumed==1,"closing the settings menu resumed reading")
  reader:quickPanel()
  local shots=0
  reader.ui.screenshot={onScreenshot=function()shots=shots+1 end}

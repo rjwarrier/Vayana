@@ -279,21 +279,18 @@ function Vayana:exitKOReader()
     UIManager:nextTick(function() UIManager:broadcastEvent(Event:new("Exit")) end)
 end
 
--- Every Vayana setting, as in Tools → Vayana, opened straight from the quick panel.
+-- Every Vayana setting, as in Tools → Vayana, opened straight from the quick panel. Like that menu it
+-- leaves reading alone: KOReader closes the menu after an item runs, so resuming on close would restart
+-- the reading timer under the library or a dialog the item just opened.
 function Vayana:showSettingsMenu()
     local CenterContainer = require("ui/widget/container/centercontainer")
     local TouchMenu = require("ui/widget/touchmenu")
     local Screen = require("device").screen
-    local reading = self.ui.document ~= nil
-    if reading then self:onReadingPaused() end
     local items = self:settingsItems()
     items.icon = "appbar.tools"
     local container = CenterContainer:new{ covers_header = true, ignore = "height", dimen = Screen:getSize() }
     container[1] = TouchMenu:new{ width = Screen:getWidth(), tab_item_table = { items }, show_parent = container,
-        close_callback = function()
-            UIManager:close(container)
-            if reading then self:onReadingResumed() end
-        end }
+        close_callback = function() UIManager:close(container) end }
     UIManager:show(container)
 end
 
@@ -1795,10 +1792,12 @@ local function frontlight()
     return powerd
 end
 
+-- A level picked from the menu is shown at once, even in the daytime: the daytime rule acts only on
+-- opening a book and on waking. "Don't change" leaves the light as it is.
 function Vayana:setReadingLight(level)
     self.settings:saveSetting("reading_light",level or 0)
     self.settings:flush()
-    self:applyReadingLight()
+    if level then self:applyReadingLight(level) end
 end
 
 function Vayana:readingLightMenu()
@@ -1823,14 +1822,14 @@ function Vayana:readingLightMenu()
         callback=function()
             self.settings:saveSetting("light_off_daytime",not self:daytimeLightOff())
             self.settings:flush()
-            self:applyReadingLight()
         end}
     return items
 end
 
--- Set the light for reading; the same calls as KOReader's own brightness control.
-function Vayana:applyReadingLight()
-    local level=self:lightTarget()
+-- Set the light for reading; the same calls as KOReader's own brightness control. level: a level
+-- chosen just now; otherwise what the time of day calls for.
+function Vayana:applyReadingLight(level)
+    level=level or self:lightTarget()
     if not level or suspended or not self.ui or not self.ui.document then return end
     local powerd=frontlight()
     if not powerd then return end

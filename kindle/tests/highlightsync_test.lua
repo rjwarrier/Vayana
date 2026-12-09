@@ -329,9 +329,16 @@ do
  assert(toggle and not toggle.checked_func())
  toggle.callback()
  assert(toggle.checked_func() and settings.data.light_off_daytime==true)
- assert(not light.on and light.saved==false,"turning on the daytime rule at 10:00 did not turn the light off")
+ assert(light.on,"turning on the daytime rule changed the light at once")
  light.on=true;Reader:onSuspend();Reader:onResume();run(2)
- assert(not light.on,"waking at 10:00 left the light on")
+ assert(not light.on and light.saved==false,"waking at 10:00 left the light on")
+ -- A level picked from the menu in the daytime is shown at once; the next wake turns it off again.
+ local ten
+ for _,entry in ipairs(Reader:readingLightMenu())do if entry.text=="Light 10" then ten=entry end end
+ ten.callback()
+ assert(light.on and light.intensity==10,"picking Light 10 at 10:00 did not set light 10")
+ Reader:onSuspend();Reader:onResume();run(2)
+ assert(not light.on)
  hour=8;Reader:onSuspend();Reader:onResume();run(2)
  assert(light.on and light.intensity==10,"waking at 8:00 did not set light 10")
  hour=18;light.on=false;Reader:onSuspend();Reader:onResume();run(2)
