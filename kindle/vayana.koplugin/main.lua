@@ -764,17 +764,32 @@ function Vayana:stopBackground(name,after)
     end
 end
 
+-- A book's page, as in the Android app: details and description, with Read / Resume on the card.
+local BookPage
 function Vayana:bookDetails(book)
     self:onReadingPaused()
-    local ButtonDialog = require("ui/widget/buttondialog")
     local path=self:bookPath(book)
+    local downloaded=self:isDownloaded(path)
+    local info={downloaded=downloaded,cover=self.coverPath and self:coverPath(book)}
+    local actions={
+        primary=function()self:onReadingResumed();self:openBook(book,path)end,
+        remove=downloaded and function()self:onReadingResumed();self:removeDownload(book,path)end or nil,
+        back=function()self:onReadingResumed();self:browse()end,
+    }
+    BookPage=BookPage or dofile(directory.."/bookpage.lua")
+    if pcall(BookPage.show,book,info,actions) then return end
+    -- A KOReader whose widgets differ still gets the details, as a plain dialog.
+    local ButtonDialog=require("ui/widget/buttondialog")
+    local m=BookPage.model(book,info)
+    local lines={m.title}
+    for _,line in ipairs(BookPage.lines(m))do lines[#lines+1]=line.text end
     local panel
-    local function action(run)return function()UIManager:close(panel);self:onReadingResumed();run()end end
-    panel=ButtonDialog:new{tap_close_callback=function()self:onReadingResumed()end,title=book.title.."\n"..(book.author or "").."\n\n"..book.format.."  ·  "..Library.percent(book).."% read",
+    local function action(run)return function()UIManager:close(panel);run()end end
+    panel=ButtonDialog:new{tap_close_callback=function()self:onReadingResumed()end,title=table.concat(lines,"\n"),
         buttons={
-            {{text=self:isDownloaded(path) and "Open book" or "Download and read",callback=action(function()self:openBook(book,path)end)}},
-            {{text="Remove download",enabled=self:isDownloaded(path),callback=action(function()self:removeDownload(book,path)end)}},
-            {{text="Back to library",callback=action(function()self:browse()end)}},
+            {{text=m.primary,callback=action(actions.primary)}},
+            {{text="Remove download",enabled=downloaded,callback=action(actions.remove or function()end)}},
+            {{text="Back to library",callback=action(actions.back)}},
         }}
     UIManager:show(panel)
 end

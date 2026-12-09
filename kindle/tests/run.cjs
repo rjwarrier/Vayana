@@ -60,6 +60,8 @@ code("function LoadAboutView()\n" + fs.readFileSync(path.join(plugin, 'aboutview
 execute(path.join(__dirname, 'aboutview_test.lua'));
 execute(path.join(plugin, 'library.lua'), 'Library');
 execute(path.join(__dirname, 'library_test.lua'));
+execute(path.join(plugin, 'bookpage.lua'), 'BookPage');
+execute(path.join(__dirname, 'bookpage_test.lua'));
 const connectionSource = fs.readFileSync(path.join(plugin, 'connection.lua'), 'utf8');
 code("function LoadConnection()\n" + connectionSource + "\nend");
 execute(path.join(__dirname, 'connection_test.lua'));
