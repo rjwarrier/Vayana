@@ -377,11 +377,11 @@ private fun bucketLabel(bucket: PeriodBucket, months: Boolean): String =
 
 /** Streak and today's goal side by side: the two numbers a daily habit runs on. */
 @Composable
-internal fun StreakGoalCard(streakDays: Int, todayMinutes: Int, goalMinutes: Int) {
+internal fun StreakGoalCard(streakDays: Int, todayMinutes: Int, goalMinutes: Int, listeningMinutes: Int = 0) {
     Surface(modifier = Modifier.fillMaxWidth(), shape = StatsCardShape, color = MaterialTheme.colorScheme.tertiaryContainer,
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
-        Row(modifier = Modifier.padding(StatsCardPadding), horizontalArrangement = Arrangement.spacedBy(Spacing.xl)) {
-            Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.padding(StatsCardPadding), verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Icon(Icons.Outlined.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(Sizes.iconSmall))
                     Text(stringResource(R.string.statistics_streak_title), style = MaterialTheme.typography.labelLarge)
@@ -391,12 +391,14 @@ internal fun StreakGoalCard(streakDays: Int, todayMinutes: Int, goalMinutes: Int
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 )
             }
-            if (goalMinutes > 0) Column(modifier = Modifier.weight(1f)) {
+            if (goalMinutes > 0) Column(modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.statistics_goals_daily_label), style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.kelvi_goal_hint), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.kelvi_goal_breakdown, (todayMinutes - listeningMinutes).coerceAtLeast(0), listeningMinutes),
+                    style = MaterialTheme.typography.bodySmall)
                 Text(
                     text = stringResource(R.string.statistics_goals_daily_value, todayMinutes, goalMinutes),
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                    maxLines = 1,
                 )
                 VayanaLinearProgressIndicator(
                     progress = { (todayMinutes.toFloat() / goalMinutes).coerceIn(0f, 1f) },

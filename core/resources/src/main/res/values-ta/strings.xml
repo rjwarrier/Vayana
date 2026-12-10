@@ -2185,4 +2185,17 @@
     <string name="privacy_leaves_ocr">GitHub (Tesseract), உரை அடையாளம் காணலுக்கு</string>
     <string name="privacy_leaves_ocr_detail">ஒரு மொழியில் ஸ்கேன் செய்யப்பட்ட நூலை முதல் முறை அடையாளம் காணும்போது, அதன் மாதிரி GitHub-இல் உள்ள Tesseract திட்டத்திலிருந்து பதிவிறக்கப்படும். உங்களைப் பற்றியோ நூலைப் பற்றியோ எதுவும் அனுப்பப்படுவதில்லை; பக்கங்கள் இந்தக் கைப்பேசியில் படிக்கப்படுகின்றன.</string>
     <string name="settings_theme_mode_amoled">அமோலெட்</string>
+    <string name="kelvi_sync_title">Kelvi ஒலிப்புத்தகங்கள்</string>
+    <string name="kelvi_sync_summary">Kelvi கேட்கும் நேரம் உங்கள் தினசரி வாசிப்பு இலக்கில் சேரும்.</string>
+    <string name="kelvi_sync_missing">Kelvi நிறுவப்படவில்லை. நிறுவிய பின் மீண்டும் ஒத்திசைக்கவும்.</string>
+    <string name="kelvi_sync_permission">பகிர அனுமதி இல்லை. இரு செயலிகளையும் ஒரே இடத்திலிருந்து நிறுவி மீண்டும் முயலவும்.</string>
+    <string name="kelvi_sync_failed">ஒத்திசைக்க முடியவில்லை. Kelvi திறந்து நூலகத்தைச் சரிபார்த்து மீண்டும் முயலவும்.</string>
+    <string name="kelvi_sync_last_success">கடைசி ஒத்திசைவு: %1$s</string>
+    <string name="kelvi_sync_counts">%1$d புத்தகங்கள் · %2$d அமர்வுகள்</string>
+    <string name="kelvi_sync_now">இப்போது ஒத்திசை</string>
+    <string name="kelvi_open">Kelvi திற</string>
+    <string name="kelvi_book_progress">%2$d நிமிடங்களில் %1$d நிமிடங்கள் கேட்கப்பட்டன</string>
+    <string name="kelvi_goal_hint">வாசிப்பும் கேட்பதும் இந்த இலக்கில் சேரும்.</string>
+    <string name="kelvi_sync_connected">Kelvi இணைக்கப்பட்டது</string>
+    <string name="kelvi_goal_breakdown">%1$d நிமிடம் வாசிப்பு · %2$d நிமிடம் கேட்டல்</string>
 </resources>

@@ -77,6 +77,19 @@ class KelviImporterTest {
         assertFailsWith<org.json.JSONException> { KelviSnapshot.parse(snapshot().json.dropLast(10)) }
     }
 
+    @Test fun descriptionsAndTransferredCoversAppearWithoutReplacingCustomCovers() = runBlocking {
+        val first = snapshot()
+        first.books.single().put("description", "A description")
+        importer.importSnapshot(first, mapOf(BookId to "/covers/kelvi.img"))
+        val key = first.bookSyncId(BookId)
+        val imported = database.bookDao().findAnyBySyncId(key)!!
+        assertEquals("A description", imported.description)
+        assertEquals("/covers/kelvi.img", imported.coverPath)
+        database.bookDao().update(imported.copy(coverPath = "/covers/custom.jpg", customCoverPath = "/covers/custom.jpg"))
+        importer.importSnapshot(snapshot(exportedAt = 110_000), mapOf(BookId to "/covers/new.img"))
+        assertEquals("/covers/custom.jpg", database.bookDao().findAnyBySyncId(key)!!.coverPath)
+        assertEquals("A description", database.bookDao().findAnyBySyncId(key)!!.description)
+    }
     private fun snapshot(
         listened: Long = 30_000, audio: Long = 60_000, exportedAt: Long = 100_000,
         reachedEnd: Boolean = false, source: String = "phone-one",

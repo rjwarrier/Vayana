@@ -32,8 +32,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 enum class KelviStatus { IDLE, CONNECTED, NOT_INSTALLED, PERMISSION_DENIED, FAILED }
+
+data class KelviSyncDetails(
+    val lastSuccessAt: Long = 0,
+    val books: Int = 0,
+    val sessions: Int = 0,
+    val syncing: Boolean = false,
+)
 
 @Singleton
 class KelviSync @Inject internal constructor(
@@ -45,6 +54,11 @@ class KelviSync @Inject internal constructor(
     private val lock = Mutex()
     private val mutableStatus = MutableStateFlow(KelviStatus.IDLE)
     val status: StateFlow<KelviStatus> = mutableStatus
+    private val preferences = context.getSharedPreferences("kelvi_sync", Context.MODE_PRIVATE)
+    private val mutableDetails = MutableStateFlow(KelviSyncDetails(
+        preferences.getLong("last_success", 0), preferences.getInt("books", 0), preferences.getInt("sessions", 0),
+    ))
+    val details: StateFlow<KelviSyncDetails> = mutableDetails
     @Volatile private var lastAttempt = 0L
     private var observing = false
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -69,6 +83,7 @@ class KelviSync @Inject internal constructor(
     suspend fun syncNow(): Boolean = lock.withLock {
         withContext(dispatchers.io) {
             lastAttempt = System.currentTimeMillis()
+            mutableDetails.value = mutableDetails.value.copy(syncing = true)
             try {
                 if (context.packageManager.resolveContentProvider(SnapshotUri.authority!!, 0) == null) {
                     mutableStatus.value = KelviStatus.NOT_INSTALLED
@@ -86,7 +101,8 @@ class KelviSync @Inject internal constructor(
                     output.toString(Charsets.UTF_8.name())
                 } ?: throw FileNotFoundException("Kelvi snapshot unavailable")
                 val snapshot = KelviSnapshot.parse(json)
-                importer.importSnapshot(snapshot)
+                val covers = importCovers(snapshot)
+                importer.importSnapshot(snapshot, covers)
                 val archive = AtomicFile(File(context.filesDir, "kelvi-usage/${snapshot.sourceId}.json"))
                 archive.baseFile.parentFile!!.mkdirs()
                 val stream = archive.startWrite()
@@ -98,6 +114,10 @@ class KelviSync @Inject internal constructor(
                     throw error
                 }
                 mutableStatus.value = KelviStatus.CONNECTED
+                val success = System.currentTimeMillis()
+                preferences.edit().putLong("last_success", success).putInt("books", snapshot.books.size)
+                    .putInt("sessions", snapshot.sessions.size).apply()
+                mutableDetails.value = KelviSyncDetails(success, snapshot.books.size, snapshot.sessions.size)
                 true
             } catch (error: CancellationException) {
                 throw error
@@ -107,8 +127,52 @@ class KelviSync @Inject internal constructor(
             } catch (_: Exception) {
                 mutableStatus.value = KelviStatus.FAILED
                 false
+            } finally {
+                mutableDetails.value = mutableDetails.value.copy(syncing = false)
             }
         }
+    }
+
+    private suspend fun importCovers(snapshot: KelviSnapshot): Map<String, String> {
+        val directory = File(context.filesDir, "kelvi-covers").apply { mkdirs() }
+        val covers = mutableMapOf<String, String>()
+        for (book in snapshot.books) {
+            currentCoroutineContext().ensureActive()
+            if (!book.optBoolean("coverAvailable")) continue
+            val id = book.getString("id")
+            val prefix = "${snapshot.sourceId}-$id-"
+            val target = File(directory, "$prefix${book.optLong("coverUpdatedAt")}.img")
+            if (target.isFile && target.length() > 0) { covers[id] = target.absolutePath; continue }
+            val archive = AtomicFile(target)
+            var output: java.io.FileOutputStream? = null
+            try {
+                val input = context.contentResolver.openInputStream(Uri.parse("content://com.mj.kelvi.usage/covers/$id")) ?: continue
+                input.use {
+                    output = archive.startWrite()
+                    val buffer = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 8L * 1024 * 1024)
+                        output!!.write(buffer, 0, count)
+                    }
+                    require(total > 0)
+                }
+                archive.finishWrite(output)
+                covers[id] = target.absolutePath
+                directory.listFiles()?.filter { it != target && it.name.startsWith(prefix) && it.name.endsWith(".img") }
+                    ?.forEach { it.delete() }
+            } catch (error: CancellationException) {
+                output?.let(archive::failWrite)
+                throw error
+            } catch (_: Exception) {
+                output?.let(archive::failWrite)
+            }
+        }
+        return covers
     }
 }
 

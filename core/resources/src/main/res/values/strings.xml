@@ -2399,4 +2399,17 @@
     <string name="settings_interface_font_summary">"Menus, buttons, and app text. Book text uses its own font."</string>
     <string name="settings_interface_font_android">Sans</string>
     <string name="settings_interface_font_jetbrains">Mono</string>
+    <string name="kelvi_sync_title">Kelvi audiobooks</string>
+    <string name="kelvi_sync_summary">Listening from Kelvi counts toward your daily reading goal.</string>
+    <string name="kelvi_sync_missing">Kelvi is not installed. Install it, then sync again.</string>
+    <string name="kelvi_sync_permission">Sharing is not permitted. Install both apps from the same source, then retry.</string>
+    <string name="kelvi_sync_failed">Could not sync. Open Kelvi, check your library, then retry.</string>
+    <string name="kelvi_sync_last_success">Last synced: %1$s</string>
+    <string name="kelvi_sync_counts">%1$d books · %2$d sessions</string>
+    <string name="kelvi_sync_now">Sync now</string>
+    <string name="kelvi_open">Open Kelvi</string>
+    <string name="kelvi_book_progress">%1$d of %2$d minutes listened</string>
+    <string name="kelvi_goal_hint">Reading and listening both count toward this goal.</string>
+    <string name="kelvi_sync_connected">Connected to Kelvi</string>
+    <string name="kelvi_goal_breakdown">%1$d min reading · %2$d min listening</string>
 </resources>

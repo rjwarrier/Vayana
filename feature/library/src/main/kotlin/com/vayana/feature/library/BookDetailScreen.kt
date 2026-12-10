@@ -843,6 +843,7 @@ private fun BookDetailScreen(
                             ),
                         verticalArrangement = Arrangement.spacedBy(Spacing.md),
                     ) {
+                        KelviBookCard(book)
                         if (!isOwnedPhysicalReading) BookDispositionControl(book, asChip = true)
                         // Cover on the left, identity (title, author, series, Goodreads) beside it; cover editing
                         // lives in its own dialog so the top of the screen stays compact.

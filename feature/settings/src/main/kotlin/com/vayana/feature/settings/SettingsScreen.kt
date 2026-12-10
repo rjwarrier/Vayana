@@ -777,6 +777,7 @@ private fun SettingsPageDetail(
                             SettingsCustomContent.HOME_LIBRARY -> HomeLibraryCard()
                             SettingsCustomContent.LANGUAGE -> AppLanguageCard()
                             SettingsCustomContent.SYNC_HEALTH -> GitHubSyncHealthCard(settings, githubConnectionTestState, pendingCloudDeletions)
+                            SettingsCustomContent.KELVI -> KelviSyncCard()
                             SettingsCustomContent.BACKUP -> BackupRestoreCard(
                                 backupState = backupState,
                                 automaticBackup = automaticBackup,

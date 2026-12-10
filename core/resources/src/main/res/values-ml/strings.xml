@@ -2185,4 +2185,17 @@
     <string name="privacy_leaves_ocr">GitHub (Tesseract), ടെക്സ്റ്റ് തിരിച്ചറിയലിന്</string>
     <string name="privacy_leaves_ocr_detail">ഒരു ഭാഷയിലെ സ്കാൻ ചെയ്ത പുസ്തകം ആദ്യമായി തിരിച്ചറിയുമ്പോൾ, അതിന്റെ മോഡൽ GitHub-ലെ Tesseract പദ്ധതിയിൽനിന്ന് ഡൗൺലോഡ് ചെയ്യും. നിങ്ങളെക്കുറിച്ചോ പുസ്തകത്തെക്കുറിച്ചോ ഒന്നും അയയ്ക്കുന്നില്ല; പേജുകൾ ഈ ഫോണിൽത്തന്നെ വായിക്കുന്നു.</string>
     <string name="settings_theme_mode_amoled">അമലോഡ് (Amoled)</string>
+    <string name="kelvi_sync_title">Kelvi ഓഡിയോബുക്കുകൾ</string>
+    <string name="kelvi_sync_summary">Kelvi കേൾക്കുന്ന സമയം നിങ്ങളുടെ ദൈനംദിന വായനാ ലക്ഷ്യത്തിൽ ഉൾപ്പെടും.</string>
+    <string name="kelvi_sync_missing">Kelvi ഇൻസ്റ്റാൾ ചെയ്തിട്ടില്ല. ഇൻസ്റ്റാൾ ചെയ്ത് വീണ്ടും സമന്വയിപ്പിക്കുക.</string>
+    <string name="kelvi_sync_permission">പങ്കിടാൻ അനുമതിയില്ല. ഒരേ ഉറവിടത്തിൽനിന്ന് രണ്ട് ആപ്പുകളും ഇൻസ്റ്റാൾ ചെയ്ത് വീണ്ടും ശ്രമിക്കുക.</string>
+    <string name="kelvi_sync_failed">സമന്വയിപ്പിക്കാനായില്ല. Kelvi തുറന്ന് ലൈബ്രറി പരിശോധിച്ച് വീണ്ടും ശ്രമിക്കുക.</string>
+    <string name="kelvi_sync_last_success">അവസാനം സമന്വയിപ്പിച്ചത്: %1$s</string>
+    <string name="kelvi_sync_counts">%1$d പുസ്തകങ്ങൾ · %2$d സെഷനുകൾ</string>
+    <string name="kelvi_sync_now">ഇപ്പോൾ സമന്വയിപ്പിക്കുക</string>
+    <string name="kelvi_open">Kelvi തുറക്കുക</string>
+    <string name="kelvi_book_progress">%2$d മിനിറ്റിൽ %1$d മിനിറ്റ് കേട്ടു</string>
+    <string name="kelvi_goal_hint">വായനയും കേൾവിയും ഈ ലക്ഷ്യത്തിൽ ഉൾപ്പെടും.</string>
+    <string name="kelvi_sync_connected">Kelvi ബന്ധിപ്പിച്ചു</string>
+    <string name="kelvi_goal_breakdown">%1$d മിനിറ്റ് വായന · %2$d മിനിറ്റ് കേൾവി</string>
 </resources>

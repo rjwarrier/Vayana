@@ -2239,4 +2239,17 @@
     <string name="privacy_leaves_ocr">GitHub (Tesseract), для распознавания текста</string>
     <string name="privacy_leaves_ocr_detail">Когда вы впервые распознаёте сканированную книгу на каком-то языке, его модель загружается из проекта Tesseract на GitHub. Ничего о вас или о книге не отправляется; страницы читаются на этом телефоне.</string>
     <string name="settings_theme_mode_amoled">Амолед</string>
+    <string name="kelvi_sync_title">Аудиокниги Kelvi</string>
+    <string name="kelvi_sync_summary">Прослушивание в Kelvi учитывается в ежедневной цели чтения.</string>
+    <string name="kelvi_sync_missing">Kelvi не установлен. Установите его и повторите синхронизацию.</string>
+    <string name="kelvi_sync_permission">Обмен не разрешён. Установите оба приложения из одного источника и повторите попытку.</string>
+    <string name="kelvi_sync_failed">Не удалось синхронизировать. Откройте Kelvi, проверьте библиотеку и повторите попытку.</string>
+    <string name="kelvi_sync_last_success">Последняя синхронизация: %1$s</string>
+    <string name="kelvi_sync_counts">Книг: %1$d · сеансов: %2$d</string>
+    <string name="kelvi_sync_now">Синхронизировать</string>
+    <string name="kelvi_open">Открыть Kelvi</string>
+    <string name="kelvi_book_progress">Прослушано %1$d из %2$d минут</string>
+    <string name="kelvi_goal_hint">Чтение и прослушивание учитываются в этой цели.</string>
+    <string name="kelvi_sync_connected">Подключено к Kelvi</string>
+    <string name="kelvi_goal_breakdown">Чтение: %1$d мин · прослушивание: %2$d мин</string>
 </resources>

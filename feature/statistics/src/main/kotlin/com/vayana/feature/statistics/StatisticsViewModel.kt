@@ -120,6 +120,7 @@ data class StatisticsSummary(
     val longestSessionSeconds: Long = 0L,
     val currentStreakDays: Int = 0,
     val todayReadingMinutes: Int = 0,
+    val todayListeningMinutes: Int = 0,
     val recentWeekReadingMinutes: Int = 0,
     val dailyGoalMinutes: Int = 0,
     val booksFinishedThisYear: Int = 0,
@@ -432,6 +433,9 @@ private fun List<Book>.readingSummary(
         longestSessionSeconds = countedSessions.maxOfOrNull { it.durationSeconds } ?: 0L,
         currentStreakDays = streak,
         todayReadingMinutes = ((secondsByDate[today] ?: 0L) / 60L).toInt(),
+        todayListeningMinutes = (countedSessions.filter {
+            Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == today
+        }.sumOf { it.listenedSeconds.coerceIn(0L, it.durationSeconds) } / 60L).toInt(),
         recentWeekReadingMinutes = recentWeekMinutes,
         dailyGoalMinutes = dailyGoalMinutes,
         booksFinishedThisYear = yearInBooks.finishedCount,

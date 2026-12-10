@@ -186,7 +186,7 @@ private fun StatisticsDashboard(
         item(key = "hero", span = StaggeredGridItemSpan.FullLine) { PeriodHeroCard(periodStats, lineChart, onLineChartChange) }
 
         section(R.string.statistics_section_reading)
-        item(key = "streak") { StreakGoalCard(summary.currentStreakDays, summary.todayReadingMinutes, summary.dailyGoalMinutes) }
+        item(key = "streak") { StreakGoalCard(summary.currentStreakDays, summary.todayReadingMinutes, summary.dailyGoalMinutes, summary.todayListeningMinutes) }
         if (periodStats.totalSeconds > 0L) {
             item(key = "rhythm") { ReadingRhythmCard(periodStats) }
         }

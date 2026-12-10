@@ -12,7 +12,7 @@ internal class KelviImporter @Inject constructor(
     private val database: VayanaDatabase,
     private val deviceName: LocalDeviceName,
 ) {
-    suspend fun importSnapshot(snapshot: KelviSnapshot) = database.withTransaction {
+    suspend fun importSnapshot(snapshot: KelviSnapshot, covers: Map<String, String> = emptyMap()) = database.withTransaction {
         val books = database.bookDao()
         val sessions = database.readingSessionDao()
         val tombstones = database.tombstoneDao()
@@ -65,6 +65,9 @@ internal class KelviImporter @Inject constructor(
             val position = row.getLong("positionMillis")
             val duration = row.getLong("durationMillis")
             val updated = book.copy(
+                description = row.nullableString("description") ?: book.description,
+                coverPath = if (book.coverPath != null && (book.coverPath == book.customCoverPath || book.coverPath == book.goodreadsCoverPath))
+                    book.coverPath else covers[key] ?: book.coverPath,
                 title = row.getString("title"), author = row.nullableString("author"),
                 series = row.nullableString("series"), seriesNumber = row.nullableString("seriesNumber"),
                 readingPercent = if (lastPlayed == null) book.readingPercent else if (completion != null) 1f

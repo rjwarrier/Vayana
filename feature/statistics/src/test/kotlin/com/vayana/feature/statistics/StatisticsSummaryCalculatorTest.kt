@@ -15,6 +15,21 @@ import kotlin.test.assertEquals
 import kotlin.test.assertSame
 
 class StatisticsSummaryCalculatorTest {
+    @Test fun listeningAndReadingShareTheDailyGoalWithoutCountingAudioTwice() {
+        val today = LocalDate.of(2026, 12, 10)
+        val zone = ZoneId.of("Asia/Kolkata")
+        val start = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val sessions = listOf(
+            ReadingSession(1, "reading", 1, start, start + 600_000, 600),
+            ReadingSession(2, "listening", 2, start + 600_000, start + 1_800_000, 1200, listenedSeconds = 1200),
+        )
+        val summary = StatisticsSummaryCalculator().calculate(emptyList(), emptyList(), emptyList(), sessions,
+            emptyList(), 30, 12, .95f, DayOfWeek.MONDAY, zone, today)
+        assertEquals(30, summary.todayReadingMinutes)
+        assertEquals(20, summary.todayListeningMinutes)
+        assertEquals(1800L, summary.totalReadingSeconds)
+        assertEquals(30, summary.dailyGoalMinutes)
+    }
     @Test fun physicalReadingRecordsKeepDetailsDatesAndTimeWithoutRequiringCompletion() {
         val paper = Book(id = 1, syncId = "paper", title = "Paper book", author = "Author",
             series = null, seriesNumber = null, description = "Details", coverPath = "/covers/paper.jpg",

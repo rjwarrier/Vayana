@@ -15,6 +15,7 @@ tasks.withType<Test>().configureEach {
 
 dependencies {
     implementation(project(":core:common"))
+    implementation(project(":core:kelvi"))
     implementation(project(":core:database"))
     implementation(project(":core:datastore"))
     implementation(project(":core:diagnostics"))

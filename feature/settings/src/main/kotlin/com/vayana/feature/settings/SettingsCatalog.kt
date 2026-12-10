@@ -40,7 +40,7 @@ internal val settingsHomeSections = listOf(
 
 internal enum class SettingsCustomContent {
     FONTS, DICTIONARIES, LANGUAGE, PROFILE, IMPORT, HOME_LIBRARY,
-    SYNC_HEALTH, SYNC_TEST, SYNC_TRANSFER, SYNC_HISTORY, BACKUP,
+    KELVI, SYNC_HEALTH, SYNC_TEST, SYNC_TRANSFER, SYNC_HISTORY, BACKUP,
 }
 
 internal data class SettingsSection(
@@ -101,6 +101,7 @@ private fun SettingsPage.buildSections(): List<SettingsSection> = when (this) {
     )
     SettingsPage.PROFILE -> listOf(SettingsSection(R.string.settings_page_profile, custom = SettingsCustomContent.PROFILE))
     SettingsPage.SYNC -> listOf(
+        SettingsSection(R.string.kelvi_sync_title, custom = SettingsCustomContent.KELVI),
         SettingsSection(R.string.settings_section_connection, custom = SettingsCustomContent.SYNC_HEALTH),
         SettingsSection(R.string.settings_section_setup, listOf(SettingsRegistry.GithubSyncEnabled, SettingsRegistry.KindleDeviceName, SettingsRegistry.GithubOwner, SettingsRegistry.GithubRepository, SettingsRegistry.GithubBranch)),
         SettingsSection(R.string.settings_section_sync_behavior, listOf(SettingsRegistry.ReadingAutoSyncEveryPages, SettingsRegistry.BackgroundFullSync)),

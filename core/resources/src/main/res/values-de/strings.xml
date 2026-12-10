@@ -2185,4 +2185,17 @@
     <string name="privacy_leaves_ocr">GitHub (Tesseract), für die Texterkennung</string>
     <string name="privacy_leaves_ocr_detail">Wenn du zum ersten Mal ein gescanntes Buch in einer Sprache erkennst, wird das Erkennungsmodell vom Tesseract-Projekt auf GitHub heruntergeladen. Nichts über dich oder das Buch wird gesendet; die Seiten werden auf diesem Telefon gelesen.</string>
     <string name="settings_theme_mode_amoled">Amoled</string>
+    <string name="kelvi_sync_title">Kelvi-Hörbücher</string>
+    <string name="kelvi_sync_summary">Hörzeit aus Kelvi zählt für dein tägliches Leseziel.</string>
+    <string name="kelvi_sync_missing">Kelvi ist nicht installiert. Installiere es und synchronisiere erneut.</string>
+    <string name="kelvi_sync_permission">Teilen ist nicht erlaubt. Installiere beide Apps aus derselben Quelle und versuche es erneut.</string>
+    <string name="kelvi_sync_failed">Synchronisierung fehlgeschlagen. Öffne Kelvi, prüfe deine Bibliothek und versuche es erneut.</string>
+    <string name="kelvi_sync_last_success">Zuletzt synchronisiert: %1$s</string>
+    <string name="kelvi_sync_counts">%1$d Bücher · %2$d Sitzungen</string>
+    <string name="kelvi_sync_now">Jetzt synchronisieren</string>
+    <string name="kelvi_open">Kelvi öffnen</string>
+    <string name="kelvi_book_progress">%1$d von %2$d Minuten gehört</string>
+    <string name="kelvi_goal_hint">Lesen und Hören zählen beide für dieses Ziel.</string>
+    <string name="kelvi_sync_connected">Mit Kelvi verbunden</string>
+    <string name="kelvi_goal_breakdown">%1$d Min. Lesen · %2$d Min. Hören</string>
 </resources>
