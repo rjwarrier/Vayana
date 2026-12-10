@@ -6,12 +6,14 @@ import org.json.JSONObject
 internal data class KelviSnapshot(
     val sourceId: String,
     val exportedAt: Long,
+    val since: Long?,
     val books: List<JSONObject>,
     val sessions: List<JSONObject>,
     val json: String,
 ) {
     fun bookSyncId(id: String): String = "kelvi-$sourceId-$id"
-    fun sessionSyncId(id: Long): String = "kelvi-$sourceId-session-$id"
+    val sessionSyncIdPrefix: String get() = "kelvi-$sourceId-session-"
+    fun sessionSyncId(id: Long): String = "$sessionSyncIdPrefix$id"
 
     companion object {
         fun parse(json: String): KelviSnapshot {
@@ -21,6 +23,7 @@ internal data class KelviSnapshot(
             require(source.matches(Regex("[a-zA-Z0-9-]{1,80}")))
             val exportedAt = root.getLong("exportedAt")
             require(exportedAt > 0)
+            val since = root.optLong("since", 0L).takeIf { it > 0 }
             val books = root.getJSONArray("books").objects()
             val sessions = root.getJSONArray("sessions").objects()
             root.getJSONArray("events")
@@ -38,7 +41,7 @@ internal data class KelviSnapshot(
                 require(it.getLong("listenedMillis") >= 0 && it.getLong("audioMillis") >= 0)
                 require(it.getString("bookId").matches(Regex("[a-f0-9]{64}")))
             }
-            return KelviSnapshot(source, exportedAt, books, sessions, json)
+            return KelviSnapshot(source, exportedAt, since, books, sessions, json)
         }
     }
 }

@@ -89,35 +89,37 @@ class KelviSync @Inject internal constructor(
                     mutableStatus.value = KelviStatus.NOT_INSTALLED
                     return@withContext true
                 }
-                val json = context.contentResolver.openInputStream(SnapshotUri)?.use { input ->
-                    val output = ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        require(output.size().toLong() + count <= MaxSnapshotBytes) { "Kelvi snapshot exceeds limit" }
-                        output.write(buffer, 0, count)
-                    }
-                    output.toString(Charsets.UTF_8.name())
-                } ?: throw FileNotFoundException("Kelvi snapshot unavailable")
-                val snapshot = KelviSnapshot.parse(json)
+                val cursor = preferences.getLong("cursor", 0)
+                val fullDue = System.currentTimeMillis() - preferences.getLong("last_full", 0) > FullSyncIntervalMillis
+                var json = readSnapshot(if (fullDue || cursor <= 0) SnapshotUri else SnapshotUri.buildUpon()
+                    .appendQueryParameter("since", (cursor - SinceOverlapMillis).toString()).build())
+                var snapshot = KelviSnapshot.parse(json)
+                if (snapshot.since != null && snapshot.sourceId != preferences.getString("source", null)) {
+                    json = readSnapshot(SnapshotUri)
+                    snapshot = KelviSnapshot.parse(json)
+                }
                 val covers = importCovers(snapshot)
                 importer.importSnapshot(snapshot, covers)
-                val archive = AtomicFile(File(context.filesDir, "kelvi-usage/${snapshot.sourceId}.json"))
-                archive.baseFile.parentFile!!.mkdirs()
-                val stream = archive.startWrite()
-                try {
-                    stream.write(json.toByteArray(Charsets.UTF_8))
-                    archive.finishWrite(stream)
-                } catch (error: Throwable) {
-                    archive.failWrite(stream)
-                    throw error
+                val success = System.currentTimeMillis()
+                if (snapshot.since == null) {
+                    val archive = AtomicFile(File(context.filesDir, "kelvi-usage/${snapshot.sourceId}.json"))
+                    archive.baseFile.parentFile!!.mkdirs()
+                    val stream = archive.startWrite()
+                    try {
+                        stream.write(json.toByteArray(Charsets.UTF_8))
+                        archive.finishWrite(stream)
+                    } catch (error: Throwable) {
+                        archive.failWrite(stream)
+                        throw error
+                    }
+                    preferences.edit().putLong("last_full", success).apply()
                 }
                 mutableStatus.value = KelviStatus.CONNECTED
-                val success = System.currentTimeMillis()
+                val sessions = importer.sessionCount(snapshot)
                 preferences.edit().putLong("last_success", success).putInt("books", snapshot.books.size)
-                    .putInt("sessions", snapshot.sessions.size).apply()
-                mutableDetails.value = KelviSyncDetails(success, snapshot.books.size, snapshot.sessions.size)
+                    .putInt("sessions", sessions).putString("source", snapshot.sourceId)
+                    .putLong("cursor", snapshot.exportedAt).apply()
+                mutableDetails.value = KelviSyncDetails(success, snapshot.books.size, sessions)
                 true
             } catch (error: CancellationException) {
                 throw error
@@ -132,6 +134,19 @@ class KelviSync @Inject internal constructor(
             }
         }
     }
+
+    private fun readSnapshot(uri: Uri): String =
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                require(output.size().toLong() + count <= MaxSnapshotBytes) { "Kelvi snapshot exceeds limit" }
+                output.write(buffer, 0, count)
+            }
+            output.toString(Charsets.UTF_8.name())
+        } ?: throw FileNotFoundException("Kelvi snapshot unavailable")
 
     private suspend fun importCovers(snapshot: KelviSnapshot): Map<String, String> {
         val directory = File(context.filesDir, "kelvi-covers").apply { mkdirs() }
@@ -178,6 +193,9 @@ class KelviSync @Inject internal constructor(
 
 internal val SnapshotUri: Uri = Uri.parse("content://com.mj.kelvi.usage/snapshot")
 private const val MaxSnapshotBytes = 64L * 1024 * 1024
+private const val FullSyncIntervalMillis = 24L * 60 * 60 * 1000
+// Kelvi can commit a session a moment after it reads the export clock.
+private const val SinceOverlapMillis = 10L * 60 * 1000
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)

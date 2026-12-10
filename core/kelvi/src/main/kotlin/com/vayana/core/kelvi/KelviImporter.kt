@@ -12,6 +12,9 @@ internal class KelviImporter @Inject constructor(
     private val database: VayanaDatabase,
     private val deviceName: LocalDeviceName,
 ) {
+    suspend fun sessionCount(snapshot: KelviSnapshot): Int =
+        database.readingSessionDao().countWithSyncIdPrefix(snapshot.sessionSyncIdPrefix)
+
     suspend fun importSnapshot(snapshot: KelviSnapshot, covers: Map<String, String> = emptyMap()) = database.withTransaction {
         val books = database.bookDao()
         val sessions = database.readingSessionDao()

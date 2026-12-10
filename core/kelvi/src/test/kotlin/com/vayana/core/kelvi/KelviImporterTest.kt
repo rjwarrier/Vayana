@@ -90,9 +90,20 @@ class KelviImporterTest {
         assertEquals("/covers/custom.jpg", database.bookDao().findAnyBySyncId(key)!!.coverPath)
         assertEquals("A description", database.bookDao().findAnyBySyncId(key)!!.description)
     }
+    @Test fun anIncrementalSnapshotKeepsEarlierSessions() = runBlocking {
+        val full = snapshot()
+        importer.importSnapshot(full)
+        val partial = snapshot(exportedAt = 110_000, since = 105_000, withSession = false)
+        importer.importSnapshot(partial)
+        assertEquals(null, full.since)
+        assertEquals(105_000L, partial.since)
+        assertEquals(1, importer.sessionCount(partial))
+        assertEquals(30L, database.bookDao().findAnyBySyncId(full.bookSyncId(BookId))!!.totalReadingSeconds)
+    }
+
     private fun snapshot(
         listened: Long = 30_000, audio: Long = 60_000, exportedAt: Long = 100_000,
-        reachedEnd: Boolean = false, source: String = "phone-one",
+        reachedEnd: Boolean = false, source: String = "phone-one", since: Long? = null, withSession: Boolean = true,
     ): KelviSnapshot {
         val book = JSONObject().put("id", BookId).put("title", "Test book")
             .put("author", JSONObject.NULL).put("series", JSONObject.NULL).put("seriesNumber", JSONObject.NULL)
@@ -102,7 +113,8 @@ class KelviImporterTest {
             .put("startedAtMillis", 1_000).put("endedAtMillis", 1_000 + listened)
             .put("listenedMillis", listened).put("audioMillis", audio).put("reachedEnd", if (reachedEnd) 1 else 0)
         return KelviSnapshot.parse(JSONObject().put("schemaVersion", 1).put("sourceId", source).put("exportedAt", exportedAt)
-            .put("books", JSONArray().put(book)).put("sessions", JSONArray().put(session))
+            .put("since", since ?: JSONObject.NULL)
+            .put("books", JSONArray().put(book)).put("sessions", if (withSession) JSONArray().put(session) else JSONArray())
             .put("events", JSONArray()).put("tallies", JSONArray()).toString())
     }
 

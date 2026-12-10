@@ -9,6 +9,12 @@ Kelvi also checks that the caller is `com.vayana.app`.
 Vayana checks on launch, foreground entry, and Kelvi database notifications.
 WorkManager also checks every 15 minutes, subject to Android scheduling.
 Missing Kelvi installs and denied permissions do not interrupt Vayana.
+
+Vayana asks for a full snapshot once a day and when it has no cursor.
+Other checks add `?since=<cursor>` and get only recent sessions, events and counters.
+The cursor is the `exportedAt` value of the last import, minus 10 minutes of overlap.
+An incremental snapshot always lists all books, and its `since` field is not null.
+If the source identifier changes, Vayana reads a full snapshot instead.
 `KelviSync.status` reports the latest connection result.
 
 Imported books use the `AUDIOBOOK` format and `kelvi` source.
@@ -22,7 +28,8 @@ Repeated snapshots update existing sessions without increasing totals twice.
 Older snapshots cannot rewind imported progress.
 Deleted entries and reading resets in Vayana are respected.
 
-The complete latest snapshot from each source is stored in private `files/kelvi-usage/<sourceId>.json`.
+The latest full snapshot from each source is stored in private `files/kelvi-usage/<sourceId>.json`.
+Incremental snapshots do not replace it, so it can be up to one day old.
 This includes playback events, daily counters, audio time, time zone offsets, and playback settings.
 The existing statistics views show listening time and completed books.
 Detailed Kelvi counters and events have no dedicated charts yet.

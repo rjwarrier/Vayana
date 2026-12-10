@@ -29,6 +29,9 @@ interface ReadingSessionDao {
     @Update
     suspend fun update(session: ReadingSessionEntity)
 
+    @Query("SELECT COUNT(*) FROM reading_sessions WHERE syncId LIKE :prefix || '%'")
+    suspend fun countWithSyncIdPrefix(prefix: String): Int
+
     @Query("SELECT COALESCE(SUM(durationSeconds), 0) FROM reading_sessions WHERE bookId = :bookId")
     suspend fun totalSecondsForBook(bookId: Long): Long
 
