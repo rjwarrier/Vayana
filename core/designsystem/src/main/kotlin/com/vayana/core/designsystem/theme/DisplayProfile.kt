@@ -5,7 +5,11 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /** docs/PRODUCT_SPEC.md §6. No component reads `isSystemInDarkTheme()` or checks hardware directly — everything reads this. */
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
+
+/** Amoled uses black surfaces without replacing the saved variant for other dark themes. */
+fun ThemeMode.effectiveDarkVariant(saved: DarkVariant): DarkVariant =
+    if (this == ThemeMode.AMOLED) DarkVariant.TRUE_BLACK else saved
 
 enum class DisplayProfile { STANDARD, E_INK }
 

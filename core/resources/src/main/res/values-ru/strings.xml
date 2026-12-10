@@ -1092,9 +1092,9 @@
     <string name="settings_github_transfer_failed">Не удалось перенести настройки синхронизации GitHub: %1$s</string>
     <string name="settings_theme_mode_title">Тема</string>
     <string name="settings_theme_mode_subtitle">Как приложение переключает светлую и тёмную темы.</string>
-    <string name="settings_theme_mode_system">Как на устройстве</string>
-    <string name="settings_theme_mode_light">Светлая</string>
-    <string name="settings_theme_mode_dark">Тёмная</string>
+    <string name="settings_theme_mode_system">Система</string>
+    <string name="settings_theme_mode_light">Свет</string>
+    <string name="settings_theme_mode_dark">Темный</string>
     <string name="settings_display_profile_title">Профиль экрана</string>
     <string name="settings_display_profile_subtitle">Обычные экраны или контрастный профиль e-ink.</string>
     <string name="settings_display_profile_standard">Стандартный</string>
@@ -1102,28 +1102,28 @@
     <string name="settings_eink_audio_features_title">Функции звука</string>
     <string name="settings_eink_audio_features_subtitle">Показывать чтение вслух на этом устройстве e-ink. Отключите на устройствах без звука.</string>
     <string name="settings_dark_variant_title">Тёмное оформление</string>
-    <string name="settings_dark_variant_subtitle">Настройте тёмные поверхности для комфорта или чёрного OLED.</string>
+    <string name="settings_dark_variant_subtitle">Выберите стандартные тёмные или более мягкие и светлые поверхности.</string>
     <string name="settings_dark_variant_standard">Обычная тёмная</string>
     <string name="settings_dark_variant_softer">Мягкая тёмная</string>
-    <string name="settings_dark_variant_true_black">Чистый чёрный</string>
-    <string name="settings_motion_title">Анимация</string>
-    <string name="settings_motion_subtitle">Уменьшить или отключить анимацию интерфейса.</string>
-    <string name="settings_motion_full">Полная</string>
-    <string name="settings_motion_reduced">Уменьшенная</string>
+    <string name="settings_dark_variant_true_black">Амолед</string>
+    <string name="settings_motion_title">Анимации</string>
+    <string name="settings_motion_subtitle">Управляйте движением в приложении. Снижение сохраняет плавность движений с меньшим количеством движений.</string>
+    <string name="settings_motion_full">Полный</string>
+    <string name="settings_motion_reduced">Снижено</string>
     <string name="settings_motion_off">Выкл.</string>
-    <string name="settings_navigation_mode_title">Стиль навигации</string>
+    <string name="settings_navigation_mode_title">Режим навигации</string>
     <string name="settings_navigation_mode_subtitle">Выберите способ перехода между экранами. На планшетах вместо нижней панели показывается боковая.</string>
     <string name="settings_navigation_mode_bottom_bar">Нижняя панель</string>
-    <string name="settings_navigation_mode_floating_bar">Плавающая панель</string>
+    <string name="settings_navigation_mode_floating_bar">Плавающий</string>
     <string name="settings_reader_font_size_title">Размер шрифта</string>
     <string name="settings_reader_font_size_subtitle">Масштаб текста книги в читалке.</string>
     <string name="settings_reader_line_height_title">Межстрочный интервал</string>
     <string name="settings_reader_line_height_subtitle">Расстояние между строками.</string>
-    <string name="settings_reader_font_family_title">Гарнитура</string>
+    <string name="settings_reader_font_family_title">Шрифт</string>
     <string name="settings_reader_font_family_subtitle">Шрифт текста книги по умолчанию.</string>
     <string name="settings_reader_font_family_serif">С засечками</string>
-    <string name="settings_reader_font_family_sans">Без засечек</string>
-    <string name="settings_reader_font_family_mono">Моноширинный</string>
+    <string name="settings_reader_font_family_sans">Санс</string>
+    <string name="settings_reader_font_family_mono">Моно</string>
     <string name="settings_reader_custom_fonts_title">Свои шрифты</string>
     <string name="settings_reader_custom_fonts_subtitle">Импортируйте файлы шрифтов для текста книги. Поддерживаются TTF, OTF, WOFF и WOFF2.</string>
     <string name="settings_reader_custom_fonts_import">Импортировать шрифт</string>
@@ -1141,7 +1141,7 @@
     <string name="settings_reader_theme_sky">Небо</string>
     <string name="settings_reader_theme_rose">Роза</string>
     <string name="settings_reader_theme_dark">Тёмная</string>
-    <string name="settings_reader_theme_oled">OLED</string>
+    <string name="settings_reader_theme_oled">Амолед</string>
     <string name="settings_reader_side_margin_title">Боковые поля</string>
     <string name="settings_reader_side_margin_subtitle">Отступ слева и справа на страницах.</string>
     <string name="settings_reader_header_gap_title">Отступ над заголовком</string>
@@ -1219,7 +1219,7 @@
     <string name="settings_finished_percent_subtitle">Процент прогресса, при котором книга считается прочитанной в библиотеке и статистике.</string>
     <string name="settings_reading_auto_sync_pages_title">Синхронизация при чтении</string>
     <string name="settings_reading_auto_sync_pages_subtitle">Синхронизировать позицию чтения каждые N перелистываний. 0 — отключить.</string>
-    <string name="settings_dynamic_color_title">Цвета обоев</string>
+    <string name="settings_dynamic_color_title">Материал Вы</string>
     <string name="settings_dynamic_color_subtitle">Брать цвета из обоев на Android 12 и новее. Не используется в профиле e-ink.</string>
     <string name="settings_date_format_title">Формат даты</string>
     <string name="settings_date_format_subtitle">Как записываются даты в приложении.</string>
@@ -1227,7 +1227,7 @@
     <string name="settings_date_format_day_first">Сначала день (4 июл 2026)</string>
     <string name="settings_date_format_month_first">Сначала месяц (июл 4, 2026)</string>
     <string name="settings_date_format_iso">ISO (2026-07-04)</string>
-    <string name="settings_start_screen_title">Открывать</string>
+    <string name="settings_start_screen_title">Экран по умолчанию</string>
     <string name="settings_start_screen_subtitle">Экран при запуске приложения. «Продолжить последнюю книгу» открывает книгу, которую вы читали последней.</string>
     <string name="settings_start_screen_library">Библиотеку</string>
     <string name="settings_start_screen_last_book">Продолжить последнюю книгу</string>
@@ -1241,7 +1241,7 @@
     <string name="settings_recently_deleted_retention_90">Через 90 дней</string>
     <string name="settings_library_import_title">Импорт книг и папок</string>
     <string name="settings_library_import_subtitle">Добавьте книги EPUB или PDF либо просканируйте папку на устройстве.</string>
-    <string name="settings_week_start_title">Начало недели</string>
+    <string name="settings_week_start_title">Первый день недели</string>
     <string name="settings_week_start_subtitle">Первый день недели в активности чтения и недельной статистике.</string>
     <string name="settings_week_start_sunday">Воскресенье</string>
     <string name="settings_week_start_monday">Понедельник</string>
@@ -1689,9 +1689,9 @@
     <string name="dictionary_part_of_speech_adverb">нареч.</string>
 
     <!-- App language -->
-    <string name="settings_app_language_title">Язык</string>
+    <string name="settings_app_language_title">Язык приложения</string>
     <string name="settings_app_language_subtitle">Язык меню и сообщений Vayana. Книги остаются на своём языке.</string>
-    <string name="settings_app_language_system">Язык телефона</string>
+    <string name="settings_app_language_system">Системная настройка по умолчанию</string>
     <string name="settings_reading_reminder_title">Напоминание о чтении</string>
     <string name="settings_reading_reminder_subtitle">Напоминание в дни, когда дневная цель чтения ещё не достигнута.</string>
     <string name="settings_reading_reminder_hour_title">Время напоминания</string>
@@ -2238,4 +2238,5 @@
     <string name="privacy_stored_ocr_remove_confirm">Удалить текст, распознанный во всех сканированных книгах? Поиск, выделение, чтение вслух и текстовый вид перестанут работать для них, пока текст не распознают снова.</string>
     <string name="privacy_leaves_ocr">GitHub (Tesseract), для распознавания текста</string>
     <string name="privacy_leaves_ocr_detail">Когда вы впервые распознаёте сканированную книгу на каком-то языке, его модель загружается из проекта Tesseract на GitHub. Ничего о вас или о книге не отправляется; страницы читаются на этом телефоне.</string>
+    <string name="settings_theme_mode_amoled">Амолед</string>
 </resources>

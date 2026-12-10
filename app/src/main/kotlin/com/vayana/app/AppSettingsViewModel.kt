@@ -22,6 +22,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
+import com.vayana.core.common.updates.AppRelease
+import com.vayana.core.common.updates.ReleaseUpdateChecker
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
@@ -39,7 +44,22 @@ class AppSettingsViewModel @Inject constructor(
     incomingBookFiles: IncomingBookFiles,
     private val openBookRequests: OpenBookRequests,
     private val shortcutRequests: ShortcutRequests,
+    private val releaseUpdateChecker: ReleaseUpdateChecker,
 ) : ViewModel() {
+    private val _availableRelease = MutableStateFlow<AppRelease?>(null)
+    val availableRelease = _availableRelease.asStateFlow()
+    private var releaseChecksEnabled = false
+    private var releaseCheckJob: Job? = null
+
+    fun dismissReleaseUpdate() { _availableRelease.value = null }
+
+    fun checkForReleaseUpdate() {
+        if (!releaseChecksEnabled || releaseCheckJob?.isActive == true) return
+        releaseCheckJob = viewModelScope.launch {
+            val release = releaseUpdateChecker.newerRelease() ?: return@launch
+            if (releaseChecksEnabled) _availableRelease.value = release
+        }
+    }
     /** A screen a launcher shortcut asked for, until navigation has shown it. */
     val shortcutRequest: StateFlow<ShortcutDestination?> = shortcutRequests.pending
 
@@ -84,6 +104,16 @@ class AppSettingsViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
+        viewModelScope.launch {
+            settingsRepository.observe(SettingsRegistry.CheckUpdatesOnLaunch).collect { enabled ->
+                releaseChecksEnabled = enabled
+                if (enabled) checkForReleaseUpdate()
+                else {
+                    releaseCheckJob?.cancel()
+                    _availableRelease.value = null
+                }
+            }
+        }
         // At launch, and again whenever the user shortens how long Recently deleted keeps books.
         viewModelScope.launch {
             settingsRepository.snapshot

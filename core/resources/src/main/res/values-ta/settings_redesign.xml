@@ -49,7 +49,7 @@
     <string name="settings_section_reminders">@string/reminder_channel_name</string>
     <string name="settings_section_theme">"தீமும் வண்ணங்களும்"</string>
     <string name="settings_section_navigation">"வழிசெலுத்தல்"</string>
-    <string name="settings_section_motion">@string/settings_motion_title</string>
+    <string name="settings_section_motion">அசைவூட்டங்கள்</string>
     <string name="settings_section_display">@string/settings_display_profile_title</string>
     <string name="settings_section_eink">@string/settings_display_profile_eink</string>
     <string name="settings_section_region">"வட்டார விருப்பங்கள்"</string>
@@ -82,8 +82,8 @@
     <string name="settings_search_language">"மொழியும் வட்டாரமும், மொழி, Language, translation, locale"</string>
     <string name="settings_search_profile">"பகிர்வுச் சுயவிவரம், பகிர்வு அட்டைகளுக்கான உங்கள் பெயரும் முத்திரையும், Sharing profile, name, seal, share cards"</string>
     <string name="settings_search_home_library">"இல்ல நூலகம், நூலகமும் முகப்பும், Home library, server, connection, offline books"</string>
-    <string name="settings_interface_font_title">"இடைமுக எழுத்துரு"</string>
+    <string name="settings_interface_font_title">எழுத்துரு</string>
     <string name="settings_interface_font_summary">"பட்டிகள், பொத்தான்கள், செயலியின் உரை. நூலின் உரை தனி எழுத்துருவைப் பயன்படுத்துகிறது."</string>
-    <string name="settings_interface_font_android">"Android இயல்புநிலை"</string>
-    <string name="settings_interface_font_jetbrains">"JetBrains Mono"</string>
+    <string name="settings_interface_font_android">சான்ஸ்</string>
+    <string name="settings_interface_font_jetbrains">மோனோ</string>
 </resources>

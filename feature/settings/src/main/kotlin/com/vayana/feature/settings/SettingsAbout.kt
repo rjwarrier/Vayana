@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.FileProvider
 import com.vayana.core.designsystem.theme.PagedLazyColumn
+import com.vayana.core.designsystem.theme.VayanaCircularProgressIndicator
 import com.vayana.core.designsystem.theme.LocalFloatingNavigationInset
 import com.vayana.core.designsystem.dialog.ExpressiveDialogHeader
 import com.vayana.core.designsystem.dialog.ExpressiveDialogSurface
@@ -96,8 +97,16 @@ private enum class SharePromoTheme(@param:DrawableRes val imageRes: Int) {
 }
 
 @Composable
-internal fun SettingsAboutDetail(contentPadding: PaddingValues, state: androidx.compose.foundation.lazy.LazyListState) {
+internal fun SettingsAboutDetail(
+    contentPadding: PaddingValues,
+    state: androidx.compose.foundation.lazy.LazyListState,
+    checkUpdatesOnLaunch: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    manualUpdateCheck: ManualUpdateCheckState,
+    onCheckNow: () -> Unit,
+) {
     PagedLazyColumn(
+        showPageButtons = false,
         modifier = Modifier.fillMaxSize(),
         state = state,
         contentPadding = PaddingValues(
@@ -108,7 +117,43 @@ internal fun SettingsAboutDetail(contentPadding: PaddingValues, state: androidx.
         ),
         verticalArrangement = Arrangement.spacedBy(SettingsPagePadding),
     ) {
+        item(key = "updates") {
+            SettingsContentContainer {
+                Column {
+                    SettingsSectionTitle(stringResource(R.string.settings_updates_section))
+                    SettingsConnectedSurface(0, 2) {
+                        SettingRow(com.vayana.core.datastore.settings.SettingsRegistry.CheckUpdatesOnLaunch, checkUpdatesOnLaunch,
+                            onUpdate = { _, value -> onCheckedChange(value as Boolean) }, onEdit = {}, onReset = {})
+                    }
+                    SettingsConnectedSurface(1, 2) { ManualUpdateCheckControl(manualUpdateCheck, onCheckNow) }
+                }
+            }
+        }
         item { SettingsContentContainer { SettingsAboutSection() } }
+    }
+}
+
+@Composable
+internal fun ManualUpdateCheckControl(state: ManualUpdateCheckState, onCheckNow: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    Column(Modifier.fillMaxWidth().padding(Paddings.card), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        FilledTonalButton(onClick = onCheckNow, enabled = state != ManualUpdateCheckState.Checking, modifier = Modifier.fillMaxWidth()) {
+            if (state == ManualUpdateCheckState.Checking) {
+                VayanaCircularProgressIndicator(Modifier.size(Sizes.iconSmall))
+                Spacer(Modifier.width(Spacing.sm))
+            }
+            Text(stringResource(if (state == ManualUpdateCheckState.Checking) R.string.update_checking else R.string.settings_check_updates_now))
+        }
+        when (state) {
+            ManualUpdateCheckState.Idle, ManualUpdateCheckState.Checking -> Unit
+            ManualUpdateCheckState.UpToDate -> Text(stringResource(R.string.update_up_to_date), style = MaterialTheme.typography.bodyMedium)
+            ManualUpdateCheckState.Failed -> Text(stringResource(R.string.update_check_failed), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error)
+            is ManualUpdateCheckState.Available -> {
+                Text(stringResource(R.string.update_available_message, state.release.version), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { uriHandler.openUri(state.release.url) }) { Text(stringResource(R.string.update_view_release)) }
+            }
+        }
     }
 }
 

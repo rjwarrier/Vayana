@@ -202,6 +202,7 @@ internal fun Preferences.toSnapshot(): SettingsSnapshot {
     val importedFonts = readImportedFonts()
     return SettingsSnapshot(
         onboardingCompleted = this[OnboardingCompletedKey] ?: false,
+        checkUpdatesOnLaunch = read(SettingsRegistry.CheckUpdatesOnLaunch),
         themeMode = read(SettingsRegistry.ThemeMode),
         interfaceFont = read(SettingsRegistry.InterfaceFont),
         displayProfile = read(SettingsRegistry.DisplayProfile),

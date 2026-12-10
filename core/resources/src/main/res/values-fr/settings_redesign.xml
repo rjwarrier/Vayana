@@ -49,7 +49,7 @@
     <string name="settings_section_reminders">@string/reminder_channel_name</string>
     <string name="settings_section_theme">"Thème et couleurs"</string>
     <string name="settings_section_navigation">"Navigation"</string>
-    <string name="settings_section_motion">@string/settings_motion_title</string>
+    <string name="settings_section_motion">Animations</string>
     <string name="settings_section_display">@string/settings_display_profile_title</string>
     <string name="settings_section_eink">@string/settings_display_profile_eink</string>
     <string name="settings_section_region">"Préférences régionales"</string>
@@ -82,8 +82,8 @@
     <string name="settings_search_language">"Langue et région, Langue, Language, translation, locale"</string>
     <string name="settings_search_profile">"Profil de partage, Votre nom et votre sceau pour les cartes, Sharing profile, name, seal, share cards"</string>
     <string name="settings_search_home_library">"Bibliothèque domestique, Bibliothèque et accueil, Home library, server, connection, offline books"</string>
-    <string name="settings_interface_font_title">"Police de l’interface"</string>
+    <string name="settings_interface_font_title">Police</string>
     <string name="settings_interface_font_summary">"Menus, boutons et texte de l’application. Le texte des livres utilise sa propre police."</string>
-    <string name="settings_interface_font_android">"Police Android par défaut"</string>
-    <string name="settings_interface_font_jetbrains">"JetBrains Mono"</string>
+    <string name="settings_interface_font_android">Sans</string>
+    <string name="settings_interface_font_jetbrains">Mono</string>
 </resources>

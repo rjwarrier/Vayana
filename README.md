@@ -15,7 +15,7 @@
     ·
     <a href="https://ranjithj.in/vayana/"><strong>Vayana website</strong></a>
     ·
-    <a href="https://github.com/rjwarrier/Vayana/releases/tag/v0.95">Release notes</a>
+    <a href="https://github.com/rjwarrier/Vayana/releases/tag/v0.97">Release notes</a>
     ·
     <a href="docs/USER_GUIDE.md">User guide</a>
     ·
@@ -25,7 +25,7 @@
   </p>
 
   <p>
-    <img alt="Release v0.95" src="https://img.shields.io/badge/release-v0.95-00695c?style=flat-square">
+    <img alt="Release v0.97" src="https://img.shields.io/badge/release-v0.97-00695c?style=flat-square">
     <img alt="Android 8.0 and newer" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
     <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.3-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
     <img alt="Material 3" src="https://img.shields.io/badge/Material-3-6750A4?style=flat-square&logo=materialdesign&logoColor=white">
@@ -46,11 +46,11 @@ Most reading apps stop at displaying a book. Vayana treats reading as a connecte
 
 Vayana does this without requiring a Vayana account or putting ads in the reading experience. Your library is local by default. Optional online features—such as [Goodreads enrichment](docs/USER_GUIDE.md#book-details-and-reading-status) and [self-managed GitHub sync](docs/USER_GUIDE.md#github-sync)—remain under your control.
 
-## What's new in 0.95
+## What's new in 0.97
 
-Version 0.95 adds a **Reading Desk** for your current books, goals, activity and next reads, plus **offline text recognition for scanned PDFs** with search, selection, highlighting, read-aloud and a reflowable text view. It also repairs bionic reading, improves dialogue pronunciation, remembers the reader controls tab, and brings consistent header controls to Library and Notes. See the [changes since v0.93](docs/releases/v0.95.md).
+Version 0.97 reorganizes settings, adds sliding choice tabs, improves dark and Amoled themes, and adds optional launch update checks plus **Check now** in About. It also improves tablet and landscape layouts, adds space-aware **Download all books**, and synchronizes ratings from the Kindle companion. See the [full release notes](docs/releases/v0.97.md).
 
-Release **v0.95** includes signed phone and Wear OS APKs. Choose the phone APK for your CPU type, or `Vayana-v0.95.apk` for the universal build, and install `Vayana-WearOS-v0.95.apk` on the watch; see [Wear OS setup](docs/WEAR_OS.md#install-and-build). The watch app tracks physical reading sessions; it does not render EPUB or PDF books.
+Release **v0.97** includes signed phone and Wear OS APKs and the **Kindle companion 0.8.1-preview** for KOReader. Choose the phone APK for your CPU type or the universal `Vayana-v0.97.apk`; install `Vayana-WearOS-v0.97.apk` on the watch. The Kindle ZIP includes the plugin, an optional home-screen launcher and an [installation guide](kindle/INSTALL.md). The watch app times physical reading; the Kindle plugin uses KOReader to render books.
 
 ## Highlights
 

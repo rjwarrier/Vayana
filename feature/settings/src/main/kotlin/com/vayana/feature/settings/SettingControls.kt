@@ -60,14 +60,20 @@ import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** A single semantic toggle target; other values open a focused, cancelable editor. */
+/** Short choice lists apply inline; other values use a toggle or a focused editor. */
 @Composable
 internal fun SettingRow(
     setting: Setting<out Any>,
     value: Any,
     onUpdate: (Setting<Any>, Any) -> Unit,
     onEdit: (Setting<out Any>) -> Unit,
+    onReset: (Setting<out Any>) -> Unit,
+    reselectCurrentChoice: Boolean = false,
 ) {
+    if (setting is ChoiceSetting<*> && setting.options.size in 2..4) {
+        SettingsSegmentedChoiceRow(setting, value, onUpdate, onReset, reselectCurrentChoice)
+        return
+    }
     val toggle = setting is BooleanSetting
     val summary = if (toggle && setting.subtitleRes != null) stringResource(setting.subtitleRes!!) else settingValueLabel(setting, value)
     val action = if (toggle) {

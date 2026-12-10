@@ -49,7 +49,7 @@
     <string name="settings_section_reminders">@string/reminder_channel_name</string>
     <string name="settings_section_theme">"തീമും നിറങ്ങളും"</string>
     <string name="settings_section_navigation">"നാവിഗേഷൻ"</string>
-    <string name="settings_section_motion">@string/settings_motion_title</string>
+    <string name="settings_section_motion">അനിമേഷനുകൾ</string>
     <string name="settings_section_display">@string/settings_display_profile_title</string>
     <string name="settings_section_eink">@string/settings_display_profile_eink</string>
     <string name="settings_section_region">"പ്രാദേശിക ക്രമീകരണങ്ങൾ"</string>
@@ -82,8 +82,8 @@
     <string name="settings_search_language">"ഭാഷയും പ്രദേശവും, ഭാഷ, Language, translation, locale"</string>
     <string name="settings_search_profile">"പങ്കിടൽ പ്രൊഫൈൽ, പങ്കിടൽ കാർഡുകൾക്കുള്ള നിങ്ങളുടെ പേരും മുദ്രയും, Sharing profile, name, seal, share cards"</string>
     <string name="settings_search_home_library">"ഹോം ലൈബ്രറി, ലൈബ്രറിയും മുഖപ്പേജും, Home library, server, connection, offline books"</string>
-    <string name="settings_interface_font_title">"ഇന്റർഫേസ് ഫോണ്ട്"</string>
+    <string name="settings_interface_font_title">അക്ഷരരൂപം</string>
     <string name="settings_interface_font_summary">"മെനുകൾ, ബട്ടണുകൾ, ആപ്പിലെ എഴുത്ത്. പുസ്തകത്തിലെ എഴുത്തിന് വേറെ ഫോണ്ടാണ്."</string>
-    <string name="settings_interface_font_android">"Android സ്ഥിരസ്ഥിതി"</string>
-    <string name="settings_interface_font_jetbrains">"JetBrains Mono"</string>
+    <string name="settings_interface_font_android">സാൻസ് (Sans)</string>
+    <string name="settings_interface_font_jetbrains">മോണോ (Mono)</string>
 </resources>

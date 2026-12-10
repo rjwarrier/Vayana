@@ -9,6 +9,16 @@ import kotlin.test.assertEquals
 
 class ReaderSystemThemeTest {
     @Test
+    fun amoledAppThemeUsesOledReadingColorsUnlessTheBookThemeOverridesIt() {
+        val settings = SettingsSnapshot(themeMode = ThemeMode.AMOLED)
+        assertEquals(settings.copy(readerTheme = ReaderTheme.OLED).readTheme, settings.readTheme)
+        assertEquals(settings.copy(themeMode = ThemeMode.LIGHT, readerTheme = ReaderTheme.PAPER).readTheme,
+            settings.copy(readerTheme = ReaderTheme.PAPER).readTheme)
+        val eink = settings.copy(displayProfile = DisplayProfile.E_INK)
+        assertEquals(eink.copy(themeMode = ThemeMode.LIGHT).readTheme, eink.readTheme)
+    }
+
+    @Test
     fun systemLinkedReaderTracksDarkModeWithoutChangingTheStoredPreference() {
         val settings = SettingsSnapshot(themeMode = ThemeMode.SYSTEM, readerTheme = ReaderTheme.SYSTEM)
         assertEquals(settings.copy(themeMode = ThemeMode.DARK).readTheme, settings.withResolvedAppTheme(true).readTheme)

@@ -1078,7 +1078,7 @@
     <string name="settings_github_transfer_failed">Échec du transfert des paramètres de synchronisation GitHub : %1$s</string>
     <string name="settings_theme_mode_title">Thème</string>
     <string name="settings_theme_mode_subtitle">Comment l\'appli gère les modes clair et sombre.</string>
-    <string name="settings_theme_mode_system">Selon l\'appareil</string>
+    <string name="settings_theme_mode_system">Système</string>
     <string name="settings_theme_mode_light">Clair</string>
     <string name="settings_theme_mode_dark">Sombre</string>
     <string name="settings_display_profile_title">Profil d\'affichage</string>
@@ -1088,19 +1088,19 @@
     <string name="settings_eink_audio_features_title">Fonctions audio</string>
     <string name="settings_eink_audio_features_subtitle">Afficher la lecture à voix haute sur cet appareil e-ink. À désactiver sur les appareils sans sortie audio.</string>
     <string name="settings_dark_variant_title">Apparence sombre</string>
-    <string name="settings_dark_variant_subtitle">Ajustez les surfaces sombres pour le confort ou le noir OLED.</string>
+    <string name="settings_dark_variant_subtitle">Choisissez des surfaces sombres standard ou plus douces et plus claires.</string>
     <string name="settings_dark_variant_standard">Sombre standard</string>
     <string name="settings_dark_variant_softer">Sombre adouci</string>
-    <string name="settings_dark_variant_true_black">Noir pur</string>
+    <string name="settings_dark_variant_true_black">Amoled</string>
     <string name="settings_motion_title">Animations</string>
-    <string name="settings_motion_subtitle">Réduire ou supprimer les animations de l\'interface.</string>
-    <string name="settings_motion_full">Complètes</string>
-    <string name="settings_motion_reduced">Réduites</string>
-    <string name="settings_motion_off">Désactivées</string>
-    <string name="settings_navigation_mode_title">Style de navigation</string>
+    <string name="settings_motion_subtitle">Contrôle le mouvement dans toute l\'application. Réduit conserve la fluidité avec moins de mouvement.</string>
+    <string name="settings_motion_full">Complet</string>
+    <string name="settings_motion_reduced">Réduit</string>
+    <string name="settings_motion_off">Désactivé</string>
+    <string name="settings_navigation_mode_title">Mode de navigation</string>
     <string name="settings_navigation_mode_subtitle">Choisissez comment passer d’un écran à l’autre. Sur tablette, Barre inférieure affiche le rail latéral.</string>
     <string name="settings_navigation_mode_bottom_bar">Barre inférieure</string>
-    <string name="settings_navigation_mode_floating_bar">Barre flottante</string>
+    <string name="settings_navigation_mode_floating_bar">Flottant</string>
     <string name="settings_reader_font_size_title">Taille de police</string>
     <string name="settings_reader_font_size_subtitle">Taille du texte du livre dans la liseuse.</string>
     <string name="settings_reader_line_height_title">Interligne</string>
@@ -1127,7 +1127,7 @@
     <string name="settings_reader_theme_sky">Ciel</string>
     <string name="settings_reader_theme_rose">Rose</string>
     <string name="settings_reader_theme_dark">Sombre</string>
-    <string name="settings_reader_theme_oled">OLED</string>
+    <string name="settings_reader_theme_oled">Amoled</string>
     <string name="settings_reader_side_margin_title">Marge latérale</string>
     <string name="settings_reader_side_margin_subtitle">Espace réservé à gauche et à droite des pages.</string>
     <string name="settings_reader_header_gap_title">Espace au-dessus de l\'en-tête</string>
@@ -1205,7 +1205,7 @@
     <string name="settings_finished_percent_subtitle">Pourcentage de progression à partir duquel un livre compte comme lu dans la bibliothèque et les statistiques.</string>
     <string name="settings_reading_auto_sync_pages_title">Synchroniser pendant la lecture</string>
     <string name="settings_reading_auto_sync_pages_subtitle">Synchronise votre position toutes les N pages tournées. 0 pour désactiver.</string>
-    <string name="settings_dynamic_color_title">Couleurs du fond d\'écran</string>
+    <string name="settings_dynamic_color_title">Material You</string>
     <string name="settings_dynamic_color_subtitle">Utilise les couleurs de votre fond d\'écran sur Android 12 et versions ultérieures. Non utilisé avec le profil e-ink.</string>
     <string name="settings_date_format_title">Format de date</string>
     <string name="settings_date_format_subtitle">Comment les dates sont écrites dans l\'appli.</string>
@@ -1213,7 +1213,7 @@
     <string name="settings_date_format_day_first">Jour d\'abord (4 juil. 2026)</string>
     <string name="settings_date_format_month_first">Mois d\'abord (juil. 4, 2026)</string>
     <string name="settings_date_format_iso">ISO (2026-07-04)</string>
-    <string name="settings_start_screen_title">Ouvrir sur</string>
+    <string name="settings_start_screen_title">Écran par défaut</string>
     <string name="settings_start_screen_subtitle">Écran affiché à l\'ouverture. Reprendre le dernier livre rouvre le livre lu le plus récemment.</string>
     <string name="settings_start_screen_library">Bibliothèque</string>
     <string name="settings_start_screen_last_book">Reprendre le dernier livre</string>
@@ -1227,7 +1227,7 @@
     <string name="settings_recently_deleted_retention_90">Après 90 jours</string>
     <string name="settings_library_import_title">Importer livres et dossiers</string>
     <string name="settings_library_import_subtitle">Ajoutez des livres EPUB ou PDF, ou analysez un dossier de votre appareil pour l\'ajouter à la bibliothèque.</string>
-    <string name="settings_week_start_title">La semaine commence le</string>
+    <string name="settings_week_start_title">Premier jour de la semaine</string>
     <string name="settings_week_start_subtitle">Premier jour de la semaine dans l\'activité et les statistiques hebdomadaires.</string>
     <string name="settings_week_start_sunday">Dimanche</string>
     <string name="settings_week_start_monday">Lundi</string>
@@ -1672,9 +1672,9 @@
     <string name="dictionary_part_of_speech_adverb">adv.</string>
 
     <!-- App language -->
-    <string name="settings_app_language_title">Langue</string>
+    <string name="settings_app_language_title">Langue de l\'application</string>
     <string name="settings_app_language_subtitle">Langue des menus et messages de Vayana. Les livres gardent leur propre langue.</string>
-    <string name="settings_app_language_system">Langue du téléphone</string>
+    <string name="settings_app_language_system">Langue du système</string>
     <string name="settings_reading_reminder_title">Rappel de lecture</string>
     <string name="settings_reading_reminder_subtitle">Un rappel les jours où vous n’avez pas encore atteint votre objectif de lecture quotidien.</string>
     <string name="settings_reading_reminder_hour_title">Heure du rappel</string>
@@ -2211,4 +2211,5 @@
     <string name="privacy_stored_ocr_remove_confirm">Supprimer le texte reconnu dans tous les livres scannés ? La recherche, la sélection, la lecture à voix haute et la vue texte ne fonctionneront plus pour eux tant qu’il n’aura pas été reconnu à nouveau.</string>
     <string name="privacy_leaves_ocr">GitHub (Tesseract), pour la reconnaissance du texte</string>
     <string name="privacy_leaves_ocr_detail">La première fois que vous reconnaissez un livre scanné dans une langue, son modèle de reconnaissance est téléchargé depuis le projet Tesseract sur GitHub. Rien sur vous ou le livre n’est envoyé ; les pages sont lues sur ce téléphone.</string>
+    <string name="settings_theme_mode_amoled">Amoled</string>
 </resources>

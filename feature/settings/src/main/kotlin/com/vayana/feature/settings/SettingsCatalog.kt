@@ -5,6 +5,7 @@ import com.vayana.core.datastore.settings.Setting
 import com.vayana.core.datastore.settings.SettingsRegistry
 import com.vayana.core.datastore.settings.SettingsSnapshot
 import com.vayana.core.designsystem.theme.DisplayProfile
+import com.vayana.core.designsystem.theme.ThemeMode
 import com.vayana.core.resources.R
 
 /** Presentation only: persisted groups and keys remain unchanged for backup and sync compatibility. */
@@ -109,6 +110,7 @@ private fun SettingsPage.buildSections(): List<SettingsSection> = when (this) {
         SettingsSection(R.string.settings_section_history, custom = SettingsCustomContent.SYNC_HISTORY),
     )
     SettingsPage.BACKUP -> listOf(SettingsSection(R.string.settings_group_backup, custom = SettingsCustomContent.BACKUP))
+    SettingsPage.ABOUT -> listOf(SettingsSection(R.string.settings_updates_section, listOf(SettingsRegistry.CheckUpdatesOnLaunch)))
     else -> emptyList()
 }
 
@@ -132,6 +134,8 @@ internal fun settingsAnchorFor(renderedPage: SettingsPage, selectedPage: Setting
     anchor.takeIf { renderedPage == selectedPage }
 
 internal fun Setting<out Any>.isVisibleFor(settings: SettingsSnapshot): Boolean = when (this) {
+    SettingsRegistry.DarkVariant -> settings.displayProfile == DisplayProfile.STANDARD &&
+        (settings.themeMode == ThemeMode.SYSTEM || settings.themeMode == ThemeMode.DARK)
     SettingsRegistry.EinkAudioFeatures, SettingsRegistry.EinkPalette, SettingsRegistry.EinkRefreshEveryPages -> settings.displayProfile == DisplayProfile.E_INK
     SettingsRegistry.ReadNextRecommendationCount -> settings.readNextEnabled
     SettingsRegistry.ReadingReminderHour -> settings.readingReminderEnabled

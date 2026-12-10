@@ -45,6 +45,16 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 import com.vayana.core.database.dao.PendingCloudDeletionDao
+import com.vayana.core.common.updates.ReleaseUpdateChecker
+import com.vayana.core.common.updates.AppRelease
+
+sealed interface ManualUpdateCheckState {
+    data object Idle : ManualUpdateCheckState
+    data object Checking : ManualUpdateCheckState
+    data object UpToDate : ManualUpdateCheckState
+    data object Failed : ManualUpdateCheckState
+    data class Available(val release: AppRelease) : ManualUpdateCheckState
+}
 
 sealed interface BackupUiState {
     data object Idle : BackupUiState
@@ -104,7 +114,21 @@ class SettingsViewModel @Inject constructor(
     private val gitHubConnectionTester: GitHubConnectionTester,
     private val storageRoots: StorageRoots,
     pendingCloudDeletionDao: PendingCloudDeletionDao,
+    private val releaseUpdateChecker: ReleaseUpdateChecker,
 ) : ViewModel() {
+    private val _manualUpdateCheck = MutableStateFlow<ManualUpdateCheckState>(ManualUpdateCheckState.Idle)
+    val manualUpdateCheck: StateFlow<ManualUpdateCheckState> = _manualUpdateCheck
+
+    fun checkForUpdatesNow() {
+        if (_manualUpdateCheck.value == ManualUpdateCheckState.Checking) return
+        _manualUpdateCheck.value = ManualUpdateCheckState.Checking
+        viewModelScope.launch {
+            _manualUpdateCheck.value = releaseUpdateChecker.checkNow().fold(
+                onSuccess = { release -> release?.let { ManualUpdateCheckState.Available(it) } ?: ManualUpdateCheckState.UpToDate },
+                onFailure = { ManualUpdateCheckState.Failed },
+            )
+        }
+    }
     val settings: StateFlow<SettingsSnapshot> = settingsRepository.snapshot
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsSnapshot())
 

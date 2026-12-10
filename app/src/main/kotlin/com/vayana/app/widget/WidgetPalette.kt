@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.vayana.core.datastore.settings.SettingsSnapshot
 import com.vayana.core.designsystem.theme.ColorSchemes
 import com.vayana.core.designsystem.theme.DarkVariant
+import com.vayana.core.designsystem.theme.effectiveDarkVariant
 import com.vayana.core.designsystem.theme.DisplayProfile
 import com.vayana.core.designsystem.theme.EinkPalette
 import com.vayana.core.designsystem.theme.ThemeMode
@@ -49,17 +50,19 @@ internal data class WidgetPalette(
 internal fun WidgetTheme.palette(context: Context): WidgetPalette {
     val isDark = when (themeMode) {
         ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+        ThemeMode.DARK, ThemeMode.AMOLED -> true
         ThemeMode.SYSTEM -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
     }
+    val effectiveVariant = themeMode.effectiveDarkVariant(darkVariant)
     val scheme = if (
         // Wallpaper colours on colour E-Ink too; only the monochrome palette replaces them.
         dynamicColor && !displayProfile.isMonochrome(einkPalette) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     ) {
-        ColorSchemes.dynamic(context, isDark, darkVariant)
+        ColorSchemes.dynamic(context, isDark,
+            if (displayProfile == DisplayProfile.E_INK) DarkVariant.STANDARD else effectiveVariant)
     } else {
-        ColorSchemes.forProfile(displayProfile, isDark, darkVariant, einkPalette)
+        ColorSchemes.forProfile(displayProfile, isDark, effectiveVariant, einkPalette)
     }
     return scheme.toWidgetPalette(displayProfile == DisplayProfile.E_INK)
 }

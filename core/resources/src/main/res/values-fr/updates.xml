@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_updates_section">Mises à jour</string>
+    <string name="settings_check_updates_title">Rechercher les mises à jour au lancement</string>
+    <string name="settings_check_updates_subtitle">Recherche de nouvelles versions sur GitHub au lancement, au maximum une fois par jour.</string>
+    <string name="update_available_title">Mise à jour disponible</string>
+    <string name="update_available_message">Vayana %1$s est disponible. Ouvrez la page de la version pour voir les changements et télécharger la mise à jour.</string>
+    <string name="update_view_release">Voir la version</string>
+    <string name="update_later">Plus tard</string>
+    <string name="settings_check_updates_now">Vérifier maintenant</string>
+    <string name="update_checking">Vérification…</string>
+    <string name="update_up_to_date">Votre version est à jour.</string>
+    <string name="update_check_failed">Impossible de rechercher les mises à jour. Veuillez réessayer.</string>
+</resources>

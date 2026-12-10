@@ -1062,10 +1062,10 @@
     <string name="settings_github_transfer_import_complete">GitHub ஒத்திசைவு அமைப்புகள் இறக்குமதியாயின.</string>
     <string name="settings_github_transfer_missing_passphrase">ஏற்றுமதி அல்லது இறக்குமதி செய்யும் முன் ஒத்திசைவுக் கடவுச்சொற்றொடரை உள்ளிடுங்கள்.</string>
     <string name="settings_github_transfer_failed">GitHub ஒத்திசைவு அமைப்பு மாற்றம் தோல்வியடைந்தது: %1$s</string>
-    <string name="settings_theme_mode_title">கருப்பொருள்</string>
+    <string name="settings_theme_mode_title">தீம்</string>
     <string name="settings_theme_mode_subtitle">வெளிர், இருள் முறைகளைச் செயலி எப்படிக் கையாள வேண்டும் எனத் தேர்ந்தெடுங்கள்.</string>
-    <string name="settings_theme_mode_system">சாதன அமைப்பைப் பின்பற்று</string>
-    <string name="settings_theme_mode_light">வெளிர்</string>
+    <string name="settings_theme_mode_system">கணினி</string>
+    <string name="settings_theme_mode_light">ஒளி</string>
     <string name="settings_theme_mode_dark">இருள்</string>
     <string name="settings_display_profile_title">திரை முறை</string>
     <string name="settings_display_profile_subtitle">இயல்புத் திரைகள் அல்லது உயர் வேறுபாடுள்ள இ-இங்க் முறை.</string>
@@ -1074,28 +1074,28 @@
     <string name="settings_eink_audio_features_title">ஒலி வசதிகள்</string>
     <string name="settings_eink_audio_features_subtitle">இந்த இ-இங்க் சாதனத்தில் உரக்க வாசித்தலைக் காட்டு. ஒலி வெளியீடு இல்லாத சாதனங்களில் நிறுத்துங்கள்.</string>
     <string name="settings_dark_variant_title">இருள் தோற்றம்</string>
-    <string name="settings_dark_variant_subtitle">வசதிக்காக அல்லது OLED கருமைக்காக இருள் பரப்புகளைச் சரிசெய்யுங்கள்.</string>
+    <string name="settings_dark_variant_subtitle">வழக்கமான இருண்ட அல்லது மென்மையான, சற்று ஒளிரும் பரப்புகளைத் தேர்வுசெய்யவும்.</string>
     <string name="settings_dark_variant_standard">இயல்பு இருள்</string>
     <string name="settings_dark_variant_softer">மென்மையான இருள்</string>
-    <string name="settings_dark_variant_true_black">முழுக் கருமை</string>
-    <string name="settings_motion_title">அசைவு</string>
-    <string name="settings_motion_subtitle">இடைமுக அசைவூட்டங்களைக் குறை அல்லது நீக்கு.</string>
-    <string name="settings_motion_full">முழுமை</string>
-    <string name="settings_motion_reduced">குறைத்தது</string>
-    <string name="settings_motion_off">நிறுத்தம்</string>
-    <string name="settings_navigation_mode_title">வழிசெலுத்தல் பாணி</string>
+    <string name="settings_dark_variant_true_black">அமோலெட்</string>
+    <string name="settings_motion_title">அசைவூட்டங்கள்</string>
+    <string name="settings_motion_subtitle">செயலி முழுவதும் அசைவுகளைக் கட்டுப்படுத்தவும். \'குறைக்கப்பட்டது\' என்பது குறைந்த அசைவுகளுடன் மென்மையாக வைத்திருக்கும்.</string>
+    <string name="settings_motion_full">முழுமையானது</string>
+    <string name="settings_motion_reduced">குறைக்கப்பட்டது</string>
+    <string name="settings_motion_off">முடக்கு</string>
+    <string name="settings_navigation_mode_title">வழிசெலுத்தல் பயன்முறை</string>
     <string name="settings_navigation_mode_subtitle">திரைகளுக்கு இடையே செல்லும் முறையைத் தேர்ந்தெடுங்கள். கைக்கணினிகளில் கீழ்ப் பட்டைக்குப் பதிலாகப் பக்கப் பட்டை காட்டப்படும்.</string>
     <string name="settings_navigation_mode_bottom_bar">கீழ்ப் பட்டை</string>
-    <string name="settings_navigation_mode_floating_bar">மிதக்கும் பட்டை</string>
+    <string name="settings_navigation_mode_floating_bar">மிதப்பது</string>
     <string name="settings_reader_font_size_title">எழுத்து அளவு</string>
     <string name="settings_reader_font_size_subtitle">வாசிப்பில் நூல் உரையின் அளவை மாற்று.</string>
     <string name="settings_reader_line_height_title">வரி இடைவெளி</string>
     <string name="settings_reader_line_height_subtitle">வரிகளுக்கு இடையிலான இடைவெளியைச் சரிசெய்.</string>
     <string name="settings_reader_font_family_title">எழுத்துரு</string>
     <string name="settings_reader_font_family_subtitle">நூல் உரைக்கான இயல்பு எழுத்துரு.</string>
-    <string name="settings_reader_font_family_serif">Serif</string>
-    <string name="settings_reader_font_family_sans">Sans</string>
-    <string name="settings_reader_font_family_mono">Mono</string>
+    <string name="settings_reader_font_family_serif">செரிஃப்</string>
+    <string name="settings_reader_font_family_sans">சான்ஸ்</string>
+    <string name="settings_reader_font_family_mono">மோனோ</string>
     <string name="settings_reader_custom_fonts_title">சொந்த எழுத்துருக்கள்</string>
     <string name="settings_reader_custom_fonts_subtitle">நூல் உரைக்கு எழுத்துருக் கோப்புகளை இறக்குமதி செய்யுங்கள். TTF, OTF, WOFF, WOFF2 ஆதரிக்கப்படும்.</string>
     <string name="settings_reader_custom_fonts_import">எழுத்துருவை இறக்குமதி செய்</string>
@@ -1113,7 +1113,7 @@
     <string name="settings_reader_theme_sky">வானம்</string>
     <string name="settings_reader_theme_rose">ரோஜா</string>
     <string name="settings_reader_theme_dark">இருள்</string>
-    <string name="settings_reader_theme_oled">OLED</string>
+    <string name="settings_reader_theme_oled">அமோலெட்</string>
     <string name="settings_reader_side_margin_title">பக்க ஓரம்</string>
     <string name="settings_reader_side_margin_subtitle">பக்கங்களின் இடமும் வலமும் இடம் விடு.</string>
     <string name="settings_reader_header_gap_title">தலைப்புப் பட்டைக்கு மேல் இடம்</string>
@@ -1191,7 +1191,7 @@
     <string name="settings_finished_percent_subtitle">நூலகத்திலும் புள்ளிவிவரத்திலும் ஒரு நூல் முடிந்ததாகக் கணக்கிடப்படும் முன்னேற்ற விழுக்காடு.</string>
     <string name="settings_reading_auto_sync_pages_title">வாசிக்கும்போது ஒத்திசை</string>
     <string name="settings_reading_auto_sync_pages_subtitle">ஒவ்வொரு N பக்கப் புரட்டலுக்கும் வாசிப்பு இடத்தை ஒத்திசை. நிறுத்த 0.</string>
-    <string name="settings_dynamic_color_title">சுவர்ப்படத்தின் வண்ணங்கள்</string>
+    <string name="settings_dynamic_color_title">மெட்டீரியல் யூ</string>
     <string name="settings_dynamic_color_subtitle">Android 12 மற்றும் அதற்குப் பிந்தையவற்றில் சுவர்ப்பட வண்ணங்களைப் பயன்படுத்து. இ-இங்க் முறையில் பயன்படாது.</string>
     <string name="settings_date_format_title">தேதி வடிவம்</string>
     <string name="settings_date_format_subtitle">செயலி முழுவதும் தேதிகள் எப்படி எழுதப்பட வேண்டும்.</string>
@@ -1199,7 +1199,7 @@
     <string name="settings_date_format_day_first">நாள் முதலில் (4 ஜூலை 2026)</string>
     <string name="settings_date_format_month_first">மாதம் முதலில் (ஜூலை 4, 2026)</string>
     <string name="settings_date_format_iso">ISO (2026-07-04)</string>
-    <string name="settings_start_screen_title">திறக்கும்போது</string>
+    <string name="settings_start_screen_title">இயல்புத் திரை</string>
     <string name="settings_start_screen_subtitle">செயலி திறக்கும் திரை. கடைசி நூலைத் தொடர் என்பது அண்மையில் வாசித்த நூலை மீண்டும் திறக்கும்.</string>
     <string name="settings_start_screen_library">நூலகம்</string>
     <string name="settings_start_screen_last_book">கடைசி நூலைத் தொடர்</string>
@@ -1213,7 +1213,7 @@
     <string name="settings_recently_deleted_retention_90">90 நாட்களுக்குப் பிறகு</string>
     <string name="settings_library_import_title">நூல்களையும் கோப்புறைகளையும் இறக்குமதி செய்</string>
     <string name="settings_library_import_subtitle">EPUB, PDF நூல்களைச் சேருங்கள், அல்லது சாதனத்திலுள்ள கோப்புறையை வருடி நூலகத்தில் சேருங்கள்.</string>
-    <string name="settings_week_start_title">வாரம் தொடங்கும் நாள்</string>
+    <string name="settings_week_start_title">வாரத்தின் முதல் நாள்</string>
     <string name="settings_week_start_subtitle">வாசிப்புச் செயல்பாட்டிலும் வாரப் புள்ளிவிவரத்திலும் வாரத்தின் முதல் நாள்.</string>
     <string name="settings_week_start_sunday">ஞாயிறு</string>
     <string name="settings_week_start_monday">திங்கள்</string>
@@ -1655,9 +1655,9 @@
     <string name="dictionary_part_of_speech_adverb">வினையடை</string>
 
     <!-- App language -->
-    <string name="settings_app_language_title">மொழி</string>
+    <string name="settings_app_language_title">செயலி மொழி</string>
     <string name="settings_app_language_subtitle">Vayana-வின் பட்டியல்கள், செய்திகளின் மொழி. நூல்கள் அவற்றின் சொந்த மொழியிலேயே இருக்கும்.</string>
-    <string name="settings_app_language_system">கைபேசியின் மொழி</string>
+    <string name="settings_app_language_system">கணினி இயல்புநிலை</string>
     <string name="settings_reading_reminder_title">வாசிப்பு நினைவூட்டல்</string>
     <string name="settings_reading_reminder_subtitle">தினசரி வாசிப்பு இலக்கை இன்னும் எட்டாத நாட்களில் ஒரு நினைவூட்டல்.</string>
     <string name="settings_reading_reminder_hour_title">நினைவூட்டல் நேரம்</string>
@@ -2184,4 +2184,5 @@
     <string name="privacy_stored_ocr_remove_confirm">எல்லா ஸ்கேன் நூல்களிலும் அடையாளம் காணப்பட்ட உரையை நீக்கவா? மீண்டும் அடையாளம் காணும் வரை தேடல், தேர்வு, உரக்கப் படித்தல், உரைக் காட்சி அவற்றில் வேலை செய்யாது.</string>
     <string name="privacy_leaves_ocr">GitHub (Tesseract), உரை அடையாளம் காணலுக்கு</string>
     <string name="privacy_leaves_ocr_detail">ஒரு மொழியில் ஸ்கேன் செய்யப்பட்ட நூலை முதல் முறை அடையாளம் காணும்போது, அதன் மாதிரி GitHub-இல் உள்ள Tesseract திட்டத்திலிருந்து பதிவிறக்கப்படும். உங்களைப் பற்றியோ நூலைப் பற்றியோ எதுவும் அனுப்பப்படுவதில்லை; பக்கங்கள் இந்தக் கைப்பேசியில் படிக்கப்படுகின்றன.</string>
+    <string name="settings_theme_mode_amoled">அமோலெட்</string>
 </resources>

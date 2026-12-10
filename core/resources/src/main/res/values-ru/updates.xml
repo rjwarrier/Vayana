@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_updates_section">Обновления</string>
+    <string name="settings_check_updates_title">Проверять обновления при запуске</string>
+    <string name="settings_check_updates_subtitle">Проверять новые версии на GitHub при запуске, не чаще раза в день.</string>
+    <string name="update_available_title">Доступно обновление</string>
+    <string name="update_available_message">Доступна Vayana %1$s. Откройте страницу выпуска, чтобы узнать об изменениях и скачать обновление.</string>
+    <string name="update_view_release">Открыть выпуск</string>
+    <string name="update_later">Позже</string>
+    <string name="settings_check_updates_now">Проверить сейчас</string>
+    <string name="update_checking">Проверка…</string>
+    <string name="update_up_to_date">У вас последняя версия.</string>
+    <string name="update_check_failed">Не удалось проверить обновления. Повторите попытку.</string>
+</resources>

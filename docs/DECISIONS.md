@@ -187,3 +187,65 @@ Store tests of the plain format pin it off, since snapshots written before it st
 ## Reading desk and Library split
 
 Reading desk replaces Library as the first primary navigation destination. Library remains the catalog and its serialized route and shortcuts keep their meaning. Current reading is derived from existing book state across every format, without an active-book limit. The physical timer remains one durable phone/watch session; manual external logs reuse the session ledger and audiobook listening is a subset of duration. Existing explicit Library start preferences are retained. See VAYANA_READING_DESK_IMPLEMENTATION_PLAN.md.
+
+## Settings sliding choices — 10 December 2026
+
+Settings choice lists with two to four options now use an inline pill track and sliding selected surface, following YATA and YAJA. Choices apply immediately; unchanged selections skip writes. Longer lists and numeric/text settings keep their focused editors. Existing keys, search anchors, conditional visibility and page resets remain intact. Each modified short choice retains a Use default action.
+
+The same tabs cover the three automatic-backup frequencies in the custom Backup panel. Imported fonts and language pickers retain their variable-length lists.
+
+Labels are measured at the current font scale and language, use equal-width segments and scroll horizontally when needed. The selected segment is brought into view, including RTL layouts. Standard targets are at least 48 dp and E Ink targets 56 dp; indicator motion follows Vayana's motion preference and snaps on E Ink. Dimensions live in design-system tokens. When an imported reader font overrides the saved built-in family, no built-in segment is selected; tapping any family clears the override through the existing update callback.
+
+Validation: debug app and instrumentation APK builds, settings lint, 38 settings JVM tests and 19 design-system JVM tests passed. Installed the app on the Pixel 9 Pro XL and passed all three device checks: immediate/no-op selection and reset, imported-font replacement, and enlarged-text RTL scrolling. The test APK explicitly uses Espresso 3.7.0 (also used by YAJA); the older transitive version failed on the phone's InputManager API before assertions. Visually inspected the live Appearance controls and confirmed an actual theme selection survived an app restart. Restored the original device-following theme and left the app on Appearance.
+
+## Shared settings wording and Amoled — 10 December 2026
+
+YAJA is the primary wording reference for equivalent settings and options. Existing controls now use its localized terms for System, Font, Sans/Mono, Font Size, Animations, Navigation Mode/Floating, Material You, Default Screen, First Day of Week and App Language. Vayana-specific descriptions and options remain accurate to their behavior; no font families or custom-font controls were added.
+
+Theme adds Amoled as an explicit saved mode, forcing the existing true-black palette without overwriting the user's saved dark variant. The dark-variant row is hidden while Amoled is selected. App chrome, widgets and reader pages following the app theme resolve the new mode consistently; explicit reading themes and E Ink palette rules retain priority. The existing OLED reader option and true-black variant use the same Amoled label. Existing enum names and preference keys are retained.
+
+Validation: debug app and instrumentation builds and settings lint passed. All 270 JVM tests across design system, datastore, settings, reader and app passed, including new black-palette, E Ink, reader-override and saved-mode checks. All three device selector checks passed, with the immediate-selection check extended to Amoled. Installed the updated app on the Pixel 9 Pro XL. Live visual inspection of this wording update was not completed because the phone switched away from Vayana during navigation; no theme change was made in the normal app during this pass.
+
+## Settings E Ink paging controls — 10 December 2026
+
+All settings lists opt out of the floating up/down page buttons, including the settings hub, category pages, storage, About, diagnostics, privacy and data usage. Finger scrolling and hardware page-key handling are retained by the shared list component. Other app lists keep their existing paging controls.
+
+## Dark appearance correction — 10 December 2026
+
+Material You previously ignored Softer dark, making it identical to Standard dark. Both wallpaper-based and built-in palettes now use the same surface treatment: Softer dark lifts surface colors toward the existing foreground while retaining accents and text colors. The previous built-in Softer dark palette lowered the black point; it now raises it as described.
+
+Dark appearance offers only Standard dark and Softer dark. Amoled remains a separate main Theme option; the internal TRUE_BLACK enum is retained for its palette. Dark appearance is hidden for Light, Amoled and E Ink profiles where these variants do not apply. Existing option validation falls back to Standard for a removed legacy TRUE_BLACK suboption.
+
+Validation: app and device-test builds, settings lint and all 81 JVM tests in design system, datastore and settings passed. All four device checks passed, including actual Material You surface-color changes, restoration of Standard dark and absence of Amoled in Dark appearance. Palette checks cover brighter surfaces, unchanged accents/text and minimum text contrast. Installed the updated app on the connected phone.
+
+## Settings selector optimization — 10 December 2026
+
+The sliding pill reads animation state during placement instead of composition, avoiding per-frame recomposition of the selector's labels and semantics. Option labels are remembered against the setting, resources and configuration, preserving locale changes. Automatic scrolling skips its frame wait when the choices already fit and reacts to layout-direction changes when overflow exists. Dark-appearance visibility uses direct enum comparisons instead of allocating a temporary list. Selection, reset, palette and E Ink behavior are unchanged.
+
+Validation: settings lint, app and instrumentation builds, all 39 settings JVM tests and all four device checks passed. Installed the optimized build on the connected phone. These are reductions in avoidable UI work; no timing or frame-rate benchmark was collected.
+
+## Optional release checks — 10 December 2026
+
+About has an opt-in Check for updates on launch switch, with normal settings persistence, search and reset support. Enabled checks run asynchronously when the app starts or returns to the foreground and when the switch is enabled. Successful GitHub latest-stable-release checks are limited to once per day using a local timestamp; failures stay silent and can retry on a later launch. A mutex coalesces overlapping checks, request timeouts and a response-size limit bound network work, and no credentials are sent.
+
+Only a strictly newer numeric version produces an update dialog. Draft and prerelease responses are ignored. View release opens a validated Vayana GitHub release URL; Later dismisses the prompt. Files are not downloaded or installed by the checker. Disabling the switch clears a pending prompt. All new UI strings are translated into the nine supported languages.
+
+Validation: build and settings lint passed, along with 81 JVM tests across datastore, settings and app. Release fixtures cover numeric version ordering, equal/older versions, draft/prerelease rejection, canonical links, the daily limit and clock rollback. All five device checks passed, including toggling the new About switch in isolated state. Installed the app with the new preference left at its default off. The currently published release matches the installed version, so a real newer-release prompt was not available to exercise end to end.
+
+## Manual release checks — 10 December 2026
+
+About → Updates adds Check now, independent of the launch-check switch. A manual request bypasses the daily cache, uses the same serialized release checker and records a successful check for subsequent automatic requests. The checker and version-policy tests now live in core/common so app startup and settings share one implementation.
+
+The button is disabled while checking. Results distinguish up to date, a newer version with a View release action, and a retryable failure. Unsupported or malformed version metadata is treated as an error rather than an up-to-date result. Check now is included in settings search, and its labels and result messages are translated into all nine supported languages.
+
+Validation: app/device-test builds, settings lint, all 88 JVM tests in common, settings and app, and all six device checks passed. Device coverage includes the button with launch checks off, busy/disabled state, up-to-date and failure messages, retry and the release link. Installed the build and ran Check now against GitHub in the normal app: it showed You’re up to date and advanced the last-success timestamp despite a recent automatic check, confirming the manual cache bypass. Visually inspected the Updates panel and retained the user's launch-check setting.
+
+## Update-check optimization and debug pass — 10 December 2026
+
+Automatic startup and foreground events now share one ViewModel job instead of subscribing to the preference repeatedly. The checker lazily initializes only when needed. Automatic and manual consumers share an active network request; cancelling one consumer preserves the others, and cancelling the last one cancels the work. A completed manual check can still be followed by another fresh manual check.
+
+Successful automatic checks retain their daily limit. Failed attempts now wait 15 minutes before another automatic attempt, while Check now bypasses both limits. Cache records include the installed version so a previous version's timestamps do not suppress a new version's first check. Cancelled work cannot record a successful check.
+
+The HTTP path explicitly bypasses connection caches, enforces socket timeouts, a 15-second total deadline and response-size limits, and disconnects the connection when cancelled. Its own deadline is returned as a retryable failure rather than cancelling the caller and leaving the manual UI busy. Tests use controlled responses and blocking streams to cover sharing, cancellation, cleanup, retries, malformed metadata and size/status failures.
+
+Validation: build and settings lint passed, as did all 99 JVM tests in common, settings and app and all six device checks. The update suite includes seven engine concurrency/cache tests, four transport tests and four version-policy tests. Installed the build on the phone. Live Check now returned You’re up to date and advanced the attempt/success timestamps with checked_version=0.97; the user's automatic-check setting was retained.

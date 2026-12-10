@@ -101,6 +101,7 @@ private fun DataUsageScreen(state: DataUsageState?, onBack: () -> Unit, modifier
             return@Scaffold
         }
         PagedLazyColumn(
+            showPageButtons = false,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = Paddings.screenHorizontal,

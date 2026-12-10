@@ -67,20 +67,21 @@ fun VayanaTheme(
     val isDark = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+        ThemeMode.DARK, ThemeMode.AMOLED -> true
     }
     // Monochrome E-Ink stays black and white; color E-Ink follows Material You.
     val useDynamicColor = dynamicColor && !displayProfile.isMonochrome(einkPalette)
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val colorScheme = remember(context, configuration, isDark, useDynamicColor, displayProfile, einkPalette, darkVariant) {
+    val effectiveVariant = themeMode.effectiveDarkVariant(darkVariant)
+    val colorScheme = remember(context, configuration, isDark, useDynamicColor, displayProfile, einkPalette, effectiveVariant) {
         if (useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val scheme = ColorSchemes.dynamic(context, isDark,
-                if (displayProfile == DisplayProfile.E_INK) DarkVariant.STANDARD else darkVariant)
+                if (displayProfile == DisplayProfile.E_INK) DarkVariant.STANDARD else effectiveVariant)
             if (displayProfile == DisplayProfile.E_INK) scheme.copy(surfaceTint = Color.Transparent)
             else scheme
         } else {
-            ColorSchemes.forProfile(displayProfile, isDark, darkVariant, einkPalette)
+            ColorSchemes.forProfile(displayProfile, isDark, effectiveVariant, einkPalette)
         }
     }
     val motionScheme = motionSchemeFor(displayProfile, motionSetting)
@@ -89,7 +90,7 @@ fun VayanaTheme(
         LocalAppDarkTheme provides isDark,
         LocalDisplayProfile provides displayProfile,
         LocalEinkPalette provides einkPalette,
-        LocalDarkVariant provides darkVariant,
+        LocalDarkVariant provides effectiveVariant,
         LocalMotionSetting provides motionSetting,
         LocalDynamicColor provides useDynamicColor,
         LocalDateFormatStyle provides dateFormatStyle,

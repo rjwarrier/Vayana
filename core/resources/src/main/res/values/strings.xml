@@ -1275,9 +1275,10 @@
     <string name="settings_github_transfer_failed">GitHub sync settings transfer failed: %1$s</string>
     <string name="settings_theme_mode_title">Theme</string>
     <string name="settings_theme_mode_subtitle">Choose how the app handles light and dark mode.</string>
-    <string name="settings_theme_mode_system">Use device setting</string>
+    <string name="settings_theme_mode_system">System</string>
     <string name="settings_theme_mode_light">Light</string>
     <string name="settings_theme_mode_dark">Dark</string>
+    <string name="settings_theme_mode_amoled">Amoled</string>
     <string name="settings_display_profile_title">Display profile</string>
     <string name="settings_display_profile_subtitle">Standard screens or a high-contrast e-ink profile.</string>
     <string name="settings_display_profile_standard">Standard</string>
@@ -1289,24 +1290,24 @@
     <string name="settings_eink_audio_features_title">Audio features</string>
     <string name="settings_eink_audio_features_subtitle">Show Read Aloud on this e-ink device. Turn off for devices without audio output.</string>
     <string name="settings_dark_variant_title">Dark appearance</string>
-    <string name="settings_dark_variant_subtitle">Tune dark surfaces for comfort or OLED black.</string>
+    <string name="settings_dark_variant_subtitle">Choose standard dark or softer, lighter surfaces.</string>
     <string name="settings_dark_variant_standard">Standard dark</string>
     <string name="settings_dark_variant_softer">Softer dark</string>
-    <string name="settings_dark_variant_true_black">True black</string>
-    <string name="settings_motion_title">Motion</string>
-    <string name="settings_motion_subtitle">Reduce or remove interface animation.</string>
+    <string name="settings_dark_variant_true_black">Amoled</string>
+    <string name="settings_motion_title">Animations</string>
+    <string name="settings_motion_subtitle">Control motion across the app. Reduced keeps things fluid with less movement.</string>
     <string name="settings_motion_full">Full</string>
     <string name="settings_motion_reduced">Reduced</string>
     <string name="settings_motion_off">Off</string>
-    <string name="settings_navigation_mode_title">Navigation style</string>
+    <string name="settings_navigation_mode_title">Navigation Mode</string>
     <string name="settings_navigation_mode_subtitle">Choose how you move between screens. On tablets, Bottom bar shows the side rail instead.</string>
     <string name="settings_navigation_mode_bottom_bar">Bottom bar</string>
-    <string name="settings_navigation_mode_floating_bar">Floating bar</string>
-    <string name="settings_reader_font_size_title">Font size</string>
+    <string name="settings_navigation_mode_floating_bar">Floating</string>
+    <string name="settings_reader_font_size_title">Font Size</string>
     <string name="settings_reader_font_size_subtitle">Scale book text in the reader.</string>
     <string name="settings_reader_line_height_title">Line height</string>
     <string name="settings_reader_line_height_subtitle">Adjust spacing between lines.</string>
-    <string name="settings_reader_font_family_title">Font family</string>
+    <string name="settings_reader_font_family_title">Font</string>
     <string name="settings_reader_font_family_subtitle">Default typeface for book text.</string>
     <string name="settings_reader_font_family_serif">Serif</string>
     <string name="settings_reader_font_family_sans">Sans</string>
@@ -1328,7 +1329,7 @@
     <string name="settings_reader_theme_sky">Sky</string>
     <string name="settings_reader_theme_rose">Rose</string>
     <string name="settings_reader_theme_dark">Dark</string>
-    <string name="settings_reader_theme_oled">OLED</string>
+    <string name="settings_reader_theme_oled">Amoled</string>
     <string name="settings_reader_side_margin_title">Side margin</string>
     <string name="settings_reader_side_margin_subtitle">Reserve space at the left and right of pages.</string>
     <string name="settings_reader_header_gap_title">Space above header</string>
@@ -1408,7 +1409,7 @@
     <string name="settings_finished_percent_subtitle">Progress percent at which a book counts as finished in the library and statistics.</string>
     <string name="settings_reading_auto_sync_pages_title">Sync while reading</string>
     <string name="settings_reading_auto_sync_pages_subtitle">Sync your reading position every N page turns. 0 to turn off.</string>
-    <string name="settings_dynamic_color_title">Wallpaper colors</string>
+    <string name="settings_dynamic_color_title">Material You</string>
     <string name="settings_dynamic_color_subtitle">Use colors from your wallpaper on Android 12 and later. Also available in color e-ink mode.</string>
     <string name="settings_date_format_title">Date format</string>
     <string name="settings_date_format_subtitle">How dates are written across the app.</string>
@@ -1416,7 +1417,7 @@
     <string name="settings_date_format_day_first">Day first (4 Jul 2026)</string>
     <string name="settings_date_format_month_first">Month first (Jul 4, 2026)</string>
     <string name="settings_date_format_iso">ISO (2026-07-04)</string>
-    <string name="settings_start_screen_title">Open on</string>
+    <string name="settings_start_screen_title">Default Screen</string>
     <string name="settings_start_screen_subtitle">Screen the app opens on. Continue last book reopens the book you read most recently.</string>
     <string name="settings_start_screen_library">Library</string>
     <string name="settings_start_screen_last_book">Continue last book</string>
@@ -1430,7 +1431,7 @@
     <string name="settings_recently_deleted_retention_90">After 90 days</string>
     <string name="settings_library_import_title">Import books &amp; folders</string>
     <string name="settings_library_import_subtitle">Add EPUB or PDF books or scan a folder on your device into your library.</string>
-    <string name="settings_week_start_title">Week starts on</string>
+    <string name="settings_week_start_title">First Day of Week</string>
     <string name="settings_week_start_subtitle">First day of the week in reading activity and weekly stats.</string>
     <string name="settings_week_start_sunday">Sunday</string>
     <string name="settings_week_start_monday">Monday</string>
@@ -1997,9 +1998,9 @@
     <string name="dictionary_part_of_speech_adverb">adv.</string>
 
     <!-- App language -->
-    <string name="settings_app_language_title">Language</string>
+    <string name="settings_app_language_title">App Language</string>
     <string name="settings_app_language_subtitle">Language of Vayana\'s menus and messages. Books keep their own language.</string>
-    <string name="settings_app_language_system">Phone language</string>
+    <string name="settings_app_language_system">System default</string>
     <string name="settings_reading_reminder_title">Reading reminder</string>
     <string name="settings_reading_reminder_subtitle">A nudge on days you haven’t reached your daily reading goal yet.</string>
     <string name="settings_reading_reminder_hour_title">Reminder time</string>
@@ -2361,7 +2362,7 @@
     <string name="settings_section_reminders">Reminders</string>
     <string name="settings_section_theme">Theme &amp; colors</string>
     <string name="settings_section_navigation">Navigation</string>
-    <string name="settings_section_motion">Motion</string>
+    <string name="settings_section_motion">Animations</string>
     <string name="settings_section_display">Display profile</string>
     <string name="settings_section_eink">E-ink</string>
     <string name="settings_section_region">Regional preferences</string>
@@ -2394,8 +2395,8 @@
     <string name="settings_search_language">Language, translation, locale</string>
     <string name="settings_search_profile">Sharing profile, name, seal, share cards</string>
     <string name="settings_search_home_library">Home library, server, connection, offline books</string>
-    <string name="settings_interface_font_title">"Interface font"</string>
+    <string name="settings_interface_font_title">Font</string>
     <string name="settings_interface_font_summary">"Menus, buttons, and app text. Book text uses its own font."</string>
-    <string name="settings_interface_font_android">"Android default"</string>
-    <string name="settings_interface_font_jetbrains">"JetBrains Mono"</string>
+    <string name="settings_interface_font_android">Sans</string>
+    <string name="settings_interface_font_jetbrains">Mono</string>
 </resources>

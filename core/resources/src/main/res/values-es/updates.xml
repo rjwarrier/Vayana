@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_updates_section">Actualizaciones</string>
+    <string name="settings_check_updates_title">Buscar actualizaciones al iniciar</string>
+    <string name="settings_check_updates_subtitle">Busca nuevas versiones en GitHub al iniciar, como máximo una vez al día.</string>
+    <string name="update_available_title">Actualización disponible</string>
+    <string name="update_available_message">Vayana %1$s está disponible. Abre la página de la versión para ver los cambios y descargar la actualización.</string>
+    <string name="update_view_release">Ver versión</string>
+    <string name="update_later">Más tarde</string>
+    <string name="settings_check_updates_now">Comprobar ahora</string>
+    <string name="update_checking">Comprobando…</string>
+    <string name="update_up_to_date">Tienes la última versión.</string>
+    <string name="update_check_failed">No se pudieron comprobar las actualizaciones. Inténtalo de nuevo.</string>
+</resources>

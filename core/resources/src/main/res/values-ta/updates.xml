@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_updates_section">புதுப்பிப்புகள்</string>
+    <string name="settings_check_updates_title">தொடங்கும்போது புதுப்பிப்புகளைச் சரிபார்</string>
+    <string name="settings_check_updates_subtitle">தொடங்கும்போது GitHub-இல் புதிய பதிப்புகளைச் சரிபார், நாளுக்கு ஒருமுறை மட்டும்.</string>
+    <string name="update_available_title">புதுப்பிப்பு உள்ளது</string>
+    <string name="update_available_message">Vayana %1$s கிடைக்கிறது. மாற்றங்களைப் பார்க்கவும் புதுப்பிப்பைப் பதிவிறக்கவும் பதிப்பின் பக்கத்தைத் திறக்கவும்.</string>
+    <string name="update_view_release">பதிப்பைக் காண்க</string>
+    <string name="update_later">பிறகு</string>
+    <string name="settings_check_updates_now">இப்போது சரிபார்</string>
+    <string name="update_checking">சரிபார்க்கிறது…</string>
+    <string name="update_up_to_date">சமீபத்திய பதிப்பைப் பயன்படுத்துகிறீர்கள்.</string>
+    <string name="update_check_failed">புதுப்பிப்புகளைச் சரிபார்க்க முடியவில்லை. மீண்டும் முயலவும்.</string>
+</resources>

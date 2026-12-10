@@ -49,7 +49,7 @@
     <string name="settings_section_reminders">@string/reminder_channel_name</string>
     <string name="settings_section_theme">"Тема и цвета"</string>
     <string name="settings_section_navigation">"Навигация"</string>
-    <string name="settings_section_motion">@string/settings_motion_title</string>
+    <string name="settings_section_motion">Анимации</string>
     <string name="settings_section_display">@string/settings_display_profile_title</string>
     <string name="settings_section_eink">@string/settings_display_profile_eink</string>
     <string name="settings_section_region">"Региональные настройки"</string>
@@ -82,8 +82,8 @@
     <string name="settings_search_language">"Язык и регион, Язык, Language, translation, locale"</string>
     <string name="settings_search_profile">"Профиль для публикаций, Ваше имя и печать для карточек, Sharing profile, name, seal, share cards"</string>
     <string name="settings_search_home_library">"Домашняя библиотека, Библиотека и главный экран, Home library, server, connection, offline books"</string>
-    <string name="settings_interface_font_title">"Шрифт интерфейса"</string>
+    <string name="settings_interface_font_title">Шрифт</string>
     <string name="settings_interface_font_summary">"Меню, кнопки и текст приложения. Текст книг использует отдельный шрифт."</string>
-    <string name="settings_interface_font_android">"По умолчанию в Android"</string>
-    <string name="settings_interface_font_jetbrains">"JetBrains Mono"</string>
+    <string name="settings_interface_font_android">Санс</string>
+    <string name="settings_interface_font_jetbrains">Моно</string>
 </resources>

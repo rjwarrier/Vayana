@@ -10,6 +10,21 @@ import kotlin.test.assertTrue
 
 class SettingsCatalogTest {
     @Test
+    fun amoledHasItsOwnThemeChoiceAndKeepsTheSavedDarkVariant() {
+        assertEquals(listOf(com.vayana.core.designsystem.theme.DarkVariant.STANDARD,
+            com.vayana.core.designsystem.theme.DarkVariant.SOFTER), SettingsRegistry.DarkVariant.options.map { it.value })
+        val settings = SettingsSnapshot(themeMode = com.vayana.core.designsystem.theme.ThemeMode.AMOLED,
+            darkVariant = com.vayana.core.designsystem.theme.DarkVariant.SOFTER)
+        assertEquals(com.vayana.core.designsystem.theme.ThemeMode.entries, SettingsRegistry.ThemeMode.options.map { it.value })
+        assertFalse(SettingsRegistry.DarkVariant.isVisibleFor(settings))
+        assertTrue(SettingsRegistry.DarkVariant.isVisibleFor(settings.copy(themeMode = com.vayana.core.designsystem.theme.ThemeMode.DARK)))
+        assertFalse(SettingsRegistry.DarkVariant.isVisibleFor(settings.copy(themeMode = com.vayana.core.designsystem.theme.ThemeMode.LIGHT)))
+        assertFalse(SettingsRegistry.DarkVariant.isVisibleFor(settings.copy(themeMode = com.vayana.core.designsystem.theme.ThemeMode.DARK,
+            displayProfile = DisplayProfile.E_INK)))
+        assertEquals(com.vayana.core.designsystem.theme.DarkVariant.SOFTER, settings.darkVariant)
+    }
+
+    @Test
     fun outgoingPageCannotConsumeAnIncomingSearchAnchor() {
         val anchor = SettingsRegistry.RecentlyDeletedRetention.key
         assertEquals(null, settingsAnchorFor(SettingsPage.TEXT, SettingsPage.LIBRARY, anchor))

@@ -9,7 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Refresh
@@ -32,10 +30,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -49,9 +43,6 @@ import com.vayana.core.designsystem.tokens.Sizes
 import com.vayana.core.designsystem.tokens.Spacing
 import com.vayana.core.resources.R
 import com.vayana.core.designsystem.theme.asAppDateTime
-import com.vayana.core.designsystem.component.VayanaDropdownMenu
-import com.vayana.core.designsystem.component.VayanaMenuGroup
-import com.vayana.core.designsystem.component.VayanaMenuItem
 import com.vayana.feature.settings.backup.AutomaticBackupFrequency
 import com.vayana.feature.settings.backup.AutomaticBackupState
 import java.text.SimpleDateFormat
@@ -92,7 +83,6 @@ internal fun BackupRestoreCard(
         uri?.let(onChooseAutomaticBackupFolder)
     }
     val working = backupState == BackupUiState.Creating || backupState == BackupUiState.Restoring
-    var frequencyMenuExpanded by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         if (automaticBackup.folderUri != null) {
@@ -194,26 +184,12 @@ internal fun BackupRestoreCard(
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     Text(stringResource(R.string.settings_auto_backup_frequency), modifier = Modifier.fillMaxWidth())
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        FilledTonalButton(
-                            onClick = { frequencyMenuExpanded = true },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(automaticBackup.frequency.labelResource()), modifier = Modifier.weight(1f))
-                            Icon(imageVector = Icons.Outlined.ArrowDropDown, contentDescription = null)
-                        }
-                        VayanaDropdownMenu(
-                            expanded = frequencyMenuExpanded,
-                            onDismissRequest = { frequencyMenuExpanded = false },
-                            groups = listOf(VayanaMenuGroup(AutomaticBackupFrequency.entries.map { frequency ->
-                                VayanaMenuItem(
-                                    label = stringResource(frequency.labelResource()),
-                                    selected = automaticBackup.frequency == frequency,
-                                    onClick = { onSetAutomaticBackupFrequency(frequency) },
-                                )
-                            })),
-                        )
-                    }
+                    SettingsChoiceTabs(
+                        labels = AutomaticBackupFrequency.entries.map { stringResource(it.labelResource()) },
+                        selectedIndex = automaticBackup.frequency.ordinal,
+                        onSelected = { onSetAutomaticBackupFrequency(AutomaticBackupFrequency.entries[it]) },
+                        testTag = "settings-segments-backup-frequency",
+                    )
                 }
                 if (automaticBackup.folderUri != null) {
                     Text(

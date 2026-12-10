@@ -2277,6 +2277,7 @@ internal val SettingsSnapshot.readTheme: ReadTheme
         readerTheme == ReaderTheme.ROSE -> Palette.ReaderRoseBackground.toReadTheme(Palette.ReaderRoseText)
         readerTheme == ReaderTheme.DARK -> Palette.ReaderDarkBackground.toReadTheme(Palette.ReaderDarkText)
         readerTheme == ReaderTheme.OLED -> Palette.ReaderOledBackground.toReadTheme(Palette.ReaderOledText)
+        themeMode == ThemeMode.AMOLED -> Palette.ReaderOledBackground.toReadTheme(Palette.ReaderOledText)
         themeMode == ThemeMode.DARK -> Palette.ReaderDarkBackground.toReadTheme(Palette.ReaderDarkText)
         else -> Palette.ReaderPaperBackground.toReadTheme(Palette.ReaderPaperText)
     }.copy(

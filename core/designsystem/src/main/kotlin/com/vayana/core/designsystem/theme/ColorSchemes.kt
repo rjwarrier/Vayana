@@ -9,6 +9,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import com.vayana.core.designsystem.tokens.Palette
 
 /**
@@ -86,15 +87,7 @@ object ColorSchemes {
     )
 
     /** Raised black point (Design/DESIGN_SPEC.md §1: "softer dark ... raised black point, less pure-black"). */
-    val softerDark: ColorScheme = dark.copy(
-        background = Palette.M3SurfaceContainerLowestDark,
-        surface = Palette.M3SurfaceContainerLowestDark,
-        surfaceContainerLowest = Palette.M3SurfaceContainerLowestDark,
-        surfaceContainerLow = Palette.M3BackgroundDark,
-        surfaceContainer = Palette.M3SurfaceContainerLowDark,
-        surfaceContainerHigh = Palette.M3SurfaceContainerDark,
-        surfaceContainerHighest = Palette.M3SurfaceContainerHighDark,
-    )
+    val softerDark: ColorScheme = dark.withSofterDark()
 
     /** OLED true-black variant. */
     val trueBlack: ColorScheme = dark.withTrueBlack()
@@ -136,12 +129,33 @@ object ColorSchemes {
     val eInkColorLight: ColorScheme = light.copy(surfaceTint = Color.Transparent)
     val eInkColorDark: ColorScheme = dark.copy(surfaceTint = Color.Transparent)
 
-    /** Material You colors from the wallpaper (Android 12+), keeping true black when that dark variant is chosen. */
+    /** Material You accents with the same surface treatment as the built-in dark palette. */
     @RequiresApi(Build.VERSION_CODES.S)
     fun dynamic(context: Context, isDark: Boolean, darkVariant: DarkVariant): ColorScheme {
         if (!isDark) return dynamicLightColorScheme(context)
         val scheme = dynamicDarkColorScheme(context)
-        return if (darkVariant == DarkVariant.TRUE_BLACK) scheme.withTrueBlack() else scheme
+        return applyDarkVariant(scheme, darkVariant)
+    }
+
+    fun applyDarkVariant(scheme: ColorScheme, variant: DarkVariant): ColorScheme = when (variant) {
+        DarkVariant.STANDARD -> scheme
+        DarkVariant.SOFTER -> scheme.withSofterDark()
+        DarkVariant.TRUE_BLACK -> scheme.withTrueBlack()
+    }
+
+    /** Lift each surface while retaining its hue, elevation ordering and accent colors. */
+    private fun ColorScheme.withSofterDark(): ColorScheme {
+        fun lift(color: Color) = lerp(color, onSurface, SofterDarkSurfaceLift)
+        return copy(
+            background = lift(background), surface = lift(surface),
+            surfaceDim = lift(surfaceDim), surfaceBright = lift(surfaceBright),
+            surfaceVariant = lift(surfaceVariant),
+            surfaceContainerLowest = lift(surfaceContainerLowest),
+            surfaceContainerLow = lift(surfaceContainerLow),
+            surfaceContainer = lift(surfaceContainer),
+            surfaceContainerHigh = lift(surfaceContainerHigh),
+            surfaceContainerHighest = lift(surfaceContainerHighest),
+        )
     }
 
     /** Pure-black surfaces for OLED screens, laid over any dark scheme. */
@@ -169,3 +183,5 @@ object ColorSchemes {
         else -> dark
     }
 }
+
+private const val SofterDarkSurfaceLift = 0.06f

@@ -92,6 +92,7 @@ private fun PrivacyScreen(state: PrivacyState?, onBack: () -> Unit, onRemoveReco
             return@Scaffold
         }
         PagedLazyColumn(
+            showPageButtons = false,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = Paddings.screenHorizontal,

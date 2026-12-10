@@ -171,6 +171,7 @@ private fun DiagnosticsScreen(
         },
     ) { innerPadding ->
         PagedLazyColumn(
+            showPageButtons = false,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = Paddings.screenHorizontal,

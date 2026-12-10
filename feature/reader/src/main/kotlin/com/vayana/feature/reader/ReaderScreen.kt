@@ -3535,6 +3535,7 @@ private fun SettingsSnapshot.readerBackgroundColor(): Color = when {
     readerTheme == ReaderTheme.ROSE -> Palette.ReaderRoseBackground
     readerTheme == ReaderTheme.DARK -> Palette.ReaderDarkBackground
     readerTheme == ReaderTheme.OLED -> Palette.ReaderOledBackground
+    themeMode == ThemeMode.AMOLED -> Palette.ReaderOledBackground
     themeMode == ThemeMode.DARK -> Palette.ReaderDarkBackground
     else -> Palette.ReaderPaperBackground
 }

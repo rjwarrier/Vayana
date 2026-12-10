@@ -4,6 +4,7 @@ plugins {
 
 android {
     namespace = "com.vayana.feature.settings"
+    defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 }
 
 tasks.withType<Test>().configureEach {
@@ -27,4 +28,7 @@ dependencies {
     implementation(libs.androidx.documentfile)
     testImplementation(kotlin("test"))
     testImplementation("org.robolectric:robolectric:4.13")
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }

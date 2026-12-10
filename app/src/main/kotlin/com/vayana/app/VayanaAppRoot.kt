@@ -13,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,6 +69,12 @@ fun VayanaAppRoot() {
         if (!settings.onboardingCompleted) {
             OnboardingRoute(modifier = Modifier.fillMaxSize())
             return@VayanaTheme
+        }
+
+        val availableRelease by settingsViewModel.availableRelease.collectAsStateWithLifecycle()
+        LifecycleEventEffect(Lifecycle.Event.ON_START) { settingsViewModel.checkForReleaseUpdate() }
+        if (settings.checkUpdatesOnLaunch) availableRelease?.let {
+            com.vayana.app.updates.ReleaseUpdateDialog(it, settingsViewModel::dismissReleaseUpdate)
         }
 
         val navController = rememberNavController()

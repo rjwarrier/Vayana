@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_updates_section">അപ്‌ഡേറ്റുകൾ</string>
+    <string name="settings_check_updates_title">തുറക്കുമ്പോൾ അപ്‌ഡേറ്റുകൾ പരിശോധിക്കുക</string>
+    <string name="settings_check_updates_subtitle">ആപ്പ് തുറക്കുമ്പോൾ GitHub-ൽ പുതിയ പതിപ്പുകൾ പരിശോധിക്കുക, ദിവസത്തിൽ പരമാവധി ഒരിക്കൽ.</string>
+    <string name="update_available_title">അപ്‌ഡേറ്റ് ലഭ്യമാണ്</string>
+    <string name="update_available_message">Vayana %1$s ലഭ്യമാണ്. മാറ്റങ്ങൾ അറിയാനും അപ്‌ഡേറ്റ് ഡൗൺലോഡ് ചെയ്യാനും പതിപ്പിന്റെ പേജ് തുറക്കുക.</string>
+    <string name="update_view_release">പതിപ്പ് കാണുക</string>
+    <string name="update_later">പിന്നീട്</string>
+    <string name="settings_check_updates_now">ഇപ്പോൾ പരിശോധിക്കുക</string>
+    <string name="update_checking">പരിശോധിക്കുന്നു…</string>
+    <string name="update_up_to_date">ഏറ്റവും പുതിയ പതിപ്പാണ് ഉപയോഗിക്കുന്നത്.</string>
+    <string name="update_check_failed">അപ്‌ഡേറ്റുകൾ പരിശോധിക്കാനായില്ല. വീണ്ടും ശ്രമിക്കുക.</string>
+</resources>

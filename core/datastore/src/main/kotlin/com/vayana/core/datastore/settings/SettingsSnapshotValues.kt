@@ -2,6 +2,7 @@ package com.vayana.core.datastore.settings
 
 /** Current values for registered settings-screen controls; internal structured preferences use observe(). */
 fun SettingsSnapshot.valueFor(setting: Setting<out Any>): Any = when (setting) {
+    SettingsRegistry.CheckUpdatesOnLaunch -> checkUpdatesOnLaunch
     SettingsRegistry.ThemeMode -> themeMode
     SettingsRegistry.InterfaceFont -> interfaceFont
     SettingsRegistry.DisplayProfile -> displayProfile

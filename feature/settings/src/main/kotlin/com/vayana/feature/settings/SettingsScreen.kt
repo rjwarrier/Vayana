@@ -139,6 +139,7 @@ fun SettingsRoute(
     val githubConnectionTestState by viewModel.githubConnectionTestState.collectAsStateWithLifecycle()
     val pendingCloudDeletions by viewModel.pendingCloudDeletions.collectAsStateWithLifecycle()
     val readerFontImportState by viewModel.readerFontImportState.collectAsStateWithLifecycle()
+    val manualUpdateCheck by viewModel.manualUpdateCheck.collectAsStateWithLifecycle()
     val requestNotificationPermission = rememberNotificationPermissionRequest()
     LaunchedEffect(settings.readingReminderEnabled) {
         if (settings.readingReminderEnabled) requestNotificationPermission()
@@ -155,6 +156,8 @@ fun SettingsRoute(
         githubConnectionTestState = githubConnectionTestState,
         pendingCloudDeletions = pendingCloudDeletions,
         readerFontImportState = readerFontImportState,
+        manualUpdateCheck = manualUpdateCheck,
+        onCheckUpdatesNow = viewModel::checkForUpdatesNow,
         onBack = onBack,
         onOpenLibrary = onOpenLibrary,
         onHelpClick = onHelpClick,
@@ -202,6 +205,8 @@ private fun SettingsScreen(
     githubConnectionTestState: GitHubConnectionTestState,
     pendingCloudDeletions: Int,
     readerFontImportState: ReaderFontImportState,
+    manualUpdateCheck: ManualUpdateCheckState,
+    onCheckUpdatesNow: () -> Unit,
     onBack: () -> Unit,
     onOpenLibrary: () -> Unit,
     onHelpClick: () -> Unit,
@@ -279,7 +284,9 @@ private fun SettingsScreen(
                         Text(stringResource(R.string.settings_tablet_select_category), style = MaterialTheme.typography.titleMedium)
                     }
                 } else hub(padding)
-                SettingsPage.ABOUT -> SettingsAboutDetail(padding, pageStates.getValue(page))
+                SettingsPage.ABOUT -> SettingsAboutDetail(padding, pageStates.getValue(page), settings.checkUpdatesOnLaunch,
+                    onCheckedChange = { onUpdate(SettingsRegistry.CheckUpdatesOnLaunch.asAny(), it) },
+                    manualUpdateCheck = manualUpdateCheck, onCheckNow = onCheckUpdatesNow)
                 SettingsPage.STORAGE -> SettingsStorageDetail(padding, pageStates.getValue(page), onDataUsageClick, onPrivacyClick) {
                     openPage(SettingsPage.LIBRARY, SettingsRegistry.RecentlyDeletedRetention.key)
                     returnPage = SettingsPage.STORAGE
@@ -586,6 +593,7 @@ private fun SettingsHub(
         }.filterNot { it.page in pageMatches && it.title == it.page.title }
     }
     PagedLazyColumn(
+        showPageButtons = false,
         modifier = Modifier.fillMaxSize(),
         state = state,
         contentPadding = settingsContentPadding(contentPadding),
@@ -659,7 +667,7 @@ private fun SettingsStorageDetail(
     onPrivacyClick: () -> Unit,
     onRetentionClick: () -> Unit,
 ) {
-    PagedLazyColumn(state = state, contentPadding = settingsContentPadding(contentPadding)) {
+    PagedLazyColumn(showPageButtons = false, state = state, contentPadding = settingsContentPadding(contentPadding)) {
         item {
             SettingsContentContainer {
                 Column {
@@ -728,6 +736,7 @@ private fun SettingsPageDetail(
         }
     }
     PagedLazyColumn(
+        showPageButtons = false,
         modifier = Modifier.fillMaxSize(),
         state = state,
         contentPadding = settingsContentPadding(contentPadding),
@@ -745,7 +754,10 @@ private fun SettingsPageDetail(
                 val setting = section.settings[index]
                 SettingsContentContainer {
                     SettingsConnectedSurface(index, section.settings.size, highlighted = highlightedKey == setting.key) {
-                        SettingRow(setting, settings.valueFor(setting), onUpdate, onEdit)
+                        SettingRow(
+                            setting, settings.valueFor(setting), onUpdate, onEdit, onReset,
+                            reselectCurrentChoice = setting == SettingsRegistry.ReaderFontFamily && settings.readerCustomFontId != null,
+                        )
                     }
                 }
             }
@@ -1048,6 +1060,7 @@ internal fun Setting<out Any>.asAny(): Setting<Any> = this as Setting<Any>
 private fun Setting<out Any>.searchTokens(resources: Resources): String {
     // Title, subtitle and keywords are resources, so settings search works in the reader's language.
     val keywords: Int? = when (this) {
+        SettingsRegistry.CheckUpdatesOnLaunch -> R.string.settings_check_updates_now
         SettingsRegistry.ThemeMode -> R.string.settings_search_keywords_theme_mode
         SettingsRegistry.DisplayProfile -> R.string.settings_search_keywords_display_profile
         SettingsRegistry.EinkAudioFeatures -> R.string.settings_search_keywords_eink_audio_features

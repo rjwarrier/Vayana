@@ -57,6 +57,9 @@ class SettingsPageResetTest {
             assertEquals(45, states.last().dailyReadingGoalMinutes)
             assertTrue(states.last().onboardingCompleted)
             assertEquals("imported-font", store.data.first()[customKey])
+            repository.update(SettingsRegistry.ThemeMode, ThemeMode.AMOLED)
+            assertEquals("AMOLED", store.data.first()[stringPreferencesKey(SettingsRegistry.ThemeMode.key)])
+            assertEquals(ThemeMode.AMOLED, DataStoreSettingsRepository(store).snapshot.first().themeMode)
         } finally {
             job.cancelAndJoin()
             file.delete()

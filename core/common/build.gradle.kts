@@ -13,5 +13,7 @@ dependencies {
     implementation("javax.inject:javax.inject:1")
 
     testImplementation(kotlin("test"))
+    testImplementation(libs.org.json)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation("org.robolectric:robolectric:4.13")
 }

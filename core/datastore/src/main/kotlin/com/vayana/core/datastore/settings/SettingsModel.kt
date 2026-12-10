@@ -95,6 +95,7 @@ data class ImportedFont(
 
 data class SettingsSnapshot(
     val onboardingCompleted: Boolean = false,
+    val checkUpdatesOnLaunch: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val interfaceFont: InterfaceFont = InterfaceFont.JETBRAINS_MONO,
     val displayProfile: DisplayProfile = DisplayProfile.STANDARD,
@@ -234,6 +235,10 @@ enum class RecentlyDeletedRetention(val days: Int) { FOREVER(0), DAYS_7(7), DAYS
 enum class WeekStart(val day: DayOfWeek) { SUNDAY(DayOfWeek.SUNDAY), MONDAY(DayOfWeek.MONDAY) }
 
 object SettingsRegistry {
+    val CheckUpdatesOnLaunch = BooleanSetting(
+        "app.check_updates_on_launch", false,
+        R.string.settings_check_updates_title, R.string.settings_check_updates_subtitle, SettingsGroup.APPEARANCE,
+    )
     val ThemeMode: ChoiceSetting<com.vayana.core.designsystem.theme.ThemeMode> =
         ChoiceSetting<com.vayana.core.designsystem.theme.ThemeMode>(
         key = "appearance.theme_mode",
@@ -245,6 +250,7 @@ object SettingsRegistry {
             ChoiceOption(com.vayana.core.designsystem.theme.ThemeMode.SYSTEM, R.string.settings_theme_mode_system),
             ChoiceOption(com.vayana.core.designsystem.theme.ThemeMode.LIGHT, R.string.settings_theme_mode_light),
             ChoiceOption(com.vayana.core.designsystem.theme.ThemeMode.DARK, R.string.settings_theme_mode_dark),
+            ChoiceOption(com.vayana.core.designsystem.theme.ThemeMode.AMOLED, R.string.settings_theme_mode_amoled),
         ),
     )
     val InterfaceFont: ChoiceSetting<com.vayana.core.designsystem.theme.InterfaceFont> = ChoiceSetting(
@@ -291,7 +297,6 @@ object SettingsRegistry {
         options = listOf<ChoiceOption<com.vayana.core.designsystem.theme.DarkVariant>>(
             ChoiceOption(com.vayana.core.designsystem.theme.DarkVariant.STANDARD, R.string.settings_dark_variant_standard),
             ChoiceOption(com.vayana.core.designsystem.theme.DarkVariant.SOFTER, R.string.settings_dark_variant_softer),
-            ChoiceOption(com.vayana.core.designsystem.theme.DarkVariant.TRUE_BLACK, R.string.settings_dark_variant_true_black),
         ),
     )
     val Motion: ChoiceSetting<com.vayana.core.designsystem.theme.MotionSetting> =
@@ -980,6 +985,7 @@ object SettingsRegistry {
         R.string.desk_read_next_count, R.string.desk_read_next_count_summary, SettingsGroup.LIBRARY, 1..5, 1)
 
     val all: List<Setting<out Any>> = listOf(
+        CheckUpdatesOnLaunch,
         ThemeMode,
         InterfaceFont,
         DarkVariant,
