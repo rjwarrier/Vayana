@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="com.mj.kelvi.permission.READ_USAGE_STATS" />
 
     <permission
         android:name="com.vayana.app.permission.SEND_READING_WIDGET_UPDATE"
@@ -16,6 +17,7 @@
 
     <!-- Read aloud: Android 11+ only lets the app bind to text-to-speech engines it declares it looks for. -->
     <queries>
+        <package android:name="com.mj.kelvi" />
         <!-- Home Library: package visibility to query its catalog and open books in it. -->
         <package android:name="com.mj.homelibrary" />
         <package android:name="com.rj.batterywidget" />

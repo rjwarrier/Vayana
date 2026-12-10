@@ -150,6 +150,7 @@ dependencies {
     implementation(project(":core:datastore"))
     implementation(project(":core:diagnostics"))
     implementation(project(":core:homelibrary"))
+    implementation(project(":core:kelvi"))
     implementation(project(":core:sync"))
 
     implementation(project(":feature:library"))

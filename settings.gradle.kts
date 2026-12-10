@@ -34,6 +34,7 @@ include(":core:filesystem")
 include(":core:sync")
 include(":core:diagnostics")
 include(":core:homelibrary")
+include(":core:kelvi")
 
 include(":feature:library")
 include(":feature:reader")

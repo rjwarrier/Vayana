@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var shortcutRequests: ShortcutRequests
     @Inject lateinit var gutenbergCacheWarmer: GutenbergCacheWarmer
     @Inject lateinit var homeLibrarySync: HomeLibrarySync
+    @Inject lateinit var kelviSync: com.vayana.core.kelvi.KelviSync
     @Inject lateinit var physicalReadingTimer: PhysicalReadingTimerController
     @Inject lateinit var physicalReadingTimerNotification: PhysicalReadingTimerNotification
 
@@ -93,6 +94,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Back in front: pick up anything Home Library changed meanwhile (a cheap /info check first).
         homeLibrarySync.onForeground()
+        kelviSync.onForeground()
     }
 
     // The hardware page buttons of an e-reader page the list on screen. Only while such a list exists: the reader turns
