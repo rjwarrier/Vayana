@@ -223,6 +223,47 @@ assert(fresh.reading_timer==nil,"Waking while browsing counted library time as r
 fresh:onReadingResumed();now=now+20
 local wake_record=ReadingTime.checkpoint(fresh.reading_timer,now,true,false)
 assert(wake_record.durationSeconds==20,"Sleep time entered the reading session")
+-- Brief lid closes keep the displayed session; two minutes asleep ends it.
+do
+ local id=fresh.reading_timer.session.syncId
+ local epoch=fresh.status_epoch or 0
+ fresh:onSuspend()
+ local saved=data.reading_time_queue[id].session.durationSeconds
+ local today=fresh:todaySeconds(now)
+ assert(saved==20 and today>=saved,"Sleep lost credited reading time")
+ assert(fresh:sessionSeconds(now)==saved,"Sleep discarded the session before the grace period")
+ assert((fresh.status_epoch or 0)>epoch,"Sleep left cached session time visible")
+ now=now+10;fresh:onResume()
+ assert(fresh:sessionSeconds(now)==saved and fresh:todaySeconds(now)==today,
+  "A ten-second lid close reset the session or counted sleep time")
+ assert(fresh.reading_timer.session.syncId~=id,"Wake reused the previous reading session")
+ now=now+30;page=page+1;fresh:onPageUpdate(page)
+ assert(fresh:sessionSeconds(now)==saved+30,"Brief sleep lost earlier reading or added sleep time")
+ fresh:onSuspend();local before=fresh:sessionSeconds(now)
+ now=now+119;fresh:onResume()
+ assert(fresh:sessionSeconds(now)==before,"Sleep under two minutes reset the session")
+ fresh:onSuspend();today=fresh:todaySeconds(now);epoch=fresh.status_epoch or 0
+ now=now+120;fresh:onResume()
+ assert(fresh:sessionSeconds(now)==0 and fresh:todaySeconds(now)==today,
+  "Two-minute sleep did not reset the session while preserving today's reading")
+ assert((fresh.status_epoch or 0)>epoch,"Wake left cached session time visible")
+ now=now+30;page=page+1;fresh:onPageUpdate(page)
+ assert(fresh:sessionSeconds(now)==30,"New session includes reading from before the buffer")
+ fresh:onSuspend();now=now+86400;fresh:onResume()
+ assert(fresh:sessionSeconds(now)==0 and fresh:todaySeconds(now)==0,
+  "Next-day wake carried over yesterday's reading")
+ now=now+20;page=page+1;fresh:onPageUpdate(page)
+ assert(fresh:sessionSeconds(now)==20 and fresh:todaySeconds(now)==20,
+  "Next-day reading continued the previous session")
+ assert(data.reading_time_queue[id].session.durationSeconds==saved,"Reset lost pending history")
+ data.reading_sleep_buffer=300
+ fresh:onSuspend();local before=fresh:sessionSeconds(now);now=now+120;fresh:onResume()
+ assert(fresh:sessionSeconds(now)==before,"Configured five-minute buffer was ignored")
+ data.reading_sleep_buffer=0
+ fresh:onSuspend();fresh:onResume()
+ assert(fresh:sessionSeconds(now)==0,"Immediate reset option was ignored")
+ data.reading_sleep_buffer=nil
+end
 -- Waking the Kindle and leaving the book open counts nothing, now or when it sleeps again.
 fresh:onSuspend();now=now+60;fresh:onResume()
 assert(fresh.reading_timer,"Waking did not restart the reading timer")

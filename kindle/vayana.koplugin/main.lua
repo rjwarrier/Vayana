@@ -222,6 +222,31 @@ function Vayana:lastSyncText()
     return "Last sync " .. os.date("%d %b %H:%M", last)
 end
 
+-- Resolve saved source positions against the current layout: font, orientation and view
+-- changes can move an EPUB position to a different screen page. Never move the reader.
+function Vayana:quickPanelPages(binding)
+    local document=self.ui.document
+    if not document then return end
+    local fixed=document.info and document.info.has_pages or binding and binding.format=="PDF"
+    local ok,current=pcall(function()
+        if fixed then return tonumber(self.ui.paging:getLastProgress()) end
+        return document:getCurrentPage()
+    end)
+    if not ok or type(current)~="number" or current<1 or current~=current then current=nil end
+    local synced
+    if binding and binding.last_synced_cfi then
+        local resolved,page=pcall(function()
+            local count=document:getPageCount()
+            if fixed then return CFI.pdfPage(binding.last_synced_cfi,count) end
+            return CFI.pageFor(binding.last_synced_cfi,count,function(number)
+                return document:getPageEPubCFI(number)
+            end)
+        end)
+        if resolved and type(page)=="number" then synced=page end
+    end
+    return current,synced
+end
+
 function Vayana:quickPanel()
     local ButtonDialog = require("ui/widget/buttondialog")
     local binding = self.ui.document and self:currentBinding()
@@ -238,6 +263,14 @@ function Vayana:quickPanel()
         lines[#lines + 1] = line
     elseif reading then
         lines[#lines + 1] = "This book was not opened from the Vayana library."
+    end
+    if reading then
+        local current,synced=self:quickPanelPages(binding)
+        if binding then
+            lines[#lines+1]="Last synced page: "..(synced and string.format("%.0f",synced)
+                or (binding.last_synced_cfi and "Unavailable" or "Not synced yet"))
+        end
+        lines[#lines+1]="Current page: "..(current and string.format("%.0f",current) or "Unavailable")
     end
     local buttons = {}
     if binding then
@@ -261,6 +294,7 @@ function Vayana:quickPanel()
         { text = "Vayana library", callback = action(function() self:browse() end) },
         { text = "Close", callback = function() UIManager:close(panel); resume() end },
     }
+    buttons=self:customizeQuickButtons(buttons)
     panel = ButtonDialog:new{ title = table.concat(lines, "\n"), title_align = "center",
         tap_close_callback = resume, buttons = buttons }
     UIManager:show(panel)
@@ -426,6 +460,7 @@ function Vayana:settingsItems()
             callback = function() self:toggleGoodreads() end },
         { text_func = function() return self:readingLightLabel() end, sub_item_table_func = function() return self:readingLightMenu() end },
         { text = "Status bar", sub_item_table_func = function() return self:statusMenu() end },
+        { text = "Customization", sub_item_table_func = function() return self:customizationMenu() end },
         { text = "Hold top-right corner opens Vayana", keep_menu_open = true,
             enabled_func = function() return self:gestureManager() ~= nil end,
             checked_func = function() return self:cornerShortcutOn() end,
@@ -1615,11 +1650,229 @@ local STATUS_ITEMS={
     {key="status_today",default="bottom",label="Today's reading",timed=true,
         text=function(self,now)return "Today "..shortMinutes(self:todaySeconds(now))end},
     {key="status_sync",default="bottom",label="Sync state",text=function(self)return self:statusSync()end},
+    {key="status_pages_read",default="off",label="Pages read this session",text=function(self)return self:readingProgressText("read")end},
+    {key="status_percent",default="off",label="Reading percentage",text=function(self)return self:readingProgressText("percent")end},
+    {key="status_remaining",default="off",label="Pages remaining",text=function(self)return self:readingProgressText("remaining")end},
 }
 local STATUS_PLACES={top="top",bottom="bottom",off="off"}
 
+function Vayana:resetSessionProgress()
+    local ok,locator=pcall(self.capturePosition,self)
+    self.session_start_locator=ok and locator or nil
+end
+
+function Vayana:readingProgressText(kind)
+    local binding=self:currentBinding()
+    local current,start=self:quickPanelPages(binding and {format=binding.format,last_synced_cfi=self.session_start_locator})
+    local ok,count=pcall(function()return self.ui.document:getPageCount()end)
+    if not current or not ok or type(count)~="number" or count<1 then return "" end
+    if kind=="read" then return string.format("Read %.0fp",math.max(0,current-(start or current))) end
+    if kind=="remaining" then return string.format("%.0fp left",math.max(0,count-current)) end
+    local captured,_,fraction=pcall(self.capturePosition,self)
+    return string.format("%.0f%%",100*(captured and type(fraction)=="number" and fraction or current/count))
+end
+
+function Vayana:statusItemText(item,now)
+    local text
+    local style=self.settings:readSetting("status_labels","default")
+    if item.key=="status_session" or item.key=="status_today" then
+        local seconds=item.key=="status_session" and self:sessionSeconds(now) or self:todaySeconds(now)
+        text=(item.key=="status_today" and "Today " or "")..shortMinutes(seconds)
+        if self.settings:readSetting("status_hide_zero",false) and seconds<60 then return "" end
+        if style=="full" then text=(item.key=="status_session" and "Session " or "Today ")..shortMinutes(seconds)
+        elseif style=="compact" then text=(item.key=="status_session" and "S " or "T ")..shortMinutes(seconds) end
+    else
+        text=item.text(self,now)
+        if item.key=="status_sync" and text=="" and self.settings:readSetting("status_show_synced",false) then text=self:idleSyncText() end
+    end
+    return text
+end
+
+function Vayana:idleSyncText()
+    if not session then return "Not connected" end
+    local binding=self:currentBinding()
+    local repository=binding and (binding.repository or self.settings:readSetting("repository_key"))
+    local positions=self.settings:readSetting("position_queue",{})
+    local times=self.settings:readSetting("reading_time_queue",{})
+    local file=self.ui.document and self.ui.document.file
+    if type(positions)=="table" and file and positions[file] then return "Pending sync" end
+    if type(times)=="table" then
+        for _,entry in pairs(times)do if entry.repository==repository then return "Pending sync" end end
+    end
+    if binding and not binding.last_synced_cfi then return "Not synced yet" end
+    return "Synced"
+end
+
+local QUICK_BUTTONS={"Sync now","Resume cloud position","Sync status","Sync library","Vayana settings",
+    "Screenshot","Light","Exit KOReader","Vayana library"}
+local function quickKey(text)return (text=="Light on" or text=="Light off") and "Light" or text end
+
+function Vayana:customizeQuickButtons(rows)
+    local order=self.settings:readSetting("quick_button_order")
+    local hidden=self.settings:readSetting("quick_button_hidden",{})
+    if type(hidden)~="table" then hidden={} end
+    if type(order)~="table" and next(hidden)==nil then return rows end
+    local available,keys,seen={},{},{}
+    for _,row in ipairs(rows)do for _,button in ipairs(row)do
+        local key=quickKey(button.text);available[key]=button;keys[#keys+1]=key
+    end end
+    local result,row={},{}
+    local function add(key)
+        if key=="Close" or seen[key] then return end
+        seen[key]=true
+        -- Keep Settings reachable even when every optional action is hidden.
+        if available[key] and (not hidden[key] or key=="Vayana settings") then
+            row[#row+1]=available[key]
+            if #row==2 then result[#result+1]=row;row={} end
+        end
+    end
+    for _,key in ipairs(type(order)=="table" and order or {})do add(key)end
+    for _,key in ipairs(keys)do add(key)end
+    if #row>0 then result[#result+1]=row end
+    result[#result+1]={available.Close}
+    return result
+end
+
+function Vayana:saveCustomization(key,value)
+    self.settings:saveSetting(key,value);self.settings:flush()
+    self.status_epoch=(self.status_epoch or 0)+1
+    self:installStatusItems()
+end
+
+function Vayana:customizationChoices(key,default,options)
+    local items={}
+    for _,option in ipairs(options)do
+        local value,label=option[1],option[2]
+        items[#items+1]={text=label,checked_func=function()return self.settings:readSetting(key,default)==value end,
+            callback=function()self:saveCustomization(key,value)end}
+    end
+    return items
+end
+
+local CUSTOM_DEFAULTS={status_labels="default",status_separator="default",status_hide_zero=false,status_show_synced=false,
+    reading_sleep_buffer=120,status_session="top",status_today="bottom",status_sync="bottom",
+    status_pages_read="off",status_percent="off",status_remaining="off"}
+local CUSTOM_TABLES={"status_order_top","status_order_bottom","quick_button_order","quick_button_hidden"}
+local function copyCustomization(value)
+    if type(value)~="table" then return value end
+    local result={};for k,v in pairs(value)do result[k]=copyCustomization(v)end;return result
+end
+
+function Vayana:applyCustomizationPreset(name)
+    local saved=self.settings:readSetting("custom_preset_"..name)
+    if type(saved)~="table" then
+        saved=copyCustomization(CUSTOM_DEFAULTS)
+        if name=="minimal" then saved.status_today="off";saved.status_hide_zero=true
+        else saved.status_pages_read="bottom";saved.status_percent="bottom";saved.status_remaining="bottom";saved.status_labels="compact" end
+    end
+    for key,default in pairs(CUSTOM_DEFAULTS)do
+        local value=saved[key];if value==nil then value=default end
+        self.settings:saveSetting(key,value)
+    end
+    for _,key in ipairs(CUSTOM_TABLES)do self.settings:saveSetting(key,copyCustomization(saved[key]))end
+    self.settings:flush();self.status_epoch=(self.status_epoch or 0)+1;self:installStatusItems()
+end
+
+function Vayana:saveCustomizationPreset(name)
+    local saved={}
+    for key,default in pairs(CUSTOM_DEFAULTS)do saved[key]=self.settings:readSetting(key,default)end
+    for _,key in ipairs(CUSTOM_TABLES)do saved[key]=copyCustomization(self.settings:readSetting(key))end
+    self.settings:saveSetting("custom_preset_"..name,saved);self.settings:flush()
+end
+
+function Vayana:customizationMenu()
+    local items={
+        {text="Text labels",sub_item_table=self:customizationChoices("status_labels","default",{{"default","Default"},{"full","Full labels"},{"compact","Short labels"}})},
+        {text="Vayana item separators",sub_item_table=self:customizationChoices("status_separator","default",{{"default","Follow KOReader"},{" · ","Dots"},{" | ","Vertical lines"},{"  ","Spaces"}})},
+        {text="Sleep buffer",sub_item_table=self:customizationChoices("reading_sleep_buffer",120,{{0,"Reset immediately"},{30,"30 seconds"},{120,"2 minutes"},{300,"5 minutes"},{600,"10 minutes"}})},
+    }
+    for _,option in ipairs({{"status_hide_zero","Hide reading time below one minute"},{"status_show_synced","Show Synced when nothing is pending"}})do
+        local key,label=option[1],option[2]
+        items[#items+1]={text=label,checked_func=function()return self.settings:readSetting(key,false)end,
+            callback=function()self:saveCustomization(key,not self.settings:readSetting(key,false))end}
+    end
+    local buttons={}
+    for _,label in ipairs(QUICK_BUTTONS)do
+        local key=label
+        buttons[#buttons+1]={text=label,enabled=label~="Vayana settings",
+            checked_func=function()local h=self.settings:readSetting("quick_button_hidden",{});return type(h)~="table" or not h[key]end,
+            callback=function()
+                local hidden=copyCustomization(self.settings:readSetting("quick_button_hidden",{}))
+                if type(hidden)~="table" then hidden={}end
+                hidden[key]=not hidden[key];self:saveCustomization("quick_button_hidden",hidden)
+            end}
+    end
+    table.insert(buttons,1,{text="Arrange buttons",callback=function()
+        local list,seen={},{}
+        local saved=self.settings:readSetting("quick_button_order",{})
+        local valid={};for _,key in ipairs(QUICK_BUTTONS)do valid[key]=true end
+        for _,source in ipairs({type(saved)=="table" and saved or {},QUICK_BUTTONS})do
+            for _,key in ipairs(source)do if valid[key] and not seen[key] then seen[key]=true;list[#list+1]={text=key,label=key}end end
+        end
+        UIManager:show(require("ui/widget/sortwidget"):new{title="Arrange quick-panel buttons",item_table=list,callback=function()
+            local order={};for _,item in ipairs(list)do order[#order+1]=item.label end
+            self:saveCustomization("quick_button_order",order)
+        end})
+    end})
+    items[#items+1]={text="Quick-panel buttons",sub_item_table=buttons}
+    items[#items+1]={text="Reading progress items",sub_item_table_func=function()return {
+        {text="Top bar",sub_item_table=self:vayanaStatusToggles("top")},
+        {text="Bottom bar",sub_item_table=self:vayanaStatusToggles("bottom")}}end}
+    local presets={}
+    for _,option in ipairs({{"minimal","Minimal"},{"stats","Reading stats"}})do
+        local key,label=option[1],option[2]
+        presets[#presets+1]={text="Apply "..label,callback=function()self:applyCustomizationPreset(key)end}
+        presets[#presets+1]={text="Save current as "..label,callback=function()self:saveCustomizationPreset(key)end}
+    end
+    items[#items+1]={text="Presets",sub_item_table=presets}
+    return items
+end
+
 function Vayana:statusPlace(item)
     return STATUS_PLACES[self.settings:readSetting(item.key,item.default)] or item.default
+end
+
+function Vayana:orderedStatusItems(place)
+    local items,seen,bykey={},{},{}
+    for _,item in ipairs(STATUS_ITEMS)do bykey[item.key]=item end
+    local saved=self.settings:readSetting("status_order_"..place)
+    if type(saved)=="table" then
+        for _,key in ipairs(saved)do
+            local item=bykey[key]
+            if item and not seen[key] then
+                seen[key]=true
+                if self:statusPlace(item)==place then items[#items+1]=item end
+            end
+        end
+    end
+    for _,item in ipairs(STATUS_ITEMS)do
+        if not seen[item.key] and self:statusPlace(item)==place then items[#items+1]=item end
+    end
+    return items
+end
+
+function Vayana:arrangeStatusItems(place)
+    local items={}
+    for _,item in ipairs(self:orderedStatusItems(place))do items[#items+1]={text=item.label,label=item.key}end
+    if #items<2 then return end
+    local SortWidget=require("ui/widget/sortwidget")
+    UIManager:show(SortWidget:new{
+        title="Arrange Vayana items · "..(place=="top" and "Top bar" or "Bottom bar"),
+        item_table=items,
+        callback=function()
+            local order={}
+            for _,item in ipairs(items)do order[#order+1]=item.label end
+            self.settings:saveSetting("status_order_"..place,order)
+            self.settings:flush()
+            self:installStatusItems()
+        end,
+    })
+end
+
+function Vayana:statusOrderMenuItem(place)
+    return {text="Arrange Vayana items",keep_menu_open=true,
+        enabled_func=function()return #self:orderedStatusItems(place)>1 end,
+        callback=function()self:arrangeStatusItems(place)end}
 end
 
 -- KOReader's top bar ("Alt status bar"): the EPUB engine's status line, in page mode only. It is
@@ -1718,7 +1971,12 @@ function Vayana:installStatusItems()
     self:removeStatusItems()
     if not self:currentBinding() then return end
     local footer=self.ui.view and self.ui.view.footer
-    for _,item in ipairs(STATUS_ITEMS)do
+    local separator=self.settings:readSetting("status_separator","default")
+    local custom=separator==" · " or separator==" | " or separator=="  "
+    local groups={top={},bottom={}}
+    local ordered=self:orderedStatusItems("top")
+    for _,item in ipairs(self:orderedStatusItems("bottom"))do ordered[#ordered+1]=item end
+    for _,item in ipairs(ordered)do
         local where=self:statusPlace(item)
         if where=="top" and not self:headerAvailable() then where="bottom" end
         -- KOReader asks for the text on every bar redraw (page turns, the clock each minute, menus,
@@ -1731,24 +1989,42 @@ function Vayana:installStatusItems()
             if item.timed and cached and cached_epoch==self.status_epoch and now>=cached_at and now-cached_at<60 then
                 text=cached
             else
-                local ok,value=pcall(item.text,self,now)
+                local ok,value=pcall(self.statusItemText,self,item,now)
                 text=ok and value or ""
                 if item.timed then cached,cached_epoch,cached_at=text,self.status_epoch,now end
             end
             -- KOReader spaces top-bar items only when it shows the page number or count; otherwise
             -- Vayana's text would run into the next item or the percentage ("3m45%").
-            if where=="top" and text~="" then
+            if where=="top" and text~="" and not custom then
                 local listener=self.ui.crelistener
                 if not (listener and (listener.page_number==1 or listener.page_count==1)) then text=text.."  " end
             end
             return text
         end
-        if where=="top" then
+        if custom and groups[where] then
+            groups[where][#groups[where]+1]=fn
+        elseif where=="top" then
             self.ui.crelistener:addAdditionalHeaderContent(fn)
             self.status_funcs[#self.status_funcs+1]={where=where,fn=fn}
         elseif where=="bottom" and footer and footer.addAdditionalFooterContent then
             footer:addAdditionalFooterContent(fn)
             self.status_funcs[#self.status_funcs+1]={where=where,fn=fn}
+        end
+    end
+    if custom then
+        for _,where in ipairs({"top","bottom"})do
+            local functions=groups[where]
+            if #functions>0 then
+                local fn=function()
+                    local texts={}
+                    for _,get in ipairs(functions)do local text=get();if text and text~="" then texts[#texts+1]=text end end
+                    local text=table.concat(texts,separator)
+                    return where=="top" and text~="" and text.."  " or text
+                end
+                if where=="top" then self.ui.crelistener:addAdditionalHeaderContent(fn)
+                elseif footer and footer.addAdditionalFooterContent then footer:addAdditionalFooterContent(fn)end
+                self.status_funcs[#self.status_funcs+1]={where=where,fn=fn}
+            end
         end
     end
     local ok,text=pcall(self.statusSync,self)
@@ -1820,22 +2096,27 @@ end
 function Vayana:koreaderFooterMenus()
     local footer=self.ui and self.ui.view and self.ui.view.footer
     if type(footer)~="table" or not footer.addToMainMenu or not footer.textOptionTitles then return nil,nil end
-    local ok,items,progress=pcall(function()
+    local ok,items,progress,arrange=pcall(function()
         local menu={}
         footer:addToMainMenu(menu)
         local first=footer:textOptionTitles("page_progress")
-        local progress_title,items,progress=koreaderText("Progress bar")
+        local progress_title,items,progress,arrange=koreaderText("Progress bar")
         for _,entry in ipairs(menu.status_bar and menu.status_bar.sub_item_table or {})do
             local list=entry.sub_item_table
             if type(list)=="table" and type(list[1])=="table" then
                 if not items and list[1].text_func and list[1].text_func()==first then items=list
                 elseif not progress and entry.text==progress_title then progress={text=entry.text,sub_item_table=list} end
             end
+            if entry.text==koreaderText("Configure items") and type(list)=="table" then
+                for _,option in ipairs(list)do
+                    if option.text==koreaderText("Arrange items in status bar") then arrange=option;break end
+                end
+            end
         end
-        return items,progress
+        return items,progress,arrange
     end)
     if not ok then return nil,nil end
-    return items,progress
+    return items,progress,arrange
 end
 
 -- KOReader's own top bar (Alt status bar) items, from its own menu, without its About entry. EPUBs only.
@@ -1875,6 +2156,7 @@ function Vayana:topStatusMenu()
         enabled_func=function()return self:topBarSupported()end,
         checked_func=function()return self:headerAvailable()end,
         callback=function()self:setTopBar(not self:headerAvailable())end}}
+    items[#items+1]=self:statusOrderMenuItem("top")
     appendGroup(items,self:vayanaStatusToggles("top"))
     appendGroup(items,self:koreaderHeaderItems() or {{text="Open an EPUB to choose KOReader's top bar items",enabled=false}})
     return items
@@ -1886,8 +2168,10 @@ function Vayana:bottomStatusMenu()
         enabled_func=function()return footerSettings() and true or false end,
         checked_func=function()local f=footerSettings();return f and f.all_at_once==true or false end,
         callback=function()local f=footerSettings();if f then self:setAllFooterItems(not f.all_at_once)end end}}
-    local koreader_items,progress=self:koreaderFooterMenus()
+    local koreader_items,progress,arrange=self:koreaderFooterMenus()
     if progress then items[#items+1]=progress end
+    if arrange then items[#items+1]=arrange end
+    items[#items+1]=self:statusOrderMenuItem("bottom")
     appendGroup(items,self:vayanaStatusToggles("bottom"))
     appendGroup(items,koreader_items or {{text="Open a book to choose KOReader's bottom bar items",enabled=false}})
     return items
@@ -1900,11 +2184,12 @@ function Vayana:statusMenu()
         {text="About these items",keep_menu_open=true,callback=function()
             self:message("Top status bar and Bottom status bar list every item each bar can show: KOReader's own "
                 .."(clock, battery, pages, chapter and more) and Vayana's session time, today's reading and sync state. "
-                .."Tick an item to show it in that bar.\n\n"
+                .."Tick an item to show it in that bar. Arrange Vayana items changes their order within each bar "
+                .."when two or more are selected. KOReader's built-in top items have a fixed layout.\n\n"
                 .."The top bar is KOReader's Alt status bar, which exists only in EPUBs in page mode; when it is off, "
                 .."or in PDFs, Vayana's top items show at the bottom instead. Show top status bar turns it on for this "
                 .."book and books you open later. Vayana's bottom items show as the bottom bar's External content item, "
-                .."which you can move with KOReader's Status bar → Configure items → Arrange items. KOReader shows one "
+                .."which you can move with Bottom status bar → Arrange items in status bar. KOReader shows one "
                 .."bottom item at a time unless Show all bottom bar items at once is on. Bottom status bar → "
                 .."Progress bar holds KOReader's progress bar settings: hide the bar, or move it above, beside or below the items.\n\n"
                 .."Session and today's time count page turns only, and update as you turn pages. "
@@ -2096,6 +2381,7 @@ function Vayana:onReaderReady()
     self:keepWifi()
     self:scheduleReadingLight(1)
     self.session_counts={}
+    self:resetSessionProgress()
     self.reader_ready=true
     self.reading_paused=false
     self.last_observed_page=nil
@@ -2650,6 +2936,15 @@ end
 function Vayana:onNetworkConnected()self:scheduleAutoSync(true);self:runBulk()end
 function Vayana:onResume()
     suspended=false
+    -- A brief lid close keeps the displayed session, without crediting sleep time.
+    local buffer=self.settings:readSetting("reading_sleep_buffer",120)
+    if type(buffer)~="number" or buffer<0 then buffer=120 end
+    if self.reading_suspended_at and os.time()-self.reading_suspended_at>=buffer then
+        self.session_counts={}
+        self:resetSessionProgress()
+    end
+    self.reading_suspended_at=nil
+    self.status_epoch=(self.status_epoch or 0)+1
     -- An interrupted "download all" continues once Wi-Fi is back (or here, if it already is).
     if self:bulkKind() then UIManager:scheduleIn(15,function()self:runBulk()end) end
     if self.reader_ready then self:scheduleReadingLight(2) end
@@ -2668,6 +2963,8 @@ function Vayana:onSuspend()
     self:cancelReadingLight()
     self:checkpointReadingTime(false,true)
     self.reading_timer=nil
+    self.reading_suspended_at=self.reading_suspended_at or os.time()
+    self.status_epoch=(self.status_epoch or 0)+1
     if self.capture_task then UIManager:unschedule(self.capture_task);self.capture_task=nil end
     self:cancelHighlightTasks()
     pcall(self.scanHighlights,self,true)

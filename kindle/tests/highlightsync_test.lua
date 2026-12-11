@@ -509,19 +509,66 @@ do
  reader_ui.crelistener.getAltStatusBarMenu=function()return {sub_item_table={{text="About alt status bar"},title}} end
  local clock={text_func=function()return "Current time" end}
  local page={text_func=function()return "Current page (/)" end}
+ local arranged=0
+ local arrange={text="Arrange items in status bar",callback=function()arranged=arranged+1 end}
  footer.textOptionTitles=function(_,option)return option=="page_progress" and "Current page (/)" or option end
  footer.addToMainMenu=function(_,menu)menu.status_bar={sub_item_table={{text="Progress bar",sub_item_table={{text="Show progress bar"}}},
-  {text="Status bar items",sub_item_table={page,clock}}}} end
+  {text="Status bar items",sub_item_table={page,clock}},
+  {text="Configure items",sub_item_table={arrange}}}} end
  local top=Reader:topStatusMenu()
  assert(top[#top]==title and not menuEntry(top,"About alt status bar") and top[#top-1].separator)
  local bottom=Reader:bottomStatusMenu()
  assert(bottom[#bottom]==clock and bottom[#bottom-1]==page and bottom[#bottom-2].separator)
  -- KOReader's progress bar is not a text item: its own submenu sits under the all-at-once switch.
  assert(bottom[2].text=="Progress bar" and bottom[2].sub_item_table[1].text=="Show progress bar")
+ assert(menuEntry(bottom,"Arrange items in status bar")==arrange,"Native bottom arranger was not exposed")
+ menuEntry(bottom,"Arrange items in status bar").callback();assert(arranged==1)
  -- A KOReader whose menus fail to build still shows Vayana's items.
  footer.addToMainMenu=function()error("changed menu") end
  assert(menuEntry(Reader:bottomStatusMenu(),"Today's reading (Vayana)"))
  reader_ui.crelistener.getAltStatusBarMenu,footer.addToMainMenu,footer.textOptionTitles=saved_alt,saved_add,saved_titles
+end
+-- Each bar remembers its Vayana order; the sorter changes rendered output and survives reinstallation.
+do
+ local saved_show,saved_sort=ui_manager.show,package.loaded["ui/widget/sortwidget"]
+ local sorter
+ ui_manager.show=function(_,widget)sorter=widget end
+ package.loaded["ui/widget/sortwidget"]={new=function(_,args)return args end}
+ local saved_places={settings.data.status_session,settings.data.status_today,settings.data.status_sync}
+ local saved_orders={settings.data.status_order_top,settings.data.status_order_bottom}
+ local function keys(place)
+  local result={};for _,item in ipairs(Reader:orderedStatusItems(place))do result[#result+1]=item.key end
+  return table.concat(result,",")
+ end
+ assert(not menuEntry(Reader:topStatusMenu(),"Arrange Vayana items").enabled_func())
+ settings.data.status_session="bottom"
+ Reader:installStatusItems()
+ local arrange=menuEntry(Reader:bottomStatusMenu(),"Arrange Vayana items")
+ assert(arrange.enabled_func());arrange.callback()
+ assert(#sorter.item_table==3)
+ sorter.item_table[1],sorter.item_table[3]=sorter.item_table[3],sorter.item_table[1]
+ sorter.callback()
+ assert(keys("bottom")=="status_sync,status_today,status_session")
+ settings.data.highlight_error="Queued"
+ assert(footer_items[1]()=="Sync retrying","Bottom order did not reach the rendered bar")
+ Reader:installStatusItems();assert(footer_items[1]()=="Sync retrying","Reinstallation lost bottom order")
+ settings.data.status_session="top";settings.data.status_today="top";settings.data.status_sync="top"
+ menuEntry(Reader:topStatusMenu(),"Arrange Vayana items").callback()
+ sorter.item_table[1],sorter.item_table[2]=sorter.item_table[2],sorter.item_table[1];sorter.callback()
+ assert(keys("top")=="status_today,status_session,status_sync")
+ assert(header[1]():find("Today ",1,true)==1,"Top order did not reach the rendered bar")
+ assert(settings.data.status_order_bottom[1]=="status_sync","Top ordering overwrote bottom preference")
+ doc.configurable.status_line=1;Reader:installStatusItems()
+ assert(#header==0 and footer_items[1]():find("Today ",1,true)==1,"Top fallback lost its order")
+ doc.configurable.status_line=0
+ -- Unknown and duplicate saved keys cannot duplicate an item or drop newly enabled ones.
+ settings.data.status_order_top={"removed","status_sync","status_sync"}
+ assert(keys("top")=="status_sync,status_session,status_today")
+ settings.data.highlight_error=nil
+ settings.data.status_session,settings.data.status_today,settings.data.status_sync=saved_places[1],saved_places[2],saved_places[3]
+ settings.data.status_order_top,settings.data.status_order_bottom=saved_orders[1],saved_orders[2]
+ ui_manager.show=saved_show;package.loaded["ui/widget/sortwidget"]=saved_sort
+ Reader:installStatusItems()
 end
 -- With KOReader's top bar off, top items show at the bottom instead.
 doc.configurable.status_line=1

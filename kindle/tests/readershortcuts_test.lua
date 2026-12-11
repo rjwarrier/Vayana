@@ -58,7 +58,7 @@ reader.refresh=function()calls[#calls+1]="refresh" end
 calls={}
 reader:quickPanel()
 local panel=last()
-assert(panel.title=="Vayana\nNot synced yet · 2 unsent",panel.title)
+assert(panel.title=="Vayana\nNot synced yet · 2 unsent\nLast synced page: Not synced yet\nCurrent page: Unavailable",panel.title)
 assert(paused==1)
 button(panel,"Vayana library").callback()
 assert(calls[1]=="browse" and resumed==1 and closed[#closed]==panel)
@@ -67,6 +67,36 @@ reader:quickPanel()
 button(last(),"Sync library").callback()
 assert(calls[2]=="refresh")
 print("PASS: quick panel offers sync and the library, and resumes reading when closed")
+
+-- Page numbers are resolved in the active layout, without navigating or using queued progress.
+do
+ local saved_document,saved_paging=reader.ui.document,reader.ui.paging
+ local layout=1
+ local function cfi(page)return "epubcfi(/6/2!/4/"..string.format("%.0f",page*2).."/1:0)"end
+ reader.ui.document={file="book.epub",info={has_pages=false},getCurrentPage=function()return 17*layout end,
+  getPageCount=function()return 100*layout end,getPageEPubCFI=function(_,page)return cfi(page/layout)end}
+ binding={format="EPUB",last_synced_cfi=cfi(12)}
+ reader:quickPanel()
+ assert(last().title:find("Last synced page: 12\nCurrent page: 17",1,true),last().title)
+ -- Reflow (font/rotation/view change) changes both page numbers for the same source positions.
+ layout=2;reader:quickPanel()
+ assert(last().title:find("Last synced page: 24\nCurrent page: 34",1,true),last().title)
+ binding.last_synced_cfi="invalid";reader:quickPanel()
+ assert(last().title:find("Last synced page: Unavailable\nCurrent page: 34",1,true),last().title)
+ binding.last_synced_cfi=nil;reader:quickPanel()
+ assert(last().title:find("Last synced page: Not synced yet",1,true),last().title)
+ reader.ui.document={file="book.pdf",info={has_pages=true},getPageCount=function()return 100 end}
+ reader.ui.paging={getLastProgress=function()return "23"end}
+ binding={format="PDF",last_synced_cfi=CFI.pdfLocator(19)}
+ reader:quickPanel()
+ assert(last().title:find("Last synced page: 19\nCurrent page: 23",1,true),last().title)
+ binding=nil;reader:quickPanel()
+ assert(last().title:find("Current page: 23",1,true) and not last().title:find("Last synced page:",1,true))
+ reader.ui.document=nil;reader:quickPanel()
+ assert(not last().title:find("Current page:",1,true),"File browser showed a stale page")
+ reader.ui.document,reader.ui.paging=saved_document,saved_paging
+end
+print("PASS: long-press quick panel shows synced and current pages in the active EPUB layout and PDF view")
 
 -- Quick panel: Vayana settings opens every Tools → Vayana item; Screenshot waits for the panel to go;
 -- Exit KOReader sends KOReader's own Exit event.

@@ -55,13 +55,27 @@ The tile writes `koreader/settings/vayana-open-library` with the time it was tap
 
 ## Choose status bar items, 0.7.1
 
-**Tools → Vayana → Status bar** now has **Top status bar** and **Bottom status bar**. Each lists every item that bar can show, as checkboxes: KOReader's own items (top bar: book title, author, clock, current page, total pages, progress, chapter marks, battery; bottom bar: current page, pages left, clock, battery, progress, time left, chapter title, Wi-Fi and the rest of KOReader's list) and Vayana's **Session time**, **Today's reading** and **Sync state**. Tick an item to show it in that bar; ticking a Vayana item in one bar moves it there from the other. KOReader's items use KOReader's own switches, so they behave exactly as in KOReader's Status bar menu and stay in effect for every book. Top bar items need an EPUB open, bottom bar items a book open; in the file browser the lists show only Vayana's items. To change the order of bottom items, use KOReader's **Status bar → Configure items → Arrange items in status bar**.
+**Tools → Vayana → Status bar** now has **Top status bar** and **Bottom status bar**. Each lists every item that bar can show, as checkboxes: KOReader's own items (top bar: book title, author, clock, current page, total pages, progress, chapter marks, battery; bottom bar: current page, pages left, clock, battery, progress, time left, chapter title, Wi-Fi and the rest of KOReader's list) and Vayana's **Session time**, **Today's reading** and **Sync state**. Tick an item to show it in that bar; ticking a Vayana item in one bar moves it there from the other. KOReader's items use KOReader's own switches, so they behave exactly as in KOReader's Status bar menu and stay in effect for every book. Top bar items need an EPUB open, bottom bar items a book open; in the file browser the lists show only Vayana's items.
+
+Both bar menus have **Arrange Vayana items**, enabled when at least two Vayana items are selected for that bar. Reorder them and save; each bar remembers its own order. **Bottom status bar → Arrange items in status bar** opens KOReader's own arranger, including the **External content** group that contains Vayana's items. KOReader's built-in top-bar items have a fixed layout; the top arranger changes the order of Vayana's items within their group.
+
+### Customization
+
+**Vayana → Customization** is also reachable through **Vayana settings** in the corner panel:
+
+- **Text labels:** default, full (`Session 12m`, `Today 30m`), or short (`S 12m`, `T 30m`).
+- **Vayana item separators:** follow KOReader, dots, vertical lines, or spaces within the Vayana group. KOReader's own items keep their own formatting.
+- **Visibility:** hide reading times below one minute; optionally show the sync state even when idle. Pending reading uploads and a locked connection are identified rather than shown as synced.
+- **Sleep buffer:** reset immediately, or after 30 seconds, 2 minutes (default), 5 minutes, or 10 minutes. Sleep time never counts as reading.
+- **Quick-panel buttons:** hide optional actions and rearrange their order. Only actions applicable to the current book appear. Settings and Close remain available. Reopen the panel to see changes.
+- **Reading progress items:** optionally show pages read this session, reading percentage, and pages remaining in either bar. Pages use the current rendered EPUB layout or PDF pages. Session pages measure forward page progress from the starting position, recalculated after reflow; going backward reduces that number, never below zero.
+- **Presets:** apply **Minimal** or **Reading stats**, or save your current customization into either slot. Each slot also remembers bar placement and order, button preferences, and the sleep buffer.
 
 ## Sync and library from the reading screen, 0.7.0
 
 While reading a Vayana book, you no longer need Tools → Vayana:
 
-- **Hold the top-right corner of the page** to open the Vayana quick panel: **Sync now**, **Resume cloud position**, **Sync status** and **Vayana library**. The first time a Vayana book opens with that corner free, the companion asks whether to turn this on. Switch it later with **Vayana → Hold top-right corner opens Vayana**; it is an ordinary KOReader gesture, so you can also move it in the Gesture manager. A corner that already has another action is never replaced without asking.
+- **Hold the top-right corner of the page** to open the Vayana quick panel: **Sync now**, **Resume cloud position**, **Sync status** and **Vayana library**. Beneath the last-sync time, it shows the **last synced page** and **current page**, using the current EPUB layout or PDF page numbers. An unsynced position says **Not synced yet**; a position that cannot be resolved says **Unavailable**. The first time a Vayana book opens with that corner free, the companion asks whether to turn this on. Switch it later with **Vayana → Hold top-right corner opens Vayana**; it is an ordinary KOReader gesture, so you can also move it in the Gesture manager. A corner that already has another action is never replaced without asking.
 - **Tap the top of the page → ☰ menu.** **Vayana library** and **Sync with Vayana** (with the last sync time) are the first two items.
 - **Gestures and QuickMenus.** **Vayana quick panel (sync and library)** and **Sync with Vayana now** are KOReader actions next to **Open Vayana library**.
 
@@ -102,7 +116,7 @@ Active reading time counts only between page turns (0.5.1). Opening a book, waki
 
 In Vayana books, the companion adds three short items to KOReader's status bars:
 
-- **Session time** (`12m`): reading time since the book was opened. Top bar by default.
+- **Session time** (`12m`): reading time since the book was opened, reset after a sleep of 2 minutes or longer. A shorter lid close keeps the session; sleep time never counts as reading. Today's reading and saved history are preserved. Top bar by default.
 - **Today's reading** (`Today 47m`): today's reading time on this Kindle. Time after midnight counts for the new day. Bottom bar by default.
 - **Sync state**: hidden while all is well. Shows `3 unsent` when highlight changes wait to upload, `Sync retrying` after a failed upload, and `Review position` or `Refresh book` when a position needs attention. Bottom bar by default.
 
