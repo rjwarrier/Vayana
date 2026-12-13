@@ -43,15 +43,35 @@ internal fun validateStagedBackup(context: Context, stagingDir: File, declaredVe
         db.query("PRAGMA foreign_key_check").use { cursor ->
             failUnless(!cursor.moveToFirst(), R.string.settings_error_backup_database_contains_broken_references)
         }
-        db.query("SELECT filePath, coverPath, format, fileAvailability FROM books WHERE isDeleted = 0").use { cursor ->
+        // A book or cover file can vanish from the device before the backup was made (the storage folder is
+        // user-visible), and the exporter copies only what is there. Losing one file must not make the whole
+        // backup unrestorable, so such books are restored without it instead of the restore being refused.
+        val booksWithoutFile = mutableListOf<Pair<Long, Boolean>>()
+        val booksWithoutCover = mutableListOf<Long>()
+        db.query(
+            "SELECT id, filePath, coverPath, format, fileAvailability, fileAssetId FROM books WHERE isDeleted = 0",
+        ).use { cursor ->
             while (cursor.moveToNext()) {
-                val format = BookFormat.valueOf(cursor.getString(2))
-                val fileAvailability = cursor.getString(3)
-                if (!format.isOffline && fileAvailability == "LOCAL") {
-                    requireStagedFile(stagingDir, cursor.getString(0), "books")
+                val id = cursor.getLong(0)
+                val format = BookFormat.valueOf(cursor.getString(3))
+                val fileAvailability = cursor.getString(4)
+                if (!format.isOffline && fileAvailability == "LOCAL" &&
+                    !hasStagedFile(stagingDir, cursor.getString(1), "books")
+                ) {
+                    booksWithoutFile += id to !cursor.isNull(5)
                 }
-                if (!cursor.isNull(1)) requireStagedFile(stagingDir, cursor.getString(1), "covers")
+                if (!cursor.isNull(2) && !hasStagedFile(stagingDir, cursor.getString(2), "covers")) {
+                    booksWithoutCover += id
+                }
             }
+        }
+        booksWithoutFile.forEach { (id, hasCloudCopy) ->
+            // A book with an uploaded copy can be downloaded again; otherwise the reader re-adds the file.
+            val availability = if (hasCloudCopy) "CLOUD_ONLY" else "MISSING"
+            db.execSQL("UPDATE books SET filePath = '', fileAvailability = ? WHERE id = ?", arrayOf<Any>(availability, id))
+        }
+        booksWithoutCover.forEach { id ->
+            db.execSQL("UPDATE books SET coverPath = NULL WHERE id = ?", arrayOf<Any>(id))
         }
     } finally {
         // TRUNCATE and close leave the migrated database self-contained for copyTo.
@@ -59,13 +79,19 @@ internal fun validateStagedBackup(context: Context, stagingDir: File, declaredVe
     }
 }
 
-private fun requireStagedFile(stagingDir: File, relativePath: String, directory: String) {
+/**
+ * Whether [relativePath] names a non-empty file inside the staged [directory]. A path that points outside it is
+ * never a lost file but a damaged or tampered archive, so that still refuses the restore.
+ */
+private fun hasStagedFile(stagingDir: File, relativePath: String, directory: String): Boolean {
+    if (relativePath.isBlank()) return false
     val root = File(stagingDir, directory).canonicalFile
     val file = File(stagingDir, relativePath).canonicalFile
     failUnless(
-        file.path.startsWith(root.path + File.separator) && file.isFile && file.length() > 0L,
+        file.path.startsWith(root.path + File.separator),
         R.string.settings_error_backup_missing_file,
         directory,
         relativePath,
     )
+    return file.isFile && file.length() > 0L
 }

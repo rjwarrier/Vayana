@@ -63,13 +63,62 @@ class BackupValidatorTest {
     }
 
     @Test
-    fun rejectsMissingBookAndCoverFiles() {
-        val missingBook = backup()
-        File(missingBook, "books/book.epub").delete()
-        assertFails { validateStagedBackup(context, missingBook, DATABASE_VERSION) }
-        val missingCover = backup()
-        open(missingCover).use { it.execSQL("UPDATE books SET coverPath = 'covers/missing.jpg'") }
-        assertFails { validateStagedBackup(context, missingCover, DATABASE_VERSION) }
+    fun restoresBookWhoseFileIsMissingAsMissing() {
+        val root = backup()
+        File(root, "books/book.epub").delete()
+        validateStagedBackup(context, root, DATABASE_VERSION)
+        assertEquals("" to "MISSING", fileState(root))
+    }
+
+    @Test
+    fun restoresBookWithEmptyFileAsMissing() {
+        val root = backup()
+        File(root, "books/book.epub").writeText("")
+        validateStagedBackup(context, root, DATABASE_VERSION)
+        assertEquals("" to "MISSING", fileState(root))
+    }
+
+    @Test
+    fun restoresMissingBookWithUploadedCopyAsCloudOnly() {
+        val root = backup()
+        open(root).use { it.execSQL("UPDATE books SET fileAssetId = 'asset-book'") }
+        File(root, "books/book.epub").delete()
+        validateStagedBackup(context, root, DATABASE_VERSION)
+        assertEquals("" to "CLOUD_ONLY", fileState(root))
+    }
+
+    @Test
+    fun dropsMissingCoverAndKeepsTheBook() {
+        val root = backup()
+        open(root).use { it.execSQL("UPDATE books SET coverPath = 'covers/missing.jpg'") }
+        validateStagedBackup(context, root, DATABASE_VERSION)
+        open(root).use { db ->
+            db.rawQuery("SELECT coverPath FROM books WHERE id = 1", null).use {
+                assertTrue(it.moveToFirst() && it.isNull(0))
+            }
+        }
+        assertEquals("books/book.epub" to "LOCAL", fileState(root))
+    }
+
+    @Test
+    fun keepsPresentCover() {
+        val root = backup()
+        File(root, "covers").mkdirs()
+        File(root, "covers/cover.jpg").writeText("cover bytes")
+        open(root).use { it.execSQL("UPDATE books SET coverPath = 'covers/cover.jpg'") }
+        validateStagedBackup(context, root, DATABASE_VERSION)
+        open(root).use { db ->
+            db.rawQuery("SELECT coverPath FROM books WHERE id = 1", null).use {
+                assertTrue(it.moveToFirst() && it.getString(0) == "covers/cover.jpg")
+            }
+        }
+    }
+
+    @Test
+    fun rejectsCoverPathOutsideTheStagedCoverDirectory() {
+        val root = backup()
+        open(root).use { it.execSQL("UPDATE books SET coverPath = 'covers/../books/book.epub'") }
+        assertFails { validateStagedBackup(context, root, DATABASE_VERSION) }
     }
 
     @Test
@@ -151,6 +200,13 @@ class BackupValidatorTest {
             """.trimIndent())
         }
         return root
+    }
+
+    private fun fileState(root: File): Pair<String, String> = open(root).use { db ->
+        db.rawQuery("SELECT filePath, fileAvailability FROM books WHERE id = 1", null).use {
+            check(it.moveToFirst())
+            it.getString(0) to it.getString(1)
+        }
     }
 
     private fun open(root: File): SQLiteDatabase =
