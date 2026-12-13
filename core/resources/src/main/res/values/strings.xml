@@ -1303,6 +1303,8 @@
     <string name="settings_navigation_mode_subtitle">Choose how you move between screens. On tablets, Bottom bar shows the side rail instead.</string>
     <string name="settings_navigation_mode_bottom_bar">Bottom bar</string>
     <string name="settings_navigation_mode_floating_bar">Floating</string>
+    <string name="settings_navigation_labels_title">Navigation labels</string>
+    <string name="settings_navigation_labels_subtitle">Name the tabs on the navigation bar. Off shows icons only; each page still has its title.</string>
     <string name="settings_reader_font_size_title">Font Size</string>
     <string name="settings_reader_font_size_subtitle">Scale book text in the reader.</string>
     <string name="settings_reader_line_height_title">Line height</string>
@@ -1687,6 +1689,7 @@
     <string name="settings_search_keywords_dark_variant">dark black oled softer night theme</string>
     <string name="settings_search_keywords_motion">motion animation reduce transitions</string>
     <string name="settings_search_keywords_navigation_mode">navigation mode bottom bar floating bar panel tabs</string>
+    <string name="settings_search_keywords_navigation_labels">navigation labels names text icons only tabs bottom bar floating bar rail</string>
     <string name="settings_search_keywords_reader_font_size">reader font size text scale typography</string>
     <string name="settings_search_keywords_reader_line_height">reader line height spacing text typography</string>
     <string name="settings_search_keywords_reader_font_family">reader font family serif sans mono custom imported font typography</string>

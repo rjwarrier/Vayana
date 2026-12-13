@@ -1115,6 +1115,8 @@
     <string name="settings_navigation_mode_subtitle">Выберите способ перехода между экранами. На планшетах вместо нижней панели показывается боковая.</string>
     <string name="settings_navigation_mode_bottom_bar">Нижняя панель</string>
     <string name="settings_navigation_mode_floating_bar">Плавающий</string>
+    <string name="settings_navigation_labels_title">Подписи навигации</string>
+    <string name="settings_navigation_labels_subtitle">Показывать названия вкладок на панели навигации. Выкл.: только значки; у каждой страницы остаётся заголовок.</string>
     <string name="settings_reader_font_size_title">Размер шрифта</string>
     <string name="settings_reader_font_size_subtitle">Масштаб текста книги в читалке.</string>
     <string name="settings_reader_line_height_title">Межстрочный интервал</string>
@@ -1453,6 +1455,7 @@
     <string name="settings_search_keywords_dark_variant">тёмная темная чёрная черная oled мягкая ночь тема</string>
     <string name="settings_search_keywords_motion">анимация движение уменьшить переходы</string>
     <string name="settings_search_keywords_navigation_mode">навигация режим нижняя плавающая панель вкладки</string>
+    <string name="settings_search_keywords_navigation_labels">навигация подписи названия текст только значки вкладки нижняя плавающая панель</string>
     <string name="settings_search_keywords_reader_font_size">читалка шрифт размер текст масштаб типографика</string>
     <string name="settings_search_keywords_reader_line_height">читалка межстрочный интервал строки текст типографика</string>
     <string name="settings_search_keywords_reader_font_family">читалка шрифт гарнитура засечки моноширинный свой импорт типографика</string>

@@ -624,15 +624,6 @@ private fun LibraryTopBar(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                onDesk?.let { back ->
-                    IconButton(onClick = back, modifier = Modifier.size(
-                        if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget,
-                    )) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = stringResource(R.string.search_back_content_description),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
                 Text(
                     text = stringResource(R.string.desk_library),
                     style = MaterialTheme.typography.headlineMedium,

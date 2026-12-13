@@ -1087,6 +1087,8 @@
     <string name="settings_navigation_mode_subtitle">திரைகளுக்கு இடையே செல்லும் முறையைத் தேர்ந்தெடுங்கள். கைக்கணினிகளில் கீழ்ப் பட்டைக்குப் பதிலாகப் பக்கப் பட்டை காட்டப்படும்.</string>
     <string name="settings_navigation_mode_bottom_bar">கீழ்ப் பட்டை</string>
     <string name="settings_navigation_mode_floating_bar">மிதப்பது</string>
+    <string name="settings_navigation_labels_title">வழிசெலுத்தல் பெயர்கள்</string>
+    <string name="settings_navigation_labels_subtitle">வழிசெலுத்தல் பட்டையில் தாவல்களின் பெயர்களைக் காட்டும். அணைத்தால் சின்னங்கள் மட்டும்; ஒவ்வொரு பக்கத்திற்கும் தலைப்பு இருக்கும்.</string>
     <string name="settings_reader_font_size_title">எழுத்து அளவு</string>
     <string name="settings_reader_font_size_subtitle">வாசிப்பில் நூல் உரையின் அளவை மாற்று.</string>
     <string name="settings_reader_line_height_title">வரி இடைவெளி</string>
@@ -1425,6 +1427,7 @@
     <string name="settings_search_keywords_dark_variant">இருள் கருமை oled மென்மை இரவு கருப்பொருள்</string>
     <string name="settings_search_keywords_motion">அசைவு அசைவூட்டம் குறை மாற்றம்</string>
     <string name="settings_search_keywords_navigation_mode">வழிசெலுத்தல் முறை கீழ்ப் பட்டை மிதக்கும் பட்டை தாவல்</string>
+    <string name="settings_search_keywords_navigation_labels">வழிசெலுத்தல் பெயர்கள் சின்னங்கள் மட்டும் தாவல் கீழ்ப் பட்டை மிதக்கும்</string>
     <string name="settings_search_keywords_reader_font_size">வாசிப்பு எழுத்து அளவு உரை எழுத்துரு அச்சுக்கலை</string>
     <string name="settings_search_keywords_reader_line_height">வாசிப்பு வரி இடைவெளி உரை அச்சுக்கலை</string>
     <string name="settings_search_keywords_reader_font_family">வாசிப்பு எழுத்துரு serif sans mono சொந்த இறக்குமதி அச்சுக்கலை</string>

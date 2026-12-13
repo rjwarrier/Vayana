@@ -1,6 +1,5 @@
 package com.vayana.app
 
-import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +20,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -46,6 +44,7 @@ import com.vayana.app.widget.ShortcutDestination
 import com.vayana.core.datastore.settings.StartScreen
 import com.vayana.core.designsystem.theme.VayanaTheme
 import com.vayana.core.designsystem.theme.LocalFloatingNavigationInset
+import com.vayana.core.designsystem.theme.LocalSettingsInNavigation
 import com.vayana.core.designsystem.tokens.Sizes
 import com.vayana.core.designsystem.tokens.Spacing
 import com.vayana.feature.onboarding.OnboardingRoute
@@ -153,8 +152,6 @@ fun VayanaAppRoot() {
 
         val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
         val useNavigationRail = windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
-        val showSettingsInRail = useNavigationRail &&
-            LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         val navigationPresentation = resolveNavigationPresentation(
             showNavigation = showNavigation,
             useNavigationRail = useNavigationRail,
@@ -171,6 +168,7 @@ fun VayanaAppRoot() {
                     VayanaBottomBar(
                         navController = navController,
                         onBooksLongPress = settingsViewModel::toggleNavigationMode,
+                        labelsEnabled = settings.navigationLabels,
                     )
                 }
             },
@@ -178,10 +176,7 @@ fun VayanaAppRoot() {
         ) { innerPadding ->
             Row(modifier = Modifier.fillMaxSize()) {
                 if (navigationPresentation == NavigationPresentation.Rail) {
-                    VayanaNavigationRail(
-                        navController = navController,
-                        showSettings = showSettingsInRail,
-                    )
+                    VayanaNavigationRail(navController = navController, labelsEnabled = settings.navigationLabels)
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     CompositionLocalProvider(
@@ -190,6 +185,7 @@ fun VayanaAppRoot() {
                         } else {
                             0.dp
                         },
+                        LocalSettingsInNavigation provides (navigationPresentation == NavigationPresentation.Rail),
                     ) {
                         VayanaNavHost(
                             navController = navController,
@@ -213,6 +209,7 @@ fun VayanaAppRoot() {
                                 navController = navController,
                                 onBooksLongPress = settingsViewModel::toggleNavigationMode,
                                 modifier = Modifier.align(Alignment.BottomCenter),
+                                labelsEnabled = settings.navigationLabels,
                             )
                         }
                     }

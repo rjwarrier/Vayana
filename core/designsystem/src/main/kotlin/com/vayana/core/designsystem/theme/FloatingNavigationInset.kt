@@ -11,6 +11,12 @@ import androidx.compose.ui.unit.dp
 /** Extra clearance for content and floating buttons when phone navigation overlays the screen. */
 val LocalFloatingNavigationInset = staticCompositionLocalOf { 0.dp }
 
+/**
+ * True while the side rail carries Settings, Shelves and Recently deleted, so screens drop their own
+ * buttons for them instead of showing them twice.
+ */
+val LocalSettingsInNavigation = staticCompositionLocalOf { false }
+
 @Composable
 fun VayanaSnackbarHost(hostState: SnackbarHostState) {
     SnackbarHost(

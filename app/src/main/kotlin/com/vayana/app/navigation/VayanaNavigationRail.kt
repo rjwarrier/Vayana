@@ -25,12 +25,12 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.vayana.core.designsystem.theme.vayanaSpring
 
-/** Tablet/wide-screen counterpart to [VayanaBottomBar] — same destinations, rail layout. */
+/**
+ * Tablet/wide-screen counterpart to [VayanaBottomBar]: the same destinations plus Books, Shelves, Recently deleted
+ * and Settings (at the bottom) in either orientation, so screens drop their own buttons for those.
+ */
 @Composable
-fun VayanaNavigationRail(
-    navController: NavHostController,
-    showSettings: Boolean = false,
-) {
+fun VayanaNavigationRail(navController: NavHostController, labelsEnabled: Boolean = true) {
     val currentDestination = navController.currentBackStackEntryAsState().value?.destination
     val settingsSelected = currentDestination?.hasRoute(SettingsRoute::class) == true ||
         currentDestination?.hasRoute(HelpRoute::class) == true ||
@@ -41,12 +41,8 @@ fun VayanaNavigationRail(
         currentDestination?.hasRoute(ShelfDetailRoute::class) == true
     val deletedSelected = currentDestination?.hasRoute(RecentlyDeletedRoute::class) == true
     val secondarySelected = settingsSelected || shelvesSelected || deletedSelected
-    // Books has its own item here (phones reach it from the Desk's button on the bar).
-    val booksSelected = !secondarySelected && (
-        currentDestination?.hasRoute(TopLevelRoute.Library::class) == true ||
-            currentDestination?.hasRoute(SeriesFolderRoute::class) == true ||
-            currentDestination?.hasRoute(OfflineBooksRoute::class) == true
-        )
+    // Books has its own item here, as on the phone bottom bar (the floating bar reaches it from Desk's side button).
+    val booksSelected = !secondarySelected && currentDestination?.isBooksScreen() == true
 
     NavigationRail {
         TopLevelDestination.entries.forEach { destination ->
@@ -61,73 +57,67 @@ fun VayanaNavigationRail(
                         imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
                         selected = selected,
                         animationLabel = "${destination.name}RailIcon",
+                        contentDescription = if (labelsEnabled) null else stringResource(destination.labelRes),
                     )
                 },
-                label = { Text(stringResource(destination.labelRes)) },
+                label = if (labelsEnabled) { { Text(stringResource(destination.labelRes)) } } else null,
             )
             if (destination == TopLevelDestination.LIBRARY) {
                 NavigationRailItem(
                     selected = booksSelected,
-                    onClick = {
-                        if (currentDestination?.hasRoute(TopLevelRoute.Library::class) != true) {
-                            if (currentDestination?.isSelectedFor(TopLevelDestination.LIBRARY) != true) {
-                                navController.navigateToTopLevel(TopLevelRoute.ReadingDesk)
-                            }
-                            navController.openLibraryFromDesk()
-                        }
-                    },
+                    onClick = { navController.openBooksTab() },
                     icon = {
                         TabletRailIcon(
                             imageVector = if (booksSelected) Icons.Filled.LocalLibrary else Icons.Outlined.LocalLibrary,
                             selected = booksSelected,
                             animationLabel = "BooksRailIcon",
+                            contentDescription = if (labelsEnabled) null else stringResource(com.vayana.core.resources.R.string.nav_library),
                         )
                     },
-                    label = { Text(stringResource(com.vayana.core.resources.R.string.nav_library)) },
+                    label = if (labelsEnabled) { { Text(stringResource(com.vayana.core.resources.R.string.nav_library)) } } else null,
                 )
             }
         }
-        if (showSettings) {
-            NavigationRailItem(
-                selected = shelvesSelected,
-                onClick = { navController.navigate(ShelvesRoute) },
-                icon = {
-                    TabletRailIcon(
-                        imageVector = if (shelvesSelected) Icons.Filled.CollectionsBookmark else Icons.Outlined.CollectionsBookmark,
-                        selected = shelvesSelected,
-                        animationLabel = "ShelvesRailIcon",
-                    )
-                },
-                label = { Text(stringResource(com.vayana.core.resources.R.string.library_shelves_title)) },
-            )
-            NavigationRailItem(
-                selected = deletedSelected,
-                onClick = { navController.navigate(RecentlyDeletedRoute) },
-                icon = {
-                    TabletRailIcon(
-                        imageVector = if (deletedSelected) Icons.Filled.RestoreFromTrash else Icons.Outlined.RestoreFromTrash,
-                        selected = deletedSelected,
-                        animationLabel = "RecentlyDeletedRailIcon",
-                    )
-                },
-                label = { Text(stringResource(com.vayana.core.resources.R.string.library_recently_deleted_title)) },
-            )
-        }
-        if (showSettings) {
-            Spacer(modifier = Modifier.weight(1f))
-            NavigationRailItem(
-                selected = settingsSelected,
-                onClick = { navController.navigate(SettingsRoute) },
-                icon = {
-                    TabletRailIcon(
-                        imageVector = if (settingsSelected) Icons.Filled.Settings else Icons.Outlined.Settings,
-                        selected = settingsSelected,
-                        animationLabel = "SettingsRailIcon",
-                    )
-                },
-                label = { Text(stringResource(com.vayana.core.resources.R.string.settings_title)) },
-            )
-        }
+        NavigationRailItem(
+            selected = shelvesSelected,
+            onClick = { navController.navigate(ShelvesRoute) },
+            icon = {
+                TabletRailIcon(
+                    imageVector = if (shelvesSelected) Icons.Filled.CollectionsBookmark else Icons.Outlined.CollectionsBookmark,
+                    selected = shelvesSelected,
+                    animationLabel = "ShelvesRailIcon",
+                    contentDescription = if (labelsEnabled) null else stringResource(com.vayana.core.resources.R.string.library_shelves_title),
+                )
+            },
+            label = if (labelsEnabled) { { Text(stringResource(com.vayana.core.resources.R.string.library_shelves_title)) } } else null,
+        )
+        NavigationRailItem(
+            selected = deletedSelected,
+            onClick = { navController.navigate(RecentlyDeletedRoute) },
+            icon = {
+                TabletRailIcon(
+                    imageVector = if (deletedSelected) Icons.Filled.RestoreFromTrash else Icons.Outlined.RestoreFromTrash,
+                    selected = deletedSelected,
+                    animationLabel = "RecentlyDeletedRailIcon",
+                    contentDescription = if (labelsEnabled) null else stringResource(com.vayana.core.resources.R.string.library_recently_deleted_title),
+                )
+            },
+            label = if (labelsEnabled) { { Text(stringResource(com.vayana.core.resources.R.string.library_recently_deleted_title)) } } else null,
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        NavigationRailItem(
+            selected = settingsSelected,
+            onClick = { navController.navigate(SettingsRoute) },
+            icon = {
+                TabletRailIcon(
+                    imageVector = if (settingsSelected) Icons.Filled.Settings else Icons.Outlined.Settings,
+                    selected = settingsSelected,
+                    animationLabel = "SettingsRailIcon",
+                    contentDescription = if (labelsEnabled) null else stringResource(com.vayana.core.resources.R.string.settings_title),
+                )
+            },
+            label = if (labelsEnabled) { { Text(stringResource(com.vayana.core.resources.R.string.settings_title)) } } else null,
+        )
     }
 }
 
@@ -136,6 +126,7 @@ private fun TabletRailIcon(
     imageVector: androidx.compose.ui.graphics.vector.ImageVector,
     selected: Boolean,
     animationLabel: String,
+    contentDescription: String? = null,
 ) {
     val scale by animateFloatAsState(
         targetValue = if (selected) 1.12f else 1f,
@@ -144,7 +135,7 @@ private fun TabletRailIcon(
     )
     Icon(
         imageVector = imageVector,
-        contentDescription = null,
+        contentDescription = contentDescription,
         modifier = Modifier.graphicsLayer {
             scaleX = scale
             scaleY = scale

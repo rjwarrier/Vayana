@@ -103,6 +103,8 @@ data class SettingsSnapshot(
     val darkVariant: DarkVariant = DarkVariant.STANDARD,
     val motionSetting: MotionSetting = MotionSetting.FULL,
     val navigationMode: NavigationMode = NavigationMode.FLOATING_BAR,
+    /** The navigation bar or rail names its tabs; off, it shows icons only. */
+    val navigationLabels: Boolean = true,
     val readerFontSizePercent: Int = 100,
     val readerLineHeight: Float = 1.5f,
     val readerFontFamily: ReaderFontFamily = ReaderFontFamily.SERIF,
@@ -330,6 +332,13 @@ object SettingsRegistry {
             ChoiceOption(com.vayana.core.datastore.settings.NavigationMode.BOTTOM_BAR, R.string.settings_navigation_mode_bottom_bar),
             ChoiceOption(com.vayana.core.datastore.settings.NavigationMode.FLOATING_BAR, R.string.settings_navigation_mode_floating_bar),
         ),
+    )
+    val NavigationLabels: BooleanSetting = BooleanSetting(
+        key = "appearance.navigation_labels",
+        defaultValue = true,
+        titleRes = R.string.settings_navigation_labels_title,
+        subtitleRes = R.string.settings_navigation_labels_subtitle,
+        group = SettingsGroup.APPEARANCE,
     )
     val ReaderFontSize: IntSetting = IntSetting(
         key = "reader.font_size_percent",
@@ -994,6 +1003,7 @@ object SettingsRegistry {
         EinkPalette,
         EinkAudioFeatures,
         NavigationMode,
+        NavigationLabels,
         Motion,
         EinkRefreshEveryPages,
         DateFormat,

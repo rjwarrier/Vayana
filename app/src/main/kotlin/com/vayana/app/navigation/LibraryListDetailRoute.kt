@@ -45,6 +45,7 @@ import com.vayana.feature.library.LibraryRoute
 import com.vayana.feature.library.LibraryViewModel
 import com.vayana.core.designsystem.tokens.Sizes
 import com.vayana.core.designsystem.tokens.Spacing
+import com.vayana.core.designsystem.theme.LocalSettingsInNavigation
 import com.vayana.core.designsystem.theme.vayanaContentTransform
 import com.vayana.core.resources.R
 import kotlinx.coroutines.launch
@@ -92,7 +93,7 @@ fun LibraryListDetailRoute(
                 },
                 onSeriesFolderClick = { seriesKey -> navController.navigate(SeriesFolderRoute(seriesKey)) },
                 onSettingsClick = onSettingsClick,
-                showSettingsAction = !isTabletLandscape,
+                showSettingsAction = !LocalSettingsInNavigation.current,
                 onSearchClick = onSearchClick,
                 onRecentlyDeletedClick = onRecentlyDeletedClick,
                 onShelvesClick = onShelvesClick,
@@ -139,7 +140,7 @@ fun LibraryListDetailRoute(
                     },
                     onSeriesFolderClick = { seriesKey -> navController.navigate(SeriesFolderRoute(seriesKey)) },
                     onSettingsClick = onSettingsClick,
-                    showSettingsAction = false,
+                    showSettingsAction = !LocalSettingsInNavigation.current,
                     selectedBookId = navigator.currentDestination?.contentKey,
                     onSearchClick = onSearchClick,
                     onRecentlyDeletedClick = onRecentlyDeletedClick,

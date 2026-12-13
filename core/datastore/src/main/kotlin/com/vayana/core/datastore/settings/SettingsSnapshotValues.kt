@@ -11,6 +11,7 @@ fun SettingsSnapshot.valueFor(setting: Setting<out Any>): Any = when (setting) {
     SettingsRegistry.DarkVariant -> darkVariant
     SettingsRegistry.Motion -> motionSetting
     SettingsRegistry.NavigationMode -> navigationMode
+    SettingsRegistry.NavigationLabels -> navigationLabels
     SettingsRegistry.ReaderFontSize -> readerFontSizePercent
     SettingsRegistry.ReaderLineHeight -> readerLineHeight
     SettingsRegistry.ReaderFontFamily -> readerFontFamily

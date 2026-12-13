@@ -97,10 +97,11 @@ internal fun SettingsChoiceTabs(
     val labelPadding = SegmentedControlTokens.labelHorizontalPadding
     val minWidth = maxOf(Sizes.touchTarget, with(density) { sizes.maxOf { it.width }.toDp() } + labelPadding * 2)
     val eink = LocalDisplayProfile.current == DisplayProfile.E_INK
+    // E-ink keeps the full touch target; elsewhere the track is compact and still grows with large text.
     val height = maxOf(
-        if (eink) Sizes.touchTargetEink else Sizes.touchTarget,
-        with(density) { sizes.maxOf { it.height }.toDp() } + SegmentedControlTokens.labelVerticalPadding * 2,
-    ) + inset * 2
+        if (eink) Sizes.touchTargetEink + inset * 2 else SegmentedControlTokens.trackHeight,
+        with(density) { sizes.maxOf { it.height }.toDp() } + (SegmentedControlTokens.labelVerticalPadding + inset) * 2,
+    )
     val scroll = rememberScrollState()
     val index = selectedIndex
     val shape = RoundedCornerShape(percent = 50)

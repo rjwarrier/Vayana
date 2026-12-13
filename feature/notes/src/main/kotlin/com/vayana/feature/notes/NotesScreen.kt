@@ -255,33 +255,8 @@ private fun NotesScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        VayanaTopBarActions {
-                            Box {
-                                VayanaTopBarIconButton(onClick = { showNoteTools = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.diagnostics_more_options)) }
-                                DropdownMenu(expanded = showNoteTools, onDismissRequest = { showNoteTools = false }) {
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.notebook_auto_export)) }, onClick = { showNoteTools = false; showAutomaticExport = true })
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.photo_highlight)) }, onClick = { showNoteTools = false; showPhotoHighlight = true })
-                                    if (compactActions && activeBookItem != null && exportNotes.isNotEmpty()) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.notes_export_markdown_content_description)) },
-                                            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
-                                            enabled = !markdownExportBusy,
-                                            onClick = { showNoteTools = false; onExportMarkdown() },
-                                        )
-                                    }
-                                    if (compactActions && booksWithNotes.isNotEmpty()) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.tools_export_notebooks)) },
-                                            leadingIcon = { Icon(Icons.Outlined.AutoStories, contentDescription = null) },
-                                            enabled = !markdownExportBusy,
-                                            onClick = { showNoteTools = false; showNotebookExport = true },
-                                        )
-                                    }
-                                }
-                            }
-                        }
                         Row(
-                            modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
+                            modifier = Modifier.weight(1f).padding(end = Spacing.sm),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                         ) {
@@ -340,6 +315,29 @@ private fun NotesScreen(
                             if (!compactActions && booksWithNotes.isNotEmpty()) {
                                 VayanaTopBarIconButton(enabled = !markdownExportBusy, onClick = { showNotebookExport = true }) {
                                     Icon(Icons.Outlined.AutoStories, contentDescription = stringResource(R.string.tools_export_notebooks))
+                                }
+                            }
+                            Box {
+                                VayanaTopBarIconButton(onClick = { showNoteTools = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.diagnostics_more_options)) }
+                                DropdownMenu(expanded = showNoteTools, onDismissRequest = { showNoteTools = false }) {
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.notebook_auto_export)) }, onClick = { showNoteTools = false; showAutomaticExport = true })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.photo_highlight)) }, onClick = { showNoteTools = false; showPhotoHighlight = true })
+                                    if (compactActions && activeBookItem != null && exportNotes.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.notes_export_markdown_content_description)) },
+                                            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+                                            enabled = !markdownExportBusy,
+                                            onClick = { showNoteTools = false; onExportMarkdown() },
+                                        )
+                                    }
+                                    if (compactActions && booksWithNotes.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.tools_export_notebooks)) },
+                                            leadingIcon = { Icon(Icons.Outlined.AutoStories, contentDescription = null) },
+                                            enabled = !markdownExportBusy,
+                                            onClick = { showNoteTools = false; showNotebookExport = true },
+                                        )
+                                    }
                                 }
                             }
                         }

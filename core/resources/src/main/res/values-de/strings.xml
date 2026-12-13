@@ -1087,6 +1087,8 @@
     <string name="settings_navigation_mode_subtitle">Wähle, wie du zwischen den Bereichen wechselst. Auf Tablets zeigt „Untere Leiste“ stattdessen die Seitenleiste.</string>
     <string name="settings_navigation_mode_bottom_bar">Untere Leiste</string>
     <string name="settings_navigation_mode_floating_bar">Schwebend</string>
+    <string name="settings_navigation_labels_title">Beschriftungen der Navigation</string>
+    <string name="settings_navigation_labels_subtitle">Zeigt die Namen der Tabs in der Navigationsleiste. Aus: nur Symbole; jede Seite hat weiterhin ihren Titel.</string>
     <string name="settings_reader_font_size_title">Schriftgröße</string>
     <string name="settings_reader_font_size_subtitle">Buchtext im Reader skalieren.</string>
     <string name="settings_reader_line_height_title">Zeilenhöhe</string>
@@ -1425,6 +1427,7 @@
     <string name="settings_search_keywords_dark_variant">dunkel schwarz oled sanft nacht design</string>
     <string name="settings_search_keywords_motion">animation bewegung reduzieren übergänge</string>
     <string name="settings_search_keywords_navigation_mode">navigation modus untere leiste schwebend panel tabs</string>
+    <string name="settings_search_keywords_navigation_labels">navigation beschriftung namen text nur symbole tabs untere leiste schwebend</string>
     <string name="settings_search_keywords_reader_font_size">reader schrift größe text skalierung typografie</string>
     <string name="settings_search_keywords_reader_line_height">reader zeilenhöhe zeilenabstand text typografie</string>
     <string name="settings_search_keywords_reader_font_family">reader schriftart serif sans mono eigene importierte schrift typografie</string>

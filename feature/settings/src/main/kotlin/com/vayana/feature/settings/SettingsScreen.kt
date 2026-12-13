@@ -1068,6 +1068,7 @@ private fun Setting<out Any>.searchTokens(resources: Resources): String {
         SettingsRegistry.DarkVariant -> R.string.settings_search_keywords_dark_variant
         SettingsRegistry.Motion -> R.string.settings_search_keywords_motion
         SettingsRegistry.NavigationMode -> R.string.settings_search_keywords_navigation_mode
+        SettingsRegistry.NavigationLabels -> R.string.settings_search_keywords_navigation_labels
         SettingsRegistry.ReaderFontSize -> R.string.settings_search_keywords_reader_font_size
         SettingsRegistry.ReaderLineHeight -> R.string.settings_search_keywords_reader_line_height
         SettingsRegistry.ReaderFontFamily -> R.string.settings_search_keywords_reader_font_family

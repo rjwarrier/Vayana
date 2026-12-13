@@ -87,6 +87,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -124,6 +125,7 @@ fun VayanaFloatingBar(
     navController: NavHostController,
     onBooksLongPress: () -> Unit,
     modifier: Modifier = Modifier,
+    labelsEnabled: Boolean = true,
 ) {
     val currentBackStackEntry = navController.currentBackStackEntryAsState().value
     val currentDestination = currentBackStackEntry?.destination
@@ -153,6 +155,14 @@ fun VayanaFloatingBar(
         .indexOfFirst { destination -> currentDestination?.isSelectedFor(destination) == true }
         .coerceAtLeast(0)
     val selectedFlags = destinations.indices.map { index -> index == selectedIndex }
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val textMeasurer = rememberTextMeasurer()
+    val labels = destinations.map { stringResource(it.labelRes) }
+    val widestLabel = remember(labels, labelStyle, density) {
+        with(density) {
+            labels.maxOf { textMeasurer.measure(it, labelStyle, maxLines = 1, softWrap = false).size.width }.toDp()
+        }
+    }
     val barScale = remember { Animatable(1f) }
 
     LaunchedEffect(selectedIndex, fullMotion) {
@@ -241,23 +251,20 @@ fun VayanaFloatingBar(
         val compactItemWidth = minOf(Sizes.floatingNavUnselectedItem,
             ((maxWidth - ((minimumTouchSize + attachmentGap) * visibleAttachmentCount) - Spacing.xs * 2) / destinations.size)
                 .coerceAtLeast(minimumTouchSize))
-        val compactBarWidth = compactItemWidth * destinations.size + Spacing.xs * 2
-        val attachmentSize = if (visibleAttachmentCount > 0) minOf(Sizes.floatingNavItem,
-            ((maxWidth - compactBarWidth) / visibleAttachmentCount - attachmentGap).coerceAtLeast(minimumTouchSize))
-            else Sizes.floatingNavItem
-        val expandedContentWidth =
-            Sizes.floatingNavSelectedItem + (Sizes.floatingNavUnselectedItem * (destinations.size - 1))
-        val expandedBarWidth = expandedContentWidth + (Spacing.xs * 2)
-        val expandedTotalWidth =
-            expandedBarWidth + ((attachmentSize + attachmentGap) * visibleAttachmentCount)
-        val showLabels = expandedTotalWidth <= maxWidth
-        val selectedItemWidth = if (showLabels) {
-            Sizes.floatingNavSelectedItem
-        } else {
-            compactItemWidth
-        }
+        // The open tab is as wide as the widest label needs (not a fixed width), so the bar is the same width on
+        // every tab and a short label like "Desk" still fits beside the side buttons.
+        val labelledItemWidth = (Sizes.icon + Spacing.sm + widestLabel + Spacing.md * 2)
+            .coerceIn(Sizes.floatingNavUnselectedItem, Sizes.floatingNavSelectedItem)
+        val labelledBarWidth = labelledItemWidth + (compactItemWidth * (destinations.size - 1)) + (Spacing.xs * 2)
+        // Decided as if both side buttons were showing, so the labels don't come and go from tab to tab.
+        val showLabels = labelsEnabled &&
+            (maxWidth - labelledBarWidth) / 2 - attachmentGap >= minimumTouchSize
+        val selectedItemWidth = if (showLabels) labelledItemWidth else compactItemWidth
         val totalContentWidth = selectedItemWidth + (compactItemWidth * (destinations.size - 1))
         val totalBarWidth = totalContentWidth + (Spacing.xs * 2)
+        val attachmentSize = if (visibleAttachmentCount > 0) minOf(Sizes.floatingNavItem,
+            ((maxWidth - totalBarWidth) / visibleAttachmentCount - attachmentGap).coerceAtLeast(minimumTouchSize))
+            else Sizes.floatingNavItem
         val spatialProgress: List<State<Float>> = selectedFlags.map { selected ->
             animateFloatAsState(
                 targetValue = if (selected && showLabels) 1f else 0f,
@@ -446,7 +453,7 @@ fun VayanaFloatingBar(
                         }
                         val spatial = spatialProgress[index]
                         val effects = effectsProgress[index]
-                        val label = stringResource(destination.labelRes)
+                        val label = labels[index]
                         val interactionSource = remember { MutableInteractionSource() }
                         val pressed by interactionSource.collectIsPressedAsState()
                         if (destination == TopLevelDestination.LIBRARY) {
@@ -519,6 +526,9 @@ fun VayanaFloatingBar(
                                 }
                                 Box(
                                     modifier = Modifier
+                                        // Clip before the animated layout, so the clip follows the shrinking
+                                        // width: after it, a hidden label still peeked out beside the icon.
+                                        .clipToBounds()
                                         .layout { measurable, constraints ->
                                             val placeable = measurable.measure(constraints.copy(minWidth = 0))
                                             val animatedWidth = (placeable.width * spatial.value.coerceIn(0f, 1f)).roundToInt()
@@ -526,7 +536,6 @@ fun VayanaFloatingBar(
                                                 placeable.placeRelative(0, 0)
                                             }
                                         }
-                                        .clipToBounds()
                                         .graphicsLayer {
                                             alpha = effects.value.coerceIn(0f, 1f)
                                         },
@@ -538,9 +547,9 @@ fun VayanaFloatingBar(
                                         Text(
                                             text = label,
                                             color = contentColor,
-                                            style = MaterialTheme.typography.labelLarge,
+                                            style = labelStyle,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Clip,
+                                            overflow = TextOverflow.Ellipsis,
                                             softWrap = false,
                                             modifier = Modifier.then(
                                                 if (selected && showLabels) Modifier else Modifier.clearAndSetSemantics { },

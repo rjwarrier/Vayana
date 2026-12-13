@@ -1101,6 +1101,8 @@
     <string name="settings_navigation_mode_subtitle">Scegli come spostarti tra le schermate. Sui tablet, Barra inferiore mostra la barra laterale.</string>
     <string name="settings_navigation_mode_bottom_bar">Barra inferiore</string>
     <string name="settings_navigation_mode_floating_bar">Flottante</string>
+    <string name="settings_navigation_labels_title">Etichette di navigazione</string>
+    <string name="settings_navigation_labels_subtitle">Mostra il nome delle schede nella barra di navigazione. Disattivato: solo icone; ogni pagina mantiene il suo titolo.</string>
     <string name="settings_reader_font_size_title">Dimensione carattere</string>
     <string name="settings_reader_font_size_subtitle">Scala il testo del libro nel lettore.</string>
     <string name="settings_reader_line_height_title">Interlinea</string>
@@ -1439,6 +1441,7 @@
     <string name="settings_search_keywords_dark_variant">scuro nero oled tenue notte tema</string>
     <string name="settings_search_keywords_motion">animazioni movimento riduci transizioni</string>
     <string name="settings_search_keywords_navigation_mode">navigazione modalità barra inferiore mobile pannello schede</string>
+    <string name="settings_search_keywords_navigation_labels">navigazione etichette nomi testo solo icone schede barra inferiore mobile</string>
     <string name="settings_search_keywords_reader_font_size">lettore carattere dimensione testo scala tipografia font</string>
     <string name="settings_search_keywords_reader_line_height">lettore interlinea spaziatura righe testo tipografia</string>
     <string name="settings_search_keywords_reader_font_family">lettore carattere famiglia serif sans mono personalizzato importato tipografia font</string>

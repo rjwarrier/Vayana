@@ -90,7 +90,7 @@ private fun SettingsPage.buildSections(): List<SettingsSection> = when (this) {
     SettingsPage.APPEARANCE -> listOf(
         SettingsSection(R.string.settings_section_theme, listOf(SettingsRegistry.ThemeMode, SettingsRegistry.DarkVariant, SettingsRegistry.DynamicColor)),
         SettingsSection(R.string.settings_section_font, listOf(SettingsRegistry.InterfaceFont)),
-        SettingsSection(R.string.settings_section_navigation, listOf(SettingsRegistry.NavigationMode)),
+        SettingsSection(R.string.settings_section_navigation, listOf(SettingsRegistry.NavigationMode, SettingsRegistry.NavigationLabels)),
         SettingsSection(R.string.settings_section_motion, listOf(SettingsRegistry.Motion)),
         SettingsSection(R.string.settings_section_display, listOf(SettingsRegistry.DisplayProfile)),
         SettingsSection(R.string.settings_section_eink, listOf(SettingsRegistry.EinkPalette, SettingsRegistry.EinkRefreshEveryPages, SettingsRegistry.EinkAudioFeatures)),

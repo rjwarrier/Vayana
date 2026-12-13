@@ -210,6 +210,7 @@ internal fun Preferences.toSnapshot(): SettingsSnapshot {
         darkVariant = read(SettingsRegistry.DarkVariant),
         motionSetting = read(SettingsRegistry.Motion),
         navigationMode = read(SettingsRegistry.NavigationMode),
+        navigationLabels = read(SettingsRegistry.NavigationLabels),
         readerFontSizePercent = read(SettingsRegistry.ReaderFontSize),
         readerLineHeight = read(SettingsRegistry.ReaderLineHeight),
         readerFontFamily = read(SettingsRegistry.ReaderFontFamily),

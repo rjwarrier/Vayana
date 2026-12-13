@@ -1087,6 +1087,8 @@
     <string name="settings_navigation_mode_subtitle">സ്ക്രീനുകൾക്കിടയിൽ നീങ്ങുന്ന രീതി തിരഞ്ഞെടുക്കുക. ടാബ്‌ലെറ്റുകളിൽ താഴത്തെ പട്ടയ്ക്കു പകരം വശത്തെ പട്ട കാണിക്കും.</string>
     <string name="settings_navigation_mode_bottom_bar">താഴത്തെ പട്ട</string>
     <string name="settings_navigation_mode_floating_bar">ഫ്ലോട്ടിംഗ്</string>
+    <string name="settings_navigation_labels_title">നാവിഗേഷൻ പേരുകൾ</string>
+    <string name="settings_navigation_labels_subtitle">നാവിഗേഷൻ പട്ടയിലെ ടാബുകളുടെ പേരുകൾ കാണിക്കുന്നു. ഓഫ് ആക്കിയാൽ ഐക്കണുകൾ മാത്രം; ഓരോ പേജിനും തലക്കെട്ട് ഉണ്ടാകും.</string>
     <string name="settings_reader_font_size_title">അക്ഷരവലിപ്പം</string>
     <string name="settings_reader_font_size_subtitle">വായനയിൽ പുസ്തകത്തിലെ എഴുത്തിന്റെ വലുപ്പം മാറ്റുക.</string>
     <string name="settings_reader_line_height_title">വരികൾക്കിടയിലെ അകലം</string>
@@ -1425,6 +1427,7 @@
     <string name="settings_search_keywords_dark_variant">ഇരുട്ട് കറുപ്പ് oled മൃദു രാത്രി രൂപഭാവം</string>
     <string name="settings_search_keywords_motion">ചലനം ആനിമേഷൻ കുറയ്ക്കുക മാറ്റം</string>
     <string name="settings_search_keywords_navigation_mode">വഴികാട്ടൽ രീതി താഴത്തെ പട്ട ഒഴുകുന്ന പട്ട ടാബ്</string>
+    <string name="settings_search_keywords_navigation_labels">നാവിഗേഷൻ പേരുകൾ ലേബൽ ഐക്കൺ മാത്രം ടാബ് താഴത്തെ പട്ട ഫ്ലോട്ടിംഗ്</string>
     <string name="settings_search_keywords_reader_font_size">വായന അക്ഷരം വലുപ്പം എഴുത്ത് ഫോണ്ട് അച്ചുനിരത്തൽ</string>
     <string name="settings_search_keywords_reader_line_height">വായന വരിയകലം അകലം വരി എഴുത്ത്</string>
     <string name="settings_search_keywords_reader_font_family">വായന അക്ഷരരൂപം ഫോണ്ട് serif sans mono സ്വന്തം ചേർത്ത</string>

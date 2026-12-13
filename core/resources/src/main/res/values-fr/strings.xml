@@ -1101,6 +1101,8 @@
     <string name="settings_navigation_mode_subtitle">Choisissez comment passer d’un écran à l’autre. Sur tablette, Barre inférieure affiche le rail latéral.</string>
     <string name="settings_navigation_mode_bottom_bar">Barre inférieure</string>
     <string name="settings_navigation_mode_floating_bar">Flottant</string>
+    <string name="settings_navigation_labels_title">Libellés de navigation</string>
+    <string name="settings_navigation_labels_subtitle">Affiche le nom des onglets dans la barre de navigation. Désactivé : icônes seules ; chaque page garde son titre.</string>
     <string name="settings_reader_font_size_title">Taille de police</string>
     <string name="settings_reader_font_size_subtitle">Taille du texte du livre dans la liseuse.</string>
     <string name="settings_reader_line_height_title">Interligne</string>
@@ -1439,6 +1441,7 @@
     <string name="settings_search_keywords_dark_variant">sombre noir oled doux nuit thème</string>
     <string name="settings_search_keywords_motion">animation mouvement réduire transitions</string>
     <string name="settings_search_keywords_navigation_mode">navigation mode barre inférieure flottante panneau onglets</string>
+    <string name="settings_search_keywords_navigation_labels">navigation libellés noms texte icônes seules onglets barre inférieure flottante</string>
     <string name="settings_search_keywords_reader_font_size">liseuse police taille texte échelle typographie</string>
     <string name="settings_search_keywords_reader_line_height">liseuse interligne espacement lignes texte typographie</string>
     <string name="settings_search_keywords_reader_font_family">liseuse police famille serif sans mono personnalisée importée typographie</string>

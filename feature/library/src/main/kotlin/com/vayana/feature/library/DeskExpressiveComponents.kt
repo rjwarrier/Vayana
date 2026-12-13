@@ -42,7 +42,7 @@ internal fun ReadingDeskTopBar(
             Row(Modifier.fillMaxWidth().heightIn(min = touchSize), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(if (compact) Spacing.xs else Spacing.sm)) {
                 Text(stringResource(R.string.app_name),
-                    style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.headlineMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(end = Spacing.xs))
                 VayanaTopBarActions {
@@ -50,8 +50,11 @@ internal fun ReadingDeskTopBar(
                     VayanaTopBarIconButton(onClick = onSearch) {
                         Icon(Icons.Outlined.Search, stringResource(R.string.desk_search_books), Modifier.size(Sizes.icon))
                     }
-                    VayanaTopBarIconButton(onClick = onSettings) {
-                        Icon(Icons.Outlined.Settings, stringResource(R.string.desk_settings), Modifier.size(Sizes.icon))
+                    // The tablet rail carries Settings; the button stays for phones and the floating bar.
+                    if (!LocalSettingsInNavigation.current) {
+                        VayanaTopBarIconButton(onClick = onSettings) {
+                            Icon(Icons.Outlined.Settings, stringResource(R.string.desk_settings), Modifier.size(Sizes.icon))
+                        }
                     }
                 }
             }
