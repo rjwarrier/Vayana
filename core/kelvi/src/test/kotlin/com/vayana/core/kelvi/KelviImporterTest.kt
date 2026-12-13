@@ -144,6 +144,51 @@ class KelviImporterTest {
         assertEquals(null, dao.findAnyBySyncId(key)!!.coverPath)
     }
 
+    @Test fun anUnfinishedBookRemovedFromKelviLeavesTheLibraryAndStatistics() = runBlocking {
+        val first = snapshot()
+        importer.importSnapshot(first)
+        val changes = importer.importSnapshot(otherBookOnly(exportedAt = 110_000))
+        assertEquals(listOf(first.bookSyncId(BookId)), changes.removed)
+        assertEquals(null, database.bookDao().findAnyBySyncId(first.bookSyncId(BookId)))
+        assertTrue(database.readingSessionDao().getAllForSync().none { it.syncId == first.sessionSyncId(1) })
+        assertTrue(database.tombstoneDao().findBySyncId(first.sessionSyncId(1)) != null)
+    }
+
+    @Test fun aFinishedBookStaysAfterKelviRemovesIt() = runBlocking {
+        val first = snapshot(reachedEnd = true)
+        importer.importSnapshot(first)
+        val changes = importer.importSnapshot(otherBookOnly(exportedAt = 110_000))
+        assertTrue(changes.removed.isEmpty())
+        assertEquals(30L, database.bookDao().findAnyBySyncId(first.bookSyncId(BookId))!!.totalReadingSeconds)
+    }
+
+    @Test fun booksFromAnotherDevicesKelviAreLeftAlone() = runBlocking {
+        importer.importSnapshot(snapshot(source = "other-phone"))
+        val changes = importer.importSnapshot(otherBookOnly(exportedAt = 110_000), localSources = setOf("phone-one"))
+        assertTrue(changes.removed.isEmpty())
+        assertTrue(database.bookDao().findAnyBySyncId(snapshot(source = "other-phone").bookSyncId(BookId)) != null)
+    }
+
+    @Test fun anEmptyKelviLibraryRemovesNothing() = runBlocking {
+        importer.importSnapshot(snapshot())
+        val empty = KelviSnapshot.parse(JSONObject(snapshot(exportedAt = 110_000).json).put("books", JSONArray()).toString())
+        assertTrue(importer.importSnapshot(empty).removed.isEmpty())
+    }
+
+    @Test fun aRemovedBookReturnsWhenAddedBackToKelvi() = runBlocking {
+        val first = snapshot()
+        importer.importSnapshot(first)
+        val removed = importer.importSnapshot(otherBookOnly(exportedAt = 110_000)).removed.toSet()
+        val changes = importer.importSnapshot(snapshot(exportedAt = 120_000), removedEarlier = removed)
+        assertEquals(removed, changes.revived)
+        val book = database.bookDao().findAnyBySyncId(first.bookSyncId(BookId))!!
+        assertEquals(false, book.isDeleted)
+        assertEquals(30L, book.totalReadingSeconds)
+    }
+
+    private fun otherBookOnly(exportedAt: Long) =
+        KelviSnapshot.parse(snapshot(exportedAt = exportedAt, withSession = false).json.replace(BookId, OtherBookId))
+
     @Test fun anIncrementalSnapshotKeepsEarlierSessions() = runBlocking {
         val full = snapshot()
         importer.importSnapshot(full)
@@ -172,5 +217,8 @@ class KelviImporterTest {
             .put("events", JSONArray()).put("tallies", JSONArray()).toString())
     }
 
-    companion object { private val BookId = "a".repeat(64) }
+    companion object {
+        private val BookId = "a".repeat(64)
+        private val OtherBookId = "b".repeat(64)
+    }
 }

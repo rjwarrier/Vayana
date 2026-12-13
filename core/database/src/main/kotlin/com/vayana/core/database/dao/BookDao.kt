@@ -77,6 +77,9 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE source = 'kelvi' AND isDeleted = 0 AND syncId LIKE 'kelvi-%-' || :key")
     suspend fun findKelviCopies(key: String): List<BookEntity>
 
+    @Query("SELECT * FROM books WHERE source = 'kelvi' AND isDeleted = 0")
+    suspend fun findLiveKelviBooks(): List<BookEntity>
+
     @Query("SELECT * FROM books WHERE coverPath LIKE :directory || '%'")
     suspend fun findWithCoverIn(directory: String): List<BookEntity>
 

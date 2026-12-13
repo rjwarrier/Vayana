@@ -4,7 +4,9 @@ import androidx.room.withTransaction
 import com.vayana.core.database.VayanaDatabase
 import com.vayana.core.database.entity.BookEntity
 import com.vayana.core.database.entity.ReadingSessionEntity
+import com.vayana.core.database.entity.TombstoneEntity
 import com.vayana.core.database.repository.LocalDeviceName
+import com.vayana.core.database.repository.TombstoneEntityType
 import com.vayana.core.database.repository.readingProgressResetTombstoneId
 import java.io.File
 import javax.inject.Inject
@@ -28,13 +30,29 @@ internal class KelviImporter @Inject constructor(
         }
     }
 
-    suspend fun importSnapshot(snapshot: KelviSnapshot, covers: Map<String, String> = emptyMap()) = database.withTransaction {
+    /**
+     * Brings [snapshot] into the library. Kelvi books that are gone from it are removed (see [removeUnlistedBooks]), and
+     * a book this removed earlier ([removedEarlier], by sync id) comes back when Kelvi lists it again.
+     */
+    suspend fun importSnapshot(
+        snapshot: KelviSnapshot,
+        covers: Map<String, String> = emptyMap(),
+        localSources: Set<String> = setOf(snapshot.sourceId),
+        removedEarlier: Set<String> = emptySet(),
+    ): KelviImportChanges = database.withTransaction {
         val books = database.bookDao()
         val sessions = database.readingSessionDao()
         val tombstones = database.tombstoneDao()
         val grouped = snapshot.sessions.groupBy { it.getString("bookId") }
+        val revived = mutableSetOf<String>()
         for (row in snapshot.books) {
             val key = row.getString("id")
+            // Back in Kelvi after the sync removed it: lift the removal, and the book and its listening return.
+            removedEarlier.filter { it.endsWith("-$key") }.forEach { syncId ->
+                tombstones.deleteBySyncId(syncId)
+                grouped[key].orEmpty().forEach { tombstones.deleteBySyncId(snapshot.sessionSyncId(it.getLong("id"))) }
+                revived += syncId
+            }
             if (tombstones.findBySyncId(snapshot.bookSyncId(key)) != null) continue
             val previous = books.findAnyBySyncId(snapshot.bookSyncId(key))
                 ?: books.findKelviCopy(key)?.takeIf { tombstones.findBySyncId(it.syncId) == null }
@@ -113,8 +131,41 @@ internal class KelviImporter @Inject constructor(
                 if (refreshed != copy) books.update(refreshed.copy(updatedAt = maxOf(copy.updatedAt, snapshot.exportedAt)))
             }
         }
+        KelviImportChanges(removed = removeUnlistedBooks(snapshot, localSources), revived = revived)
+    }
+
+    /**
+     * Audiobooks are large, so people remove them from Kelvi, mostly once finished. A finished book stays, with its
+     * listening; one removed unfinished leaves the library and the statistics, on every device. Only books from this
+     * phone's Kelvi ([localSources]) are touched: a Kelvi on another device lists its own books.
+     */
+    private suspend fun removeUnlistedBooks(snapshot: KelviSnapshot, localSources: Set<String>): List<String> {
+        // An empty list is more likely a Kelvi fault than every book removed at once.
+        if (snapshot.books.isEmpty()) return emptyList()
+        val books = database.bookDao()
+        val sessions = database.readingSessionDao()
+        val tombstones = database.tombstoneDao()
+        val listed = snapshot.books.mapTo(mutableSetOf()) { it.getString("id") }
+        val now = maxOf(System.currentTimeMillis(), snapshot.exportedAt)
+        val removed = mutableListOf<String>()
+        for (book in books.findLiveKelviBooks()) {
+            val source = localSources.firstOrNull { book.syncId.startsWith("kelvi-$it-") } ?: continue
+            if (book.syncId.removePrefix("kelvi-$source-") in listed) continue
+            if (book.finishedReadingAt != null || book.readingPercent >= 1f) continue
+            sessions.syncIdsForBook(book.id).forEach {
+                tombstones.upsert(TombstoneEntity(syncId = it, entityType = TombstoneEntityType.READING_SESSION.value, deletedAt = now))
+            }
+            sessions.deleteForBook(book.id)
+            tombstones.upsert(TombstoneEntity(syncId = book.syncId, entityType = TombstoneEntityType.BOOK.value, deletedAt = now))
+            books.deleteById(book.id)
+            removed += book.syncId
+        }
+        return removed
     }
 }
+
+/** Sync ids of books [KelviImporter.importSnapshot] removed because Kelvi dropped them, and of ones it brought back. */
+internal data class KelviImportChanges(val removed: List<String> = emptyList(), val revived: Set<String> = emptySet())
 
 /** Library paths are relative to its storage folder; earlier versions stored Kelvi covers as full device paths. */
 private fun isDevicePath(path: String): Boolean = path.startsWith("/")

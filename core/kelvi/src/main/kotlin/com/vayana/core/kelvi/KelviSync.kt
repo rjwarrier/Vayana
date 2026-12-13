@@ -102,7 +102,15 @@ class KelviSync @Inject internal constructor(
                 }
                 relocateLegacyCovers()
                 val covers = importCovers(snapshot)
-                importer.importSnapshot(snapshot, covers)
+                // Every Kelvi install this phone has read keeps a full-snapshot archive named after its source id.
+                val localSources = File(context.filesDir, "kelvi-usage").listFiles()
+                    ?.filter { it.name.endsWith(".json") }?.map { it.name.removeSuffix(".json") }.orEmpty()
+                    .toSet() + snapshot.sourceId
+                val removedEarlier = preferences.getStringSet(RemovedBooksKey, emptySet()).orEmpty()
+                val changes = importer.importSnapshot(snapshot, covers, localSources, removedEarlier)
+                if (changes.removed.isNotEmpty() || changes.revived.isNotEmpty()) {
+                    preferences.edit().putStringSet(RemovedBooksKey, removedEarlier - changes.revived + changes.removed).apply()
+                }
                 val success = System.currentTimeMillis()
                 if (snapshot.since == null) {
                     val archive = AtomicFile(File(context.filesDir, "kelvi-usage/${snapshot.sourceId}.json"))
@@ -211,6 +219,8 @@ class KelviSync @Inject internal constructor(
 }
 
 private const val LegacyCoversDirectory = "kelvi-covers"
+/** Sync ids of books removed because Kelvi no longer listed them, so they can come back if it lists them again. */
+private const val RemovedBooksKey = "removed_books"
 internal val SnapshotUri: Uri = Uri.parse("content://com.mj.kelvi.usage/snapshot")
 private const val MaxSnapshotBytes = 64L * 1024 * 1024
 private const val FullSyncIntervalMillis = 24L * 60 * 60 * 1000
