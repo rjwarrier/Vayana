@@ -15,7 +15,7 @@
     ·
     <a href="https://ranjithj.in/vayana/"><strong>Vayana website</strong></a>
     ·
-    <a href="https://github.com/rjwarrier/Vayana/releases/tag/v0.97">Release notes</a>
+    <a href="https://github.com/rjwarrier/Vayana/releases/tag/v0.97.1">Release notes</a>
     ·
     <a href="docs/USER_GUIDE.md">User guide</a>
     ·
@@ -25,7 +25,7 @@
   </p>
 
   <p>
-    <img alt="Release v0.97" src="https://img.shields.io/badge/release-v0.97-00695c?style=flat-square">
+    <img alt="Release v0.97.1" src="https://img.shields.io/badge/release-v0.97.1-00695c?style=flat-square">
     <img alt="Android 8.0 and newer" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
     <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.3-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
     <img alt="Material 3" src="https://img.shields.io/badge/Material-3-6750A4?style=flat-square&logo=materialdesign&logoColor=white">
@@ -45,6 +45,12 @@
 Most reading apps stop at displaying a book. Vayana treats reading as a connected practice: organize what you want to read, stay immersed in the text, keep meaningful passages, learn unfamiliar words, revisit what mattered, and carry your progress safely between devices.
 
 Vayana does this without requiring a Vayana account or putting ads in the reading experience. Your library is local by default. Optional online features—such as [Goodreads enrichment](docs/USER_GUIDE.md#book-details-and-reading-status) and [self-managed GitHub sync](docs/USER_GUIDE.md#github-sync)—remain under your control.
+
+## What's new in 0.97.1
+
+Version 0.97.1 brings in listening from the **Kelvi** audiobook player: it counts toward your daily goal, and Kelvi's covers and book details come across too. It adds a **Navigation labels** switch for icons-only navigation, a Books tab with a springy highlight on the bottom bar, and Settings on the tablet rail in portrait. It also fixes restoring backups whose book or cover files had gone missing. See the [full release notes](docs/releases/v0.97.1.md).
+
+Release **v0.97.1** includes signed phone APKs. The Wear OS app and the Kindle companion are not part of this release; use the [v0.97](https://github.com/rjwarrier/Vayana/releases/tag/v0.97) builds, described below.
 
 ## What's new in 0.97
 
@@ -279,6 +285,7 @@ The app uses Kotlin, Jetpack Compose, Material 3, Room, DataStore, Hilt, WorkMan
 - [Database changelog](docs/DATABASE_CHANGELOG.md)
 - [GitHub sync design](docs/GITHUB_SYNC_IMPLEMENTATION_PLAN.md)
 - [v0.95 release notes](https://github.com/rjwarrier/Vayana/releases/tag/v0.95)
+- [v0.97.1 release notes](docs/releases/v0.97.1.md)
 - [v0.85 release notes](docs/releases/v0.85.md)
 
 ## Feedback
