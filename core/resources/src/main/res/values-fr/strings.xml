@@ -615,6 +615,8 @@
     <string name="notes_stat_bookmarks">%1$d signets</string>
     <string name="notes_stat_single_bookmark">1 signet</string>
     <string name="notes_stat_underlines">%1$d soulignements</string>
+    <string name="notes_stat_single_underline">1 soulignement</string>
+    <string name="notes_stat_with_notes">%1$d avec note</string>
     <string name="notes_stat_chapters_count">%1$d chapitres</string>
     <string name="notes_stat_single_chapter">1 chapitre</string>
     <string name="notes_stat_last_activity">Mis à jour %1$s</string>

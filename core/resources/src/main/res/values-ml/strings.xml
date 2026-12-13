@@ -607,6 +607,8 @@
     <string name="notes_stat_bookmarks">%1$d താൾക്കുറികൾ</string>
     <string name="notes_stat_single_bookmark">1 താൾക്കുറി</string>
     <string name="notes_stat_underlines">%1$d അടിവരകൾ</string>
+    <string name="notes_stat_single_underline">1 അടിവര</string>
+    <string name="notes_stat_with_notes">കുറിപ്പുള്ളവ: %1$d</string>
     <string name="notes_stat_chapters_count">%1$d അധ്യായങ്ങൾ</string>
     <string name="notes_stat_single_chapter">1 അധ്യായം</string>
     <string name="notes_stat_last_activity">പുതുക്കിയത് %1$s</string>

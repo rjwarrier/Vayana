@@ -623,6 +623,8 @@
     <string name="notes_stat_bookmarks">Закладок: %1$d</string>
     <string name="notes_stat_single_bookmark">1 закладка</string>
     <string name="notes_stat_underlines">Подчёркиваний: %1$d</string>
+    <string name="notes_stat_single_underline">1 подчёркивание</string>
+    <string name="notes_stat_with_notes">С заметкой: %1$d</string>
     <string name="notes_stat_chapters_count">Глав: %1$d</string>
     <string name="notes_stat_single_chapter">1 глава</string>
     <string name="notes_stat_last_activity">Обновлено %1$s</string>

@@ -3,6 +3,7 @@
     <string name="reading_desk_title">Reading desk</string>
     <string name="desk_library">Library</string>
     <string name="desk_current">Currently reading · %1$d</string>
+    <string name="desk_current_heading">Currently reading</string>
     <string name="desk_add">Add book</string>
     <string name="desk_empty">Choose what you’re reading</string>
     <string name="desk_empty_hint">Browse your library and start reading any book. You can keep several books on your desk.</string>

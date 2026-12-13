@@ -615,6 +615,8 @@
     <string name="notes_stat_bookmarks">%1$d marcadores</string>
     <string name="notes_stat_single_bookmark">1 marcador</string>
     <string name="notes_stat_underlines">%1$d líneas</string>
+    <string name="notes_stat_single_underline">1 línea</string>
+    <string name="notes_stat_with_notes">%1$d con nota</string>
     <string name="notes_stat_chapters_count">%1$d capítulos</string>
     <string name="notes_stat_single_chapter">1 capítulo</string>
     <string name="notes_stat_last_activity">Actualizado %1$s</string>

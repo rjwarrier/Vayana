@@ -709,7 +709,12 @@ private fun BookNotesStatsSummary(
     modifier: Modifier = Modifier,
 ) {
     val highlightCount = remember(annotations) { annotations.count { it.type == AnnotationType.HIGHLIGHT } }
-    val noteCount = remember(annotations) { annotations.count { it.type == AnnotationType.NOTE || !it.readerNote.isNullOrBlank() } }
+    // Each annotation is counted once, by its type; notes written on highlights and underlines get their own
+    // "with notes" count rather than also counting as notes.
+    val noteCount = remember(annotations) { annotations.count { it.type == AnnotationType.NOTE } }
+    val withNotesCount = remember(annotations) {
+        annotations.count { it.type != AnnotationType.NOTE && !it.readerNote.isNullOrBlank() }
+    }
     val bookmarkCount = remember(annotations) { annotations.count { it.type == AnnotationType.BOOKMARK } }
     val underlineCount = remember(annotations) { annotations.count { it.type == AnnotationType.UNDERLINE } }
     val chaptersCount = remember(annotations) { annotations.mapNotNull { it.chapterTitle }.distinct().size }
@@ -791,7 +796,26 @@ private fun BookNotesStatsSummary(
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
                     Text(
-                        text = stringResource(R.string.notes_stat_underlines, underlineCount),
+                        text = if (underlineCount == 1) {
+                            stringResource(R.string.notes_stat_single_underline)
+                        } else {
+                            stringResource(R.string.notes_stat_underlines, underlineCount)
+                        },
+                        modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+
+            // Highlights and underlines that carry a written note
+            if (withNotesCount > 0) {
+                Surface(
+                    shape = RoundedCornerShape(Radii.full),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ) {
+                    Text(
+                        text = stringResource(R.string.notes_stat_with_notes, withNotesCount),
                         modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
                         style = MaterialTheme.typography.labelSmall,
                     )

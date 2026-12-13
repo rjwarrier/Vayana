@@ -607,6 +607,8 @@
     <string name="notes_stat_bookmarks">%1$d புத்தகக்குறிகள்</string>
     <string name="notes_stat_single_bookmark">1 புத்தகக்குறி</string>
     <string name="notes_stat_underlines">%1$d அடிக்கோடுகள்</string>
+    <string name="notes_stat_single_underline">1 அடிக்கோடு</string>
+    <string name="notes_stat_with_notes">குறிப்புடன்: %1$d</string>
     <string name="notes_stat_chapters_count">%1$d அத்தியாயங்கள்</string>
     <string name="notes_stat_single_chapter">1 அத்தியாயம்</string>
     <string name="notes_stat_last_activity">புதுப்பித்தது %1$s</string>

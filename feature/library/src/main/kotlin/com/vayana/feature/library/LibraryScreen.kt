@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
+import com.vayana.core.designsystem.component.horizontalScrollEdgeFade
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -671,13 +672,7 @@ private fun LibraryTopBar(
                             )
                         }
                     }
-                    VayanaTopBarIconButton(onClick = onSearchClick) {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = stringResource(R.string.library_search_content_description),
-                            modifier = Modifier.size(Sizes.icon),
-                        )
-                    }
+                    // No search button: the field below filters the library, and Desk keeps the app-wide search.
                     if (!useCompactActions) {
                         VayanaTopBarIconButton(onClick = { filterExpanded = true }) {
                             Icon(
@@ -838,10 +833,12 @@ private fun LibraryTopBar(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
             )
+            val filterScroll = rememberScrollState()
             Row(
                 modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-                    .padding(top = Spacing.sm),
+                    .padding(top = Spacing.sm)
+                    .horizontalScrollEdgeFade(filterScroll)
+                    .horizontalScroll(filterScroll),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 LibraryFilter.entries.forEach { filter ->

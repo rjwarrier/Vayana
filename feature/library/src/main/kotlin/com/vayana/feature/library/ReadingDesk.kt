@@ -317,7 +317,7 @@ fun ReadingDeskRoute(onLibrary: () -> Unit, onBook: (Long) -> Unit, onRead: (Lon
             val timerState = if (wide) sideState else gridState
             val mainItems: LazyGridScope.() -> Unit = {
                     deskSection("current-heading", revealedItems, 3) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.desk_current, current.size), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(if (visibleFormats.isNotEmpty()) stringResource(R.string.desk_current_heading) else stringResource(R.string.desk_current, current.size), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         OutlinedButton(onClick = { adding = true }, shape = Radii.buttonShape,
                             contentPadding = PaddingValues(horizontal = Spacing.sm),
                             modifier = Modifier.heightIn(min = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget)) {

@@ -41,8 +41,6 @@ internal fun ReadingDeskBookCard(book: Book, primaryLabel: String, busy: Boolean
     }
     val formatIcon = if (book.format.isOffline) book.format.offlineIcon() else Icons.Outlined.AutoStories
     var menu by remember(book.id) { mutableStateOf(false) }
-    val hasProgress = book.readingPercent > 0f || book.lastLocator != null ||
-        (book.format.tracksPages && book.pageCount != null)
     val progress = book.shownReadingPercent
     Surface(shape = cardShape, color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = if (isMonochromeEink()) BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline) else null,
@@ -106,7 +104,8 @@ internal fun ReadingDeskBookCard(book: Book, primaryLabel: String, busy: Boolean
                                 Text(book.format.displayLabel(), style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        if (hasProgress) Text(
+                        // Every card shows its progress, 0% included, so Desk cards keep one shape.
+                        Text(
                             if (book.format.tracksPages && book.pageCount != null)
                                 stringResource(R.string.desk_pages_progress, (book.pageCount!! * progress).toInt(), book.pageCount!!)
                             else stringResource(R.string.desk_progress, (progress * 100).toInt()),
@@ -114,7 +113,7 @@ internal fun ReadingDeskBookCard(book: Book, primaryLabel: String, busy: Boolean
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.align(Alignment.CenterVertically))
                     }
-                    if (hasProgress) VayanaLinearProgressIndicator(
+                    VayanaLinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs),
                         color = accent, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,

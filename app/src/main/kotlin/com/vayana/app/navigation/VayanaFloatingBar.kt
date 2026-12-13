@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.LocalLibrary
+import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -157,10 +158,16 @@ fun VayanaFloatingBar(
     val selectedFlags = destinations.indices.map { index -> index == selectedIndex }
     val labelStyle = MaterialTheme.typography.labelLarge
     val textMeasurer = rememberTextMeasurer()
-    val labels = destinations.map { stringResource(it.labelRes) }
-    val widestLabel = remember(labels, labelStyle, density) {
+    // In the library the Desk tab names it, as the bottom bar's Books tab does: the side button beside it
+    // already leads back to Desk, so a highlighted Desk there read as two ways to the same place.
+    val onBooks = currentDestination?.isBooksScreen() == true
+    val booksLabel = stringResource(com.vayana.core.resources.R.string.nav_library)
+    val labels = destinations.map {
+        if (onBooks && it == TopLevelDestination.LIBRARY) booksLabel else stringResource(it.labelRes)
+    }
+    val widestLabel = remember(labels, booksLabel, labelStyle, density) {
         with(density) {
-            labels.maxOf { textMeasurer.measure(it, labelStyle, maxLines = 1, softWrap = false).size.width }.toDp()
+            (labels + booksLabel).maxOf { textMeasurer.measure(it, labelStyle, maxLines = 1, softWrap = false).size.width }.toDp()
         }
     }
     val barScale = remember { Animatable(1f) }
@@ -454,6 +461,7 @@ fun VayanaFloatingBar(
                         val spatial = spatialProgress[index]
                         val effects = effectsProgress[index]
                         val label = labels[index]
+                        val booksTab = onBooks && destination == TopLevelDestination.LIBRARY
                         val interactionSource = remember { MutableInteractionSource() }
                         val pressed by interactionSource.collectIsPressedAsState()
                         if (destination == TopLevelDestination.LIBRARY) {
@@ -488,7 +496,10 @@ fun VayanaFloatingBar(
                                     interactionSource = interactionSource,
                                     indication = null,
                                     role = Role.Tab,
-                                    onClick = { navController.navigateToTopLevel(destination.route) },
+                                    onClick = {
+                                        if (booksTab) navController.openBooksTab()
+                                        else navController.navigateToTopLevel(destination.route)
+                                    },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -502,7 +513,7 @@ fun VayanaFloatingBar(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = destination.unselectedIcon,
+                                        imageVector = if (booksTab) Icons.Outlined.LocalLibrary else destination.unselectedIcon,
                                         contentDescription = if (selected && showLabels) null else label,
                                         tint = contentColor,
                                         modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -513,7 +524,7 @@ fun VayanaFloatingBar(
                                         },
                                     )
                                     Icon(
-                                        imageVector = destination.selectedIcon,
+                                        imageVector = if (booksTab) Icons.Filled.LocalLibrary else destination.selectedIcon,
                                         contentDescription = null,
                                         tint = contentColor,
                                         modifier = Modifier.fillMaxSize().graphicsLayer {
