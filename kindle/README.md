@@ -140,6 +140,8 @@ Highlights and notes sync both ways between KOReader and Android Vayana for book
 
 Highlight uploads use a fresh `annotations.json` (and `tombstones.json` for deletions) slice and an updated manifest in one commit, like positions. They follow the same rules: held until Check companion passes, retried after a concurrent phone sync, and never touching unrelated records. Sync state is kept in `koreader/settings/vayana-highlights.lua`; each highlight's Vayana ID is stored on the KOReader annotation itself. Sync status shows queued highlight changes and the last highlight sync.
 
+While reading, the Sync state footer shows **Syncing to Vayana… 40%** or **Syncing highlights… 57%**. Percentages follow completed sync stages and the number of highlight records processed, rather than elapsed time. Highlight sync finishes with a brief **Highlights synced · 100%** footer message instead of a central dialog. Errors and position conflicts still show their actionable messages.
+
 ## Preview limits and verification
 
 - Native crypto checks and live book listing passed on the target Kindle with 0.1. New interface, background sync and reading-time changes pass host tests; a real Android/Kindle round trip remains to be verified.

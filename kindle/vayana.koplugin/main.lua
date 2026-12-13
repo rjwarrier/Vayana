@@ -343,8 +343,8 @@ function Vayana:syncNow()
     end
     local function highlights(note)
         local highlighting = self:highlightsEnabled()
-        UIManager:show(InfoMessage:new{ text = note .. (highlighting and "\nChecking highlights…" or ""), timeout = 3 })
-        if highlighting then self:syncHighlights(true) end
+        if highlighting then self:syncHighlights(true)
+        else UIManager:show(InfoMessage:new{ text = note, timeout = 3 }) end
     end
     -- One background step checks and sends; it asks first only when another device is ahead.
     self:sendPosition(false, highlights, true)
@@ -782,7 +782,7 @@ end
 -- Run task in a KOReader subprocess without blocking reading. Results must stay small: the parent
 -- reads the pipe only after the child exits. done(result, ok, reason) runs on the UI loop.
 -- stopped() runs after the process exits when stopBackground() ends it (sleep, lock, cancel, timeout).
-function Vayana:background(name,task,done,timeout,stopped)
+function Vayana:background(name,task,done,timeout,stopped,progress)
     if background[name] then return false end
     local ffiutil=require("ffi/util")
     local spawned,pid,fd=pcall(ffiutil.runInSubProcess,function(_,output_fd)
@@ -802,7 +802,10 @@ function Vayana:background(name,task,done,timeout,stopped)
             self:maybeTurnOffWifi()
             return
         end
-        if not ffiutil.isSubProcessDone(pid) then UIManager:scheduleIn(1,worker.poll);return end
+        if not ffiutil.isSubProcessDone(pid) then
+            if progress then pcall(progress) end
+            UIManager:scheduleIn(1,worker.poll);return
+        end
         local output=ffiutil.readAllFromFD(fd);worker.fd=nil
         if background[name]==worker then background[name]=nil end
         local parsed,envelope=pcall(json.decode,output or "")
@@ -1104,6 +1107,27 @@ end
 
 -- KOReader's cancellable child process keeps long HTTPS transfers off the UI event loop.
 function Vayana:job(title, task, done, cleanup)
+    if self.reader_ready and (title=="Syncing with Vayana…" or title=="Sending Kindle reading position…") then
+        if background.position then self:message("A Vayana sync is already running.");return end
+        self:writeSyncPercent("position",0)
+        active_jobs=active_jobs+1
+        local finished=false
+        local function finish()
+            if finished then return end
+            finished=true
+            active_jobs=math.max(0,active_jobs-1)
+            if cleanup then pcall(cleanup) end
+            self:statusChanged()
+        end
+        local started=self:background("position",task,function(result,ok,reason)
+            finish()
+            if ok then done(result) else self:message(self:friendlyError(reason)) end
+            self:scheduleAutoSync(false)
+        end,600,finish,function()self:statusChanged()end)
+        if not started then finish();self:message("Could not start sync. Please retry.") end
+        self:statusChanged()
+        return
+    end
     local resume_reading=self.reader_ready and not self.reading_paused and not self.awaiting_resume
     if resume_reading then self:checkpointReadingTime(false,true);self.reading_timer=nil end
     active_jobs=active_jobs+1
@@ -1634,6 +1658,10 @@ end
 -- Nothing while all is well; a short word when something needs attention or waits to upload.
 function Vayana:statusSync()
     if not session then return "" end
+    if background.highlights then return "Syncing highlights… "..self:syncPercent("highlights").."%" end
+    if background["highlight-push"] then return "Sending highlights… "..self:syncPercent("highlight-push").."%" end
+    if background.position then return "Syncing to Vayana… "..self:syncPercent("position").."%" end
+    if auto_worker then return "Syncing to Vayana… "..self:syncPercent("upload").."%" end
     local file=self.ui.document and self.ui.document.file
     local entry=file and position_queue[file]
     if entry and entry.blocked then return entry.blocked=="conflict" and "Review position" or "Refresh book" end
@@ -1641,7 +1669,28 @@ function Vayana:statusSync()
     -- Usually nothing waits: answer without building the repository key or walking the queue.
     local unsent=next(highlight_queue)~=nil and Highlights.queued(highlight_queue,AutoSync.repository(session)) or 0
     if unsent>0 then return unsent.." unsent" end
+    if self.highlight_complete and os.time()<self.highlight_complete then return "Highlights synced · 100%" end
     return ""
+end
+
+-- The child reports completed stages through a small file; the UI polls it without blocking.
+function Vayana:writeSyncPercent(name,percent)
+    pcall(mkdir,self.cache_dir)
+    local handle=io.open(self.cache_dir.."/sync-"..name..".progress","wb")
+    if handle then handle:write(tostring(percent));handle:close() end
+end
+
+function Vayana:syncPercent(name)
+    local handle=io.open(self.cache_dir.."/sync-"..name..".progress","rb")
+    if not handle then return 0 end
+    local value=tonumber(handle:read("*a"));handle:close()
+    return math.max(0,math.min(100,math.floor(value or 0)))
+end
+
+function Vayana:highlightsComplete()
+    self.highlight_complete=os.time()+5
+    self:statusChanged()
+    UIManager:scheduleIn(5,function()self:statusChanged()end)
 end
 
 local STATUS_ITEMS={
@@ -1943,16 +1992,45 @@ end
 -- The sync state changes after uploads, failures and new highlights, not only on page turns. When it
 -- does and it is in the bottom bar, only that bar is redrawn (a small partial refresh); the top bar
 -- is left alone, since KOReader redraws the whole page to update it.
+function Vayana:restoreSyncFooter()
+    local saved=self.sync_footer
+    if not saved then return end
+    self.sync_footer=nil
+    saved.footer.has_no_mode=saved.has_no_mode
+    saved.footer:applyFooterMode(saved.mode)
+    saved.footer:onUpdateFooter(true)
+end
+
 function Vayana:statusChanged()
-    if not self.reader_ready or not self.status_funcs or #self.status_funcs==0 then return end
+    if not self.reader_ready then return end
     local ok,text=pcall(self.statusSync,self)
-    if not ok or text==self.shown_sync then return end
+    if not ok then return end
+    local footer=self.ui.view and self.ui.view.footer
+    local running=background.position or background.highlights or background["highlight-push"] or auto_worker
+        or text=="Highlights synced · 100%"
+    -- Active progress must not depend on the optional External content mode, its width,
+    -- or the user's saved Sync state placement. Temporarily use the footer's text area.
+    if footer and footer.applyFooterMode and footer.onUpdateFooter then
+        if running then
+            if not self.sync_footer then
+                self.sync_footer={footer=footer,mode=footer.mode,has_no_mode=footer.has_no_mode}
+                if footer.mode_list then footer:applyFooterMode(footer.mode_list.additional_content) end
+            end
+            footer.has_no_mode=false
+            footer.genFooterText=function()return self:statusSync()end
+            if text~=self.shown_sync then footer:onUpdateFooter(true) end
+            self.shown_sync=text
+            return
+        elseif self.sync_footer then
+            self:restoreSyncFooter()
+        end
+    end
+    if text==self.shown_sync then return end
     self.shown_sync=text
     local bottom=false
     for _,item in ipairs(STATUS_ITEMS)do
         if item.key=="status_sync" and self:statusPlace(item)=="bottom" then bottom=true end
     end
-    local footer=self.ui.view and self.ui.view.footer
     if bottom and footer and footer.onRefreshAdditionalContent then pcall(footer.onRefreshAdditionalContent,footer) end
 end
 
@@ -2721,10 +2799,12 @@ function Vayana:flushAutoSync()
     local name=self:deviceName()
     local verified=entry and self:hashVerified(path,entry.sha256)
     last_auto_attempt=os.time()
+    self:writeSyncPercent("upload",0)
     local spawned,pid,fd=pcall(ffiutil.runInSubProcess,function(_,output_fd)
         local succeeded,result=pcall(function()
             local client=self:client()
             local state=client:snapshot()
+            self:writeSyncPercent("upload",20)
             local decision,stamp
             if entry then
                 -- A removed download keeps its queued position; the hash was verified when it was captured.
@@ -2757,6 +2837,7 @@ function Vayana:flushAutoSync()
                 end
                 if decision then result.blocked=decision end
             end
+            self:writeSyncPercent("upload",60)
             if #marks>0 then
                 -- Highlights publish in their own commit so a failure never holds back positions or time.
                 local sent,settled=pcall(function()
@@ -2770,6 +2851,7 @@ function Vayana:flushAutoSync()
                 else result.highlight_failed=true end
                 state=nil
             end
+            self:writeSyncPercent("upload",85)
             if #ratings>0 then
                 -- Ratings too go in their own commit; a failure leaves them queued for the next sync.
                 local sent,acked=pcall(function()
@@ -2796,6 +2878,7 @@ function Vayana:flushAutoSync()
     end
     local worker={pid=pid,fd=fd,path=path,entry=entry,started=os.time()}
     auto_worker=worker
+    self:statusChanged()
     worker.poll=function()
         if worker.cancelled then return end
         if os.time()-worker.started>180 then
@@ -2804,7 +2887,7 @@ function Vayana:flushAutoSync()
             self:save();return
         end
         local done=ffiutil.isSubProcessDone(pid)
-        if not done then UIManager:scheduleIn(1,worker.poll);return end
+        if not done then self:statusChanged();UIManager:scheduleIn(1,worker.poll);return end
         local output=ffiutil.readAllFromFD(fd);worker.fd=nil;auto_worker=nil
         local parsed,result=pcall(json.decode,output or "")
         if parsed and type(result)=="table" then
@@ -2904,6 +2987,7 @@ end
 
 function Vayana:onCloseDocument()
     position_prompt=false;self.awaiting_resume=false
+    self:restoreSyncFooter()
     self:cancelReadingLight()
     self:removeStatusItems()
     self:checkpointReadingTime(false,true)
@@ -3077,15 +3161,18 @@ function Vayana:sendPosition(replace, after, choose)
         local name=self:deviceName()
         self:job(choose and "Syncing with Vayana…" or "Sending Kindle reading position…", function()
             local same, stamp = checkHash(file, sha256, verified)
+            self:writeSyncPercent("position",15)
             assert(same, "The local book file changed. Download it again from Vayana.")
             local client = self:client()
             local state = client:snapshot()
+            self:writeSyncPercent("position",40)
             local book = GitHub.findBook(state, binding.syncId, binding.fileHash, sha256)
             local cloud = Protocol.progressStamp(book)
             if cloud > baseline and not replace then return { newer = book, verified = stamp } end
             local base = replace and cloud or baseline
             local timestamp = client:retrying(state, function(current)
                 local fresh = GitHub.findBook(current, binding.syncId, binding.fileHash, sha256)
+                self:writeSyncPercent("position",60)
                 return client:publishPosition(current, fresh, locator, fraction, base, name, sessions, ReadingTime, finished)
             end)
             return { timestamp = timestamp, verified = stamp }
@@ -3368,10 +3455,13 @@ function Vayana:syncHighlights(manual)
     end
     local file,output=document.file,self.cache_dir.."/highlights-pull.json"
     local queued=queuedHighlights(repository)
+    self.highlight_complete=nil
+    self:writeSyncPercent("highlights",0)
     local started=self:background("highlights",function()
         mkdir(self.cache_dir)
         local client=self:client()
         local snapshot=client:snapshot()
+        self:writeSyncPercent("highlights",10)
         GitHub.findBook(snapshot,binding.syncId,binding.fileHash,binding.sha256)
         local source=client:annotationSource(snapshot,binding.syncId,Highlights)..(community and "|goodreads" or "")
         local result
@@ -3380,6 +3470,7 @@ function Vayana:syncHighlights(manual)
             result={unchanged=true}
         else
             local remote=Highlights.overlay(client:bookAnnotations(snapshot,binding.syncId,Highlights),queued,binding.syncId)
+            self:writeSyncPercent("highlights",25)
             local placements,attempted,complete={},{},true
             if place then
                 local quotes={}
@@ -3387,7 +3478,9 @@ function Vayana:syncHighlights(manual)
                 local deadline=os.time()+240
                 local wanted,truncated=Highlights.wanted(remote,state,linked,community)
                 local finished
-                placements,attempted,finished=Placement.run(document,wanted,quotes,taken,CFI,Highlights,function()return os.time()>deadline end)
+                placements,attempted,finished=Placement.run(document,wanted,quotes,taken,CFI,Highlights,
+                    function()return os.time()>deadline end,
+                    function(done,total)self:writeSyncPercent("highlights",25+math.floor(65*done/total))end)
                 complete=not truncated and finished
             end
             result={remote=remote,placements=placements,attempted=attempted,source=complete and source or nil}
@@ -3396,8 +3489,10 @@ function Vayana:syncHighlights(manual)
         local handle=assert(io.open(output,"wb"))
         handle:write(json.encode(result))
         handle:close()
+        self:writeSyncPercent("highlights",95)
         return true
     end,function(_,ok,reason)
+        self:statusChanged()
         local decoded,data
         if ok then
             decoded,data=pcall(function()return json.decode(read(output,Protocol.MAX_JSON))end)
@@ -3406,6 +3501,7 @@ function Vayana:syncHighlights(manual)
         if not ok or not decoded or type(data)~="table" or (type(data.remote)~="table" and data.unchanged~=true) then
             self.settings:saveSetting("highlight_error","Highlights were not synced: "..self:friendlyError(reason or "invalid result"))
             self.settings:flush()
+            self:statusChanged()
             if manual then self:message(self:friendlyError(reason or "Highlights could not be read. Please retry.")) end
             return
         end
@@ -3416,11 +3512,7 @@ function Vayana:syncHighlights(manual)
             self.settings:saveSetting("highlight_error",nil)
             self.settings:flush()
             self:pushHighlights(manual)
-            if manual then
-                local summary=self:highlightSummary({add={},update={},remove={},state=highlight_books[key] or Highlights.newState()},
-                    {personal={}})
-                self:message(summary)
-            end
+            self:highlightsComplete()
             return
         end
         local remote=data.remote
@@ -3430,6 +3522,9 @@ function Vayana:syncHighlights(manual)
         local applied,plan=pcall(self.planHighlights,self,remote,data.placements or {},data.attempted or {},false,
             type(data.source)=="string" and data.source or nil)
         if not applied or not plan then
+            self.settings:saveSetting("highlight_error","Highlights could not be applied.")
+            self.settings:flush()
+            self:statusChanged()
             if manual then self:message("Highlights could not be applied: "..tostring(plan)) end
             return
         end
@@ -3441,8 +3536,9 @@ function Vayana:syncHighlights(manual)
             self:scheduleHighlightPull(2)
         end
         self:pushHighlights(manual)
-        if manual then self:message(self:highlightSummary(plan,remote)) end
-    end,600)
+        self:highlightsComplete()
+    end,600,function()self:statusChanged()end,function()self:statusChanged()end)
+    if started then self:statusChanged() end
     if not started and manual then self:message("Another sync is still running. Try again in a moment.") end
 end
 
@@ -3466,6 +3562,7 @@ end
 
 -- Send queued highlight changes now; with automatic sync on, the automatic upload sends them.
 function Vayana:pushHighlights(manual)
+    if background["highlight-push"] then return end
     if not session or not self:selfTestPassed() or not NetworkMgr:isOnline() then return end
     local repository=AutoSync.repository(session)
     local entries=self:pendingHighlights(repository)
@@ -3473,9 +3570,13 @@ function Vayana:pushHighlights(manual)
     if self:autoEnabled() then self:scheduleAutoSync(true);return end
     if not manual then return end
     local name=self:deviceName()
+    self:writeSyncPercent("highlight-push",0)
     self:background("highlight-push",function()
         local client=self:client()
-        return client:retrying(client:snapshot(),function(current)
+        local snapshot=client:snapshot()
+        self:writeSyncPercent("highlight-push",25)
+        return client:retrying(snapshot,function(current)
+            self:writeSyncPercent("highlight-push",50)
             return client:publishAnnotations(current,entries,name,Highlights)
         end)
     end,function(settled,ok,reason)
@@ -3484,11 +3585,14 @@ function Vayana:pushHighlights(manual)
             self:saveHighlights()
             self.settings:saveSetting("last_highlight_sync",os.time())
             self.settings:saveSetting("highlight_error",nil)
+            self:highlightsComplete()
         else
             self.settings:saveSetting("highlight_error","Highlight changes queued: "..self:friendlyError(reason))
         end
         self.settings:flush()
-    end,300)
+        self:statusChanged()
+    end,300,function()self:statusChanged()end,function()self:statusChanged()end)
+    self:statusChanged()
 end
 
 function Vayana:toggleHighlights()

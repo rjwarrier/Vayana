@@ -238,7 +238,7 @@ reader.scheduleAutoSync=function()end
 reader:syncNow()
 assert(sent and sent.replace==false and sent.choose==true,"Sync now did not send in one step")
 sent.after("Kindle position sent.")
-assert(calls[#calls]=="highlightstrue" and last().text:find("Checking highlights",1,true))
+assert(calls[#calls]=="highlightstrue")
 local after=sent.after
 -- Another device is ahead: ask; dismissing sends nothing.
 sent=nil

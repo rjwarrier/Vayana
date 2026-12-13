@@ -146,6 +146,9 @@ annotations[1]={drawer="lighten",color="gray",text="The end of it all.",pos0="/t
 Reader:onReaderReady()
 run(5)
 assert(pid==1,"opening a book should start the highlight pull")
+assert(Reader:statusSync()=="Syncing highlights… 0%")
+Reader:writeSyncPercent("highlights",57)
+assert(Reader:statusSync()=="Syncing highlights… 57%")
 finish(1)
 assert(#annotations==3,"phone highlight and Goodreads quote were not drawn")
 local phone,quote,mine
@@ -165,6 +168,9 @@ assert(files["settings/vayana-cache/highlights-pull.json"]==nil)
 -- Automatic sync uploads the Kindle highlight with its CFI.
 run(1)
 assert(pid==2,"queued highlight did not start an upload")
+assert(Reader:statusSync()=="Syncing to Vayana… 0%")
+Reader:writeSyncPercent("upload",60)
+assert(Reader:statusSync()=="Syncing to Vayana… 60%")
 finish(2)
 assert(Highlights.queued(queue,"reader/library/main")==0 and cloud.commits==1)
 local uploaded
@@ -175,17 +181,42 @@ assert(uploaded.colorKey=="yellow" and uploaded.chapterTitle==nil and uploaded.u
 -- Pulling again changes nothing.
 clock=clock+60
 local before=#events
+ShownMessage=nil
+-- Active progress is visible even with Sync state off and the normal footer hidden.
+local progress_footer=reader_ui.view.footer
+progress_footer.mode=0;progress_footer.has_no_mode=true
+progress_footer.mode_list={off=0,additional_content=9}
+reader_ui.view.footer_visible=false
+local painted_progress
+progress_footer.applyFooterMode=function(self,mode)
+ self.mode=mode;reader_ui.view.footer_visible=mode~=0
+ self.genFooterText=function()return "Normal footer"end
+end
+progress_footer.onUpdateFooter=function(self)
+ if reader_ui.view.footer_visible and not self.has_no_mode then painted_progress=self:genFooterText()end
+end
+settings.data.status_sync="off"
 Reader:syncHighlights(true)
+assert(painted_progress=="Syncing highlights… 0%","active progress was hidden by footer settings")
+Reader:writeSyncPercent("highlights",57);Reader:statusChanged()
+assert(painted_progress=="Syncing highlights… 57%","progress was not repainted")
 finish(3)
+assert(painted_progress=="Highlights synced · 100%","highlight completion was hidden")
+clock=clock+5;Reader:statusChanged()
+assert(progress_footer.mode==0 and reader_ui.view.footer_visible==false and progress_footer.has_no_mode,
+ "sync did not restore the original footer")
+progress_footer.applyFooterMode=nil;progress_footer.onUpdateFooter=nil;progress_footer.mode_list=nil
+settings.data.status_sync=nil
+assert(ShownMessage==nil,"successful highlight sync opened a dialog")
 assert(#annotations==3 and #events==before and Highlights.queued(queue,"reader/library/main")==0)
-assert(ShownMessage=="Highlights are up to date.")
+assert(Reader:statusSync()=="")
 
 -- Nothing changed in the cloud since that complete pull: the next one downloads and searches nothing.
 local reads,searched,flushed=cloud.reads,searches,flushes["settings/vayana-highlights.lua"] or 0
 Reader:syncHighlights(true)
 finish(pid)
 assert(cloud.reads==reads and searches==searched,"an unchanged cloud was downloaded or searched again")
-assert(ShownMessage=="Highlights are up to date." and #annotations==3)
+assert(Reader:statusSync()=="Highlights synced · 100%" and #annotations==3)
 assert((flushes["settings/vayana-highlights.lua"] or 0)==flushed,"a scan that changed nothing rewrote the state file")
 
 -- The scan run on close and suspend does not rewrite the state file when nothing changed.

@@ -182,10 +182,10 @@ community: { [syncId] = true } for Goodreads quotes; taken: start xpointers alre
 Returns placements { [id] = {pos0,pos1,text} or {page} }, attempted { [id] = true } and whether every
 record was considered (false when expired() stopped it). Highlights need full-text search; without it
 (PDFs) only bookmarks are placed. ]]
-function P.run(doc, records, community, taken, CFI, H, expired)
+function P.run(doc, records, community, taken, CFI, H, expired, progress)
     local placements, attempted = {}, {}
     taken = taken or {}
-    for _, record in ipairs(records) do
+    for index, record in ipairs(records) do
         if expired and expired() then return placements, attempted, false end
         local id = record.syncId
         local ok, placement
@@ -203,6 +203,7 @@ function P.run(doc, records, community, taken, CFI, H, expired)
                 if community[id] then taken[placement.pos0] = true end
             end
         end
+        if progress then progress(index, #records) end
     end
     return placements, attempted, true
 end
