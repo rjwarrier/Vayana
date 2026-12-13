@@ -64,6 +64,22 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE syncId = :syncId LIMIT 1")
     suspend fun findAnyBySyncId(syncId: String): BookEntity?
 
+    /**
+     * The newest live copy of Kelvi book [key] under any Kelvi installation: a reinstalled Kelvi gets a new source
+     * id, and its books must keep updating the books already in the library instead of adding copies.
+     */
+    @Query(
+        "SELECT * FROM books WHERE source = 'kelvi' AND isDeleted = 0 AND syncId LIKE 'kelvi-%-' || :key " +
+            "ORDER BY sourceUpdatedAt DESC, id LIMIT 1",
+    )
+    suspend fun findKelviCopy(key: String): BookEntity?
+
+    @Query("SELECT * FROM books WHERE source = 'kelvi' AND isDeleted = 0 AND syncId LIKE 'kelvi-%-' || :key")
+    suspend fun findKelviCopies(key: String): List<BookEntity>
+
+    @Query("SELECT * FROM books WHERE coverPath LIKE :directory || '%'")
+    suspend fun findWithCoverIn(directory: String): List<BookEntity>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(book: BookEntity): Long
 

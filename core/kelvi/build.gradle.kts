@@ -8,6 +8,7 @@ android { namespace = "com.vayana.core.kelvi" }
 dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:database"))
+    implementation(project(":core:filesystem"))
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     implementation(libs.androidx.work.runtime.ktx)

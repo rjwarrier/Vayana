@@ -90,6 +90,60 @@ class KelviImporterTest {
         assertEquals("/covers/custom.jpg", database.bookDao().findAnyBySyncId(key)!!.coverPath)
         assertEquals("A description", database.bookDao().findAnyBySyncId(key)!!.description)
     }
+    @Test fun editedDetailsInKelviReplaceTheOldOnes() = runBlocking {
+        importer.importSnapshot(snapshot())
+        val edited = snapshot(exportedAt = 110_000)
+        edited.books.single().put("title", "Howling Dark").put("author", "Christopher Ruocchio")
+            .put("series", "The Sun Eater").put("seriesNumber", "2")
+        importer.importSnapshot(edited)
+        val book = database.bookDao().findAnyBySyncId(edited.bookSyncId(BookId))!!
+        assertEquals("Howling Dark", book.title)
+        assertEquals("Christopher Ruocchio", book.author)
+        assertEquals("The Sun Eater", book.series)
+        assertEquals("2", book.seriesNumber)
+    }
+
+    @Test fun aReinstalledKelviUpdatesTheBookAlreadyInTheLibrary() = runBlocking {
+        importer.importSnapshot(snapshot(source = "phone-one"))
+        val reinstalled = snapshot(source = "phone-two", exportedAt = 110_000)
+        reinstalled.books.single().put("title", "Renamed")
+        importer.importSnapshot(reinstalled, mapOf(BookId to "covers/kelvi-new.img"))
+        val books = database.bookDao().findKelviCopies(BookId)
+        assertEquals(1, books.size)
+        assertEquals("Renamed", books.single().title)
+        assertEquals("covers/kelvi-new.img", books.single().coverPath)
+        assertEquals(snapshot(source = "phone-one").bookSyncId(BookId), books.single().syncId)
+    }
+
+    @Test fun copiesFromAnEarlierInstallationFollowTheCurrentDetails() = runBlocking {
+        val old = snapshot(source = "phone-one")
+        importer.importSnapshot(snapshot(source = "phone-two"))
+        val dao = database.bookDao()
+        // Two copies, as earlier versions made when Kelvi was reinstalled.
+        val current = dao.findAnyBySyncId(snapshot(source = "phone-two").bookSyncId(BookId))!!
+        dao.insert(current.copy(id = 0, syncId = old.bookSyncId(BookId), title = "Old title", sourceUpdatedAt = 1))
+        val edited = snapshot(source = "phone-two", exportedAt = 110_000)
+        edited.books.single().put("title", "New title")
+        importer.importSnapshot(edited, mapOf(BookId to "covers/kelvi-cover.img"))
+        val copies = dao.findKelviCopies(BookId)
+        assertEquals(2, copies.size)
+        assertTrue(copies.all { it.title == "New title" && it.coverPath == "covers/kelvi-cover.img" })
+    }
+
+    @Test fun coversSavedAsDevicePathsMoveIntoTheLibrary() = runBlocking {
+        importer.importSnapshot(snapshot())
+        val dao = database.bookDao()
+        val key = snapshot().bookSyncId(BookId)
+        val legacy = java.io.File(RuntimeEnvironment.getApplication().filesDir, "kelvi-covers").apply { mkdirs() }
+        dao.update(dao.findAnyBySyncId(key)!!.copy(coverPath = java.io.File(legacy, "a.img").absolutePath))
+        importer.relocateCovers(legacy) { "covers/kelvi-${it.name}" }
+        assertEquals("covers/kelvi-a.img", dao.findAnyBySyncId(key)!!.coverPath)
+        // An absolute path left over is dropped rather than kept, so the next sync can fill the cover in.
+        dao.update(dao.findAnyBySyncId(key)!!.copy(coverPath = "/somewhere/else.img"))
+        importer.importSnapshot(snapshot(exportedAt = 110_000))
+        assertEquals(null, dao.findAnyBySyncId(key)!!.coverPath)
+    }
+
     @Test fun anIncrementalSnapshotKeepsEarlierSessions() = runBlocking {
         val full = snapshot()
         importer.importSnapshot(full)

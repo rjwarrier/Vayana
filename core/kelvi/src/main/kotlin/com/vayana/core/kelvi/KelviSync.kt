@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.vayana.core.common.ApplicationScope
 import com.vayana.core.common.DispatcherProvider
+import com.vayana.core.filesystem.StorageRoots
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -48,6 +49,7 @@ data class KelviSyncDetails(
 class KelviSync @Inject internal constructor(
     @ApplicationContext private val context: Context,
     private val importer: KelviImporter,
+    private val storageRoots: StorageRoots,
     private val dispatchers: DispatcherProvider,
     @ApplicationScope private val scope: CoroutineScope,
 ) {
@@ -98,6 +100,7 @@ class KelviSync @Inject internal constructor(
                     json = readSnapshot(SnapshotUri)
                     snapshot = KelviSnapshot.parse(json)
                 }
+                relocateLegacyCovers()
                 val covers = importCovers(snapshot)
                 importer.importSnapshot(snapshot, covers)
                 val success = System.currentTimeMillis()
@@ -148,16 +151,32 @@ class KelviSync @Inject internal constructor(
             output.toString(Charsets.UTF_8.name())
         } ?: throw FileNotFoundException("Kelvi snapshot unavailable")
 
+    /** Moves covers saved by earlier versions (see [KelviImporter.relocateCovers]) into the library's covers folder. */
+    private suspend fun relocateLegacyCovers() {
+        val legacy = File(context.filesDir, LegacyCoversDirectory)
+        if (!legacy.isDirectory) return
+        importer.relocateCovers(legacy) { old ->
+            runCatching {
+                val target = File(storageRoots.coversDir, "kelvi-${old.name}")
+                if (!target.isFile) old.copyTo(target)
+                storageRoots.relativize(target)
+            }.getOrNull()
+        }
+        // Every cover a book still used now has a copy in the library; the rest were replaced versions.
+        legacy.deleteRecursively()
+    }
+
+    /** Library-relative paths (under `covers/`) of each book's Kelvi cover, so the library and backups include them. */
     private suspend fun importCovers(snapshot: KelviSnapshot): Map<String, String> {
-        val directory = File(context.filesDir, "kelvi-covers").apply { mkdirs() }
+        val directory = storageRoots.coversDir
         val covers = mutableMapOf<String, String>()
         for (book in snapshot.books) {
             currentCoroutineContext().ensureActive()
             if (!book.optBoolean("coverAvailable")) continue
             val id = book.getString("id")
-            val prefix = "${snapshot.sourceId}-$id-"
+            val prefix = "kelvi-${snapshot.sourceId}-$id-"
             val target = File(directory, "$prefix${book.optLong("coverUpdatedAt")}.img")
-            if (target.isFile && target.length() > 0) { covers[id] = target.absolutePath; continue }
+            if (target.isFile && target.length() > 0) { covers[id] = storageRoots.relativize(target); continue }
             val archive = AtomicFile(target)
             var output: java.io.FileOutputStream? = null
             try {
@@ -177,7 +196,7 @@ class KelviSync @Inject internal constructor(
                     require(total > 0)
                 }
                 archive.finishWrite(output)
-                covers[id] = target.absolutePath
+                covers[id] = storageRoots.relativize(target)
                 directory.listFiles()?.filter { it != target && it.name.startsWith(prefix) && it.name.endsWith(".img") }
                     ?.forEach { it.delete() }
             } catch (error: CancellationException) {
@@ -191,6 +210,7 @@ class KelviSync @Inject internal constructor(
     }
 }
 
+private const val LegacyCoversDirectory = "kelvi-covers"
 internal val SnapshotUri: Uri = Uri.parse("content://com.mj.kelvi.usage/snapshot")
 private const val MaxSnapshotBytes = 64L * 1024 * 1024
 private const val FullSyncIntervalMillis = 24L * 60 * 60 * 1000

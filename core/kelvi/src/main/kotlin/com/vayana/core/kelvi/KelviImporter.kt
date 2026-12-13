@@ -6,6 +6,7 @@ import com.vayana.core.database.entity.BookEntity
 import com.vayana.core.database.entity.ReadingSessionEntity
 import com.vayana.core.database.repository.LocalDeviceName
 import com.vayana.core.database.repository.readingProgressResetTombstoneId
+import java.io.File
 import javax.inject.Inject
 
 internal class KelviImporter @Inject constructor(
@@ -15,6 +16,18 @@ internal class KelviImporter @Inject constructor(
     suspend fun sessionCount(snapshot: KelviSnapshot): Int =
         database.readingSessionDao().countWithSyncIdPrefix(snapshot.sessionSyncIdPrefix)
 
+    /**
+     * Earlier versions stored Kelvi covers as absolute paths into the app's private files, which the library (which
+     * resolves cover paths against its storage folder) could never show. [move] relocates each such file and returns its
+     * new library path, or null when the file is gone.
+     */
+    suspend fun relocateCovers(directory: File, move: (File) -> String?) = database.withTransaction {
+        val books = database.bookDao()
+        books.findWithCoverIn(directory.absolutePath + File.separator).forEach { book ->
+            books.updateCover(book.id, move(File(book.coverPath!!)), book.updatedAt)
+        }
+    }
+
     suspend fun importSnapshot(snapshot: KelviSnapshot, covers: Map<String, String> = emptyMap()) = database.withTransaction {
         val books = database.bookDao()
         val sessions = database.readingSessionDao()
@@ -22,10 +35,12 @@ internal class KelviImporter @Inject constructor(
         val grouped = snapshot.sessions.groupBy { it.getString("bookId") }
         for (row in snapshot.books) {
             val key = row.getString("id")
-            val syncId = snapshot.bookSyncId(key)
-            if (tombstones.findBySyncId(syncId) != null) continue
-            val previous = books.findAnyBySyncId(syncId)
+            if (tombstones.findBySyncId(snapshot.bookSyncId(key)) != null) continue
+            val previous = books.findAnyBySyncId(snapshot.bookSyncId(key))
+                ?: books.findKelviCopy(key)?.takeIf { tombstones.findBySyncId(it.syncId) == null }
             if (previous?.isDeleted == true || (previous?.sourceUpdatedAt ?: 0) > snapshot.exportedAt) continue
+            // A copy found under an earlier Kelvi installation keeps its own sync id (other devices know it by it).
+            val syncId = previous?.syncId ?: snapshot.bookSyncId(key)
             val resetAt = tombstones.findBySyncId(readingProgressResetTombstoneId(syncId))?.deletedAt ?: 0L
             val addedAt = row.getLong("addedAt").coerceAtLeast(1)
             var book = previous ?: BookEntity(
@@ -70,7 +85,7 @@ internal class KelviImporter @Inject constructor(
             val updated = book.copy(
                 description = row.nullableString("description") ?: book.description,
                 coverPath = if (book.coverPath != null && (book.coverPath == book.customCoverPath || book.coverPath == book.goodreadsCoverPath))
-                    book.coverPath else covers[key] ?: book.coverPath,
+                    book.coverPath else covers[key] ?: book.coverPath?.takeUnless(::isDevicePath),
                 title = row.getString("title"), author = row.nullableString("author"),
                 series = row.nullableString("series"), seriesNumber = row.nullableString("seriesNumber"),
                 readingPercent = if (lastPlayed == null) book.readingPercent else if (completion != null) 1f
@@ -85,6 +100,21 @@ internal class KelviImporter @Inject constructor(
                 sourceUpdatedAt = snapshot.exportedAt,
                 updatedAt = maxOf(book.updatedAt, lastPlayed ?: addedAt),
             ))
+            // Copies left by an earlier Kelvi installation keep their own listening history, but show the book as
+            // Kelvi has it now.
+            for (copy in books.findKelviCopies(key)) {
+                if (copy.id == book.id) continue
+                val refreshed = copy.copy(
+                    title = updated.title, author = updated.author, series = updated.series,
+                    seriesNumber = updated.seriesNumber, description = updated.description ?: copy.description,
+                    coverPath = if (copy.coverPath != null && (copy.coverPath == copy.customCoverPath || copy.coverPath == copy.goodreadsCoverPath))
+                        copy.coverPath else covers[key] ?: copy.coverPath?.takeUnless(::isDevicePath),
+                )
+                if (refreshed != copy) books.update(refreshed.copy(updatedAt = maxOf(copy.updatedAt, snapshot.exportedAt)))
+            }
         }
     }
 }
+
+/** Library paths are relative to its storage folder; earlier versions stored Kelvi covers as full device paths. */
+private fun isDevicePath(path: String): Boolean = path.startsWith("/")
