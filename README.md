@@ -223,7 +223,10 @@ On Windows:
 .\gradlew.bat :app:assembleDebug
 ```
 
-The debug APK is written under `app/build/outputs/apk/debug/`.
+The app builds in two flavors: **play**, the GitHub release, with Wear OS watch sync and ML Kit text recognition
+(both need Google Play services), and **foss**, free software only, which F-Droid builds (see [docs/FDROID.md](docs/FDROID.md)).
+`assembleDebug` builds both; `assemblePlayDebug` or `assembleFossDebug` builds one. The debug APKs are written under
+`app/build/outputs/apk/<flavor>/debug/`.
 
 To build the companion too, run `./gradlew :app:assembleDebug :wear:assembleDebug`
 (or `.\gradlew.bat :app:assembleDebug :wear:assembleDebug` on Windows).
@@ -243,15 +246,15 @@ storeType=PKCS12
 ```
 
 ```bash
-./gradlew :app:assembleRelease \
+./gradlew :app:assemblePlayRelease \
   -PVAYANA_KEYSTORE_PROPERTIES=/absolute/path/to/keystore.properties
 ```
 
 Without an external path, the build looks for an ignored `keystore.properties` file in the repository root.
 
-The build writes one APK per CPU type to `app/build/outputs/apk/release/`: `app-arm64-v8a-release.apk` (nearly every
-phone and tablet), `app-armeabi-v7a-release.apk` (older 32-bit phones), `app-x86_64-release.apk` (emulators,
-Chromebooks) and `app-universal-release.apk` (all of them, larger).
+The build writes one APK per CPU type to `app/build/outputs/apk/play/release/`: `app-play-arm64-v8a-release.apk`
+(nearly every phone and tablet), `app-play-armeabi-v7a-release.apk` (older 32-bit phones), `app-play-x86_64-release.apk`
+(emulators, Chromebooks) and `app-play-universal-release.apk` (all of them, larger).
 
 ## Project structure
 

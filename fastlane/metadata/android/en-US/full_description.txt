@@ -1,0 +1,18 @@
+<p>Vayana is a calm, local-first reader for EPUB and PDF books, built for phones, tablets and E-Ink devices. There is no account and there are no ads. Your library stays on your device unless you choose to sync it.</p>
+
+<p><b>Highlights</b></p>
+<ul>
+<li><b>A real E-Ink mode:</b> no animation, hardware page keys, paged app screens, timed clean refreshes and palettes made for E-Ink panels.</li>
+<li><b>Reading that becomes learning:</b> double-tap a word for offline definitions, keep the words you looked up, review them with spaced repetition and export them to Anki.</li>
+<li><b>Highlights and notes:</b> search, filter, edit and share them, take photos of passages from paper books, and export a notebook.</li>
+<li><b>Sync on your own terms:</b> positions, sessions, notes, books and covers sync through a GitHub repository you own, with books and covers encrypted by your passphrase.</li>
+<li><b>One library for every book:</b> EPUB and PDF alongside physical, borrowed and audiobooks, with page tracking and return reminders.</li>
+<li><b>Scanned PDFs:</b> on-device text recognition (Tesseract) makes them searchable and readable as text.</li>
+<li><b>Statistics and goals:</b> how this week, month or year compares with the last, when you read, and which books took your time.</li>
+<li><b>Read aloud:</b> sentence-by-sentence speech that marks the spoken words and keeps counting with the screen off.</li>
+<li><b>Free books built in:</b> download from Project Gutenberg or your own OPDS catalogs (Calibre, Calibre-Web, Standard Ebooks).</li>
+</ul>
+
+<p><b>Online features are optional.</b> Goodreads details and quotes, Wikimedia definitions, Gutenberg and OPDS downloads, text-recognition models and GitHub sync only connect when you use them.</p>
+
+<p>This build contains only free software. The Wear OS watch companion needs Google Play services and is available only from the GitHub releases.</p>

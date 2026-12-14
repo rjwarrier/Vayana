@@ -103,7 +103,8 @@ internal fun SettingsAboutDetail(
     checkUpdatesOnLaunch: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     manualUpdateCheck: ManualUpdateCheckState,
-    onCheckNow: () -> Unit,
+    /** Null hides the Updates section (foss builds, updated by their store). */
+    onCheckNow: (() -> Unit)?,
 ) {
     PagedLazyColumn(
         showPageButtons = false,
@@ -117,7 +118,7 @@ internal fun SettingsAboutDetail(
         ),
         verticalArrangement = Arrangement.spacedBy(SettingsPagePadding),
     ) {
-        item(key = "updates") {
+        if (onCheckNow != null) item(key = "updates") {
             SettingsContentContainer {
                 Column {
                     SettingsSectionTitle(stringResource(R.string.settings_updates_section))

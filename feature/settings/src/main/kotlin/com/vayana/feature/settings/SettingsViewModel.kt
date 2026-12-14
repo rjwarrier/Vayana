@@ -118,6 +118,8 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
     private val _manualUpdateCheck = MutableStateFlow<ManualUpdateCheckState>(ManualUpdateCheckState.Idle)
     val manualUpdateCheck: StateFlow<ManualUpdateCheckState> = _manualUpdateCheck
+    /** False in the foss build, where the store (F-Droid) delivers updates: the update controls are hidden. */
+    val updateChecksAvailable: Boolean get() = releaseUpdateChecker.available
 
     fun checkForUpdatesNow() {
         if (_manualUpdateCheck.value == ManualUpdateCheckState.Checking) return

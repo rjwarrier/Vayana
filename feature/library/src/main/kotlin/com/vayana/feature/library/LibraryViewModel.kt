@@ -557,6 +557,7 @@ class LibraryViewModel @Inject constructor(
     private val remoteBookDeletionNotices: RemoteBookDeletionNotices,
     private val resolvedBooks: ResolvedBooks,
     private val goodreadsMetadataFetcher: GoodreadsMetadataFetcher,
+    private val quoteLanguageIdentifier: QuoteLanguageIdentifier,
     private val coverImageFetcher: CoverImageFetcher,
     private val dispatchers: DispatcherProvider,
     private val diagnosticsLogStore: DiagnosticsLogStore,
@@ -969,7 +970,7 @@ class LibraryViewModel @Inject constructor(
             withContext(dispatchers.default) {
                 detectGoodreadsQuoteLanguages(it, onProgress = { progress ->
                     _goodreadsImport.value = GoodreadsImportState.Working(GoodreadsImportStep.DETECTING_LANGUAGES, progress)
-                })
+                }, identifyLanguage = quoteLanguageIdentifier::identify)
             }
         }
         _goodreadsImport.value = GoodreadsImportState.Preview(metadata, languages)
@@ -3738,6 +3739,7 @@ internal interface LibraryViewModelDependencies {
     fun annotationDao(): AnnotationDao
     fun incomingBookFiles(): IncomingBookFiles
     fun homeLibrarySync(): HomeLibrarySync
+    fun quoteLanguageIdentifier(): QuoteLanguageIdentifier
     @ApplicationContext
     fun appContext(): Context
 }
@@ -3768,6 +3770,7 @@ internal fun LibraryViewModelDependencies.newLibraryViewModel(): LibraryViewMode
     remoteBookDeletionNotices = remoteBookDeletionNotices(),
     resolvedBooks = resolvedBooks(),
     goodreadsMetadataFetcher = goodreadsMetadataFetcher(),
+    quoteLanguageIdentifier = quoteLanguageIdentifier(),
     coverImageFetcher = coverImageFetcher(),
     dispatchers = dispatchers(),
     diagnosticsLogStore = diagnosticsLogStore(),

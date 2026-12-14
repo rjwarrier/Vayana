@@ -1,0 +1,34 @@
+# F-Droid build recipe for Vayana. Submit it as metadata/com.vayana.app.yml in a merge request to
+# https://gitlab.com/fdroid/fdroiddata (see docs/FDROID.md). Builds the foss flavor: free software only.
+Categories:
+  - Reading
+License: GPL-3.0-or-later
+WebSite: https://ranjithj.in/vayana/
+SourceCode: https://github.com/rjwarrier/Vayana
+IssueTracker: https://github.com/rjwarrier/Vayana/issues
+Changelog: https://github.com/rjwarrier/Vayana/releases
+Donate: https://www.buymeacoffee.com/ranjithj
+
+AutoName: Vayana
+
+AntiFeatures:
+  NonFreeNet:
+    en-US: Optional Goodreads book details and quotes, and optional sync through a GitHub repository.
+
+RepoType: git
+Repo: https://github.com/rjwarrier/Vayana.git
+
+Builds:
+  - versionName: 0.97.2
+    versionCode: 10
+    commit: v0.97.2
+    subdir: app
+    gradle:
+      - foss
+    gradleprops:
+      - vayana.abiSplits=false
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+CurrentVersion: 0.97.2
+CurrentVersionCode: 10

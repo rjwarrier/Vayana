@@ -13,6 +13,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The profile is taken from a debuggable build on an emulator; both are fine for collection, not timing.
         testInstrumentationRunnerArguments["androidx.benchmark.suppressErrors"] = "DEBUGGABLE,EMULATOR"
+        // The app has play and foss flavors; the profile is taken from play (same code paths that matter at startup).
+        missingDimensionStrategy("distribution", "play")
     }
 
     compileOptions {

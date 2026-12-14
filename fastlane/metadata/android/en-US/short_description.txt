@@ -1,0 +1,1 @@
+A calm, local-first EPUB and PDF reader, made for E-Ink too

@@ -1,0 +1,5 @@
+First release on F-Droid. This build contains only free software:
+• Photo highlights read the page with Tesseract (its English model is downloaded the first time).
+• Goodreads quote languages are recognised on the device without ML Kit.
+• Updates come from F-Droid, so the app's own GitHub update check is off.
+• Wear OS watch sync is not included (it needs Google Play services).

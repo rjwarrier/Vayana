@@ -110,7 +110,7 @@ To build from source, follow the [root build requirements](../README.md#requirem
 
 Install `wear/build/outputs/apk/debug/wear-debug.apk` on the watch and
 `app/build/outputs/apk/debug/app-debug.apk` on the phone (do not install the watch
-APK over the phone app). For release builds, run `:app:assembleRelease :wear:assembleRelease` with the same
+APK over the phone app). For release builds, run `:app:assemblePlayRelease :wear:assembleRelease` with the same
 `VAYANA_KEYSTORE_PROPERTIES` configuration. The watch release build checks that
 signing is configured. Google Play distribution would require a separate Wear OS track.
 

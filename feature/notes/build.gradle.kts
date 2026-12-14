@@ -13,7 +13,6 @@ dependencies {
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.mlkit.text.recognition)
     implementation(project(":core:filesystem"))
     implementation(libs.coil.compose)
     implementation(libs.coil.core)

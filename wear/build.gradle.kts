@@ -44,7 +44,7 @@ tasks.configureEach {
     }
 }
 dependencies {
-    implementation(project(":core:wear"))
+    implementation(project(":core:wear-gms"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)
     implementation("androidx.wear:wear-ongoing:1.1.0")

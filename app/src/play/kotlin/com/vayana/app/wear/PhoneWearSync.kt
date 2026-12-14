@@ -1,6 +1,5 @@
 package com.vayana.app.wear
 
-import com.vayana.core.database.model.isActiveForReading
 import android.content.Context
 import androidx.work.*
 import com.google.android.gms.wearable.DataEventBuffer
@@ -9,7 +8,6 @@ import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.WearableListenerService
 import com.vayana.core.common.ApplicationScope
 import com.vayana.core.database.model.BookFormat
-import com.vayana.core.database.model.Book
 import com.vayana.core.database.repository.BookRepository
 import com.vayana.core.database.repository.CompanionReadingRepository
 import com.vayana.core.wear.*
@@ -22,7 +20,6 @@ import dagger.hilt.components.SingletonComponent
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -176,17 +173,6 @@ class PhoneWearWorker(context: Context, parameters: WorkerParameters) : Coroutin
         }
     }
 }
-
-internal fun watchBooks(books: List<Book>): List<WearBook> = books.filter { it.format == BookFormat.PHYSICAL &&
-    it.finishedReadingAt == null && it.readingPercent < 1f && it.isActiveForReading() &&
-    (it.startedReadingAt != null || it.readingPercent > 0f || it.lastReadAt != null || it.totalReadingSeconds > 0) }
-    .sortedByDescending { it.lastReadAt ?: it.createdAt }.take(50)
-    .map {
-        val total = it.pageCount?.takeIf { count -> count > 0 }
-        WearBook(it.syncId, it.title.take(200),
-            total?.let { count -> (it.readingPercent * count).roundToInt().coerceIn(0, count) } ?: 0,
-            total, it.updatedAt)
-    }
 
 private fun hasPlayServices(context: Context) = com.google.android.gms.common.GoogleApiAvailability.getInstance()
     .isGooglePlayServicesAvailable(context) == com.google.android.gms.common.ConnectionResult.SUCCESS
