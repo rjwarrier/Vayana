@@ -725,7 +725,10 @@ private fun SettingsPageDetail(
     onDismissReaderFontImportState: () -> Unit,
     onOpenLibrary: () -> Unit,
 ) {
-    val sections = page.sections().map { it.copy(settings = it.settings.filter { setting -> setting.isVisibleFor(settings) }) }
+    val kelviViewModel: KelviSyncViewModel = hiltViewModel()
+    val kelviInstalled by kelviViewModel.installed.collectAsStateWithLifecycle()
+    val sections = page.sections().filter { kelviInstalled || it.custom != SettingsCustomContent.KELVI }
+        .map { it.copy(settings = it.settings.filter { setting -> setting.isVisibleFor(settings) }) }
         .filter { it.settings.isNotEmpty() || it.custom != null }
     val keys = (if (showPageTitle) listOf("page-title") else emptyList()) + sections.flatMap { section -> (if (section.title != page.title) listOf("section-${section.title}") else emptyList()) + section.settings.map { it.key } + listOfNotNull(section.custom?.name) }
     var highlightedKey by remember(page) { mutableStateOf<String?>(null) }
@@ -778,7 +781,7 @@ private fun SettingsPageDetail(
                             SettingsCustomContent.HOME_LIBRARY -> HomeLibraryCard()
                             SettingsCustomContent.LANGUAGE -> AppLanguageCard()
                             SettingsCustomContent.SYNC_HEALTH -> GitHubSyncHealthCard(settings, githubConnectionTestState, pendingCloudDeletions)
-                            SettingsCustomContent.KELVI -> KelviSyncCard()
+                            SettingsCustomContent.KELVI -> KelviSyncCard(kelviViewModel)
                             SettingsCustomContent.BACKUP -> BackupRestoreCard(
                                 backupState = backupState,
                                 automaticBackup = automaticBackup,

@@ -109,12 +109,18 @@ class ReadingSessionRepositoryImpl @Inject constructor(
         return readingSessionDao.updatePages(syncId, startPage, endPage) == 1
     }
 
-    override suspend fun deletePhysicalSession(bookId: Long, syncId: String): Boolean = database.withTransaction {
+    override suspend fun deletePhysicalSession(bookId: Long, syncId: String): Boolean =
+        deleteSessionInternal(bookId, syncId, offlineOnly = true)
+
+    override suspend fun deleteSession(bookId: Long, syncId: String): Boolean =
+        deleteSessionInternal(bookId, syncId, offlineOnly = false)
+
+    private suspend fun deleteSessionInternal(bookId: Long, syncId: String, offlineOnly: Boolean): Boolean = database.withTransaction {
         require(syncId.isNotBlank())
         val session = readingSessionDao.findBySyncId(syncId) ?: return@withTransaction false
         require(session.bookId == bookId) { "Session belongs to another book" }
         val book = bookDao.getById(bookId) ?: return@withTransaction false
-        require(BookFormat.valueOf(book.format).isOffline) { "Book is no longer read externally" }
+        if (offlineOnly) require(BookFormat.valueOf(book.format).isOffline) { "Book is no longer read externally" }
         val now = System.currentTimeMillis()
         tombstoneDao.upsert(com.vayana.core.database.entity.TombstoneEntity(
             syncId = syncId, entityType = TombstoneEntityType.READING_SESSION.value, deletedAt = now))

@@ -23,15 +23,17 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 internal data class HeroCardPreferences(val showWeek: Boolean = true, val verticalGapDp: Int = 4,
-    val marginDp: Int = 8, val extraHeightDp: Int = 0)
+    val marginDp: Int = 8, val extraHeightDp: Int = 0, val splitKelviTime: Boolean = false)
 
 @Composable
 internal fun HeroCardEditorDialog(
     initial: HeroCardPreferences,
+    kelviInstalled: Boolean,
     onDismiss: () -> Unit,
     onSave: suspend (HeroCardPreferences) -> Unit,
 ) {
     var showWeek by rememberSaveable { mutableStateOf(initial.showWeek) }
+    var splitKelviTime by rememberSaveable { mutableStateOf(initial.splitKelviTime) }
     var gap by rememberSaveable { mutableIntStateOf(initial.verticalGapDp) }
     var margin by rememberSaveable { mutableIntStateOf(initial.marginDp) }
     var extraHeight by rememberSaveable { mutableIntStateOf(initial.extraHeightDp) }
@@ -50,6 +52,16 @@ internal fun HeroCardEditorDialog(
                     Text(stringResource(R.string.desk_hero_show_week), modifier = Modifier.weight(1f))
                     Switch(checked = showWeek, onCheckedChange = null, enabled = !saving)
                 }
+                if (kelviInstalled) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = Sizes.touchTargetEink)
+                        .toggleable(value = splitKelviTime, enabled = !saving, role = Role.Switch, onValueChange = { splitKelviTime = it }),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                        Text(stringResource(R.string.desk_hero_split_kelvi_time), modifier = Modifier.weight(1f))
+                        Switch(checked = splitKelviTime, onCheckedChange = null, enabled = !saving)
+                    }
+                    Text(stringResource(R.string.desk_hero_split_kelvi_hint), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 HeroDimensionSlider(stringResource(R.string.desk_hero_vertical_gap), gap, 24, !saving) { gap = it }
                 HorizontalDivider()
                 HeroDimensionSlider(stringResource(R.string.desk_hero_margins), margin, 32, !saving) { margin = it }
@@ -65,7 +77,7 @@ internal fun HeroCardEditorDialog(
                 failed = false
                 scope.launch {
                     try {
-                        onSave(HeroCardPreferences(showWeek, gap, margin, extraHeight))
+                        onSave(HeroCardPreferences(showWeek, gap, margin, extraHeight, splitKelviTime))
                         onDismiss()
                     } catch (cancelled: CancellationException) {
                         throw cancelled

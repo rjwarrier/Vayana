@@ -65,4 +65,53 @@ class PhysicalSessionDeletionTest {
         assertNull(db.tombstoneDao().findBySyncId("a-session"))
         assertEquals(60L, books.getById(a.id)!!.totalReadingSeconds)
     }
+
+    @Test fun digitalSessionDeletionSubtractsOnlyItsTimeAndBlocksCheckpointAndCloudRetries() = runBlocking {
+        val book = books.insertOfflineBook("Digital", null, BookFormat.PHYSICAL, null, null)
+        db.bookDao().update(db.bookDao().getById(book.id)!!.copy(format = "EPUB",
+            readingPercent = .42f, lastLocator = "saved-page"))
+        sessions.recordCheckpoint(book.id, "digital", 1000, 121000, 120, listenedSeconds = 60)
+        sessions.recordCheckpoint(book.id, "keep", 122000, 182000, 60)
+        val before = db.bookDao().getById(book.id)!!
+        val kept = db.readingSessionDao().findBySyncId("keep")!!
+
+        assertTrue(sessions.deleteSession(book.id, "digital"))
+        val after = db.bookDao().getById(book.id)!!
+        assertEquals(60L, after.totalReadingSeconds)
+        assertEquals(before.lastLocator, after.lastLocator)
+        assertEquals(before.readingPercent, after.readingPercent)
+        assertEquals(before.lastReadAt, after.lastReadAt)
+        assertEquals(kept, db.readingSessionDao().findBySyncId("keep"))
+        assertEquals(TombstoneEntityType.READING_SESSION.value, db.tombstoneDao().findBySyncId("digital")!!.entityType)
+        assertFalse(sessions.deleteSession(book.id, "digital"))
+
+        sessions.recordCheckpoint(book.id, "digital", 1000, 241000, 240)
+        assertEquals(ReadingSessionMergeResult.SKIPPED, sessions.mergeCloudSession(
+            CloudReadingSessionRecord("digital", book.syncId, 1000, 241000, 240)))
+        assertNull(db.readingSessionDao().findBySyncId("digital"))
+        assertEquals(60L, books.getById(book.id)!!.totalReadingSeconds)
+    }
+
+    @Test fun deletingASyncedSessionPreservesLegacyTimeAndOtherDeviceSessions() = runBlocking {
+        val book = books.insertOfflineBook("Book", null, BookFormat.PHYSICAL, null, null)
+        sessions.recordCheckpoint(book.id, "local", 1000, 61000, 60)
+        sessions.mergeCloudSession(CloudReadingSessionRecord("kindle", book.syncId, 62000, 182000, 120, deviceName = "Kindle"))
+        // Older unitemized reading time remains in the total.
+        db.bookDao().update(db.bookDao().getById(book.id)!!.copy(totalReadingSeconds = 600))
+        assertTrue(sessions.deleteSession(book.id, "kindle"))
+        assertEquals(480L, books.getById(book.id)!!.totalReadingSeconds)
+        assertEquals(listOf("local"), db.readingSessionDao().getAllForSync().map { it.syncId })
+        assertFalse(sessions.deleteSession(book.id, "kindle"))
+        assertEquals(480L, books.getById(book.id)!!.totalReadingSeconds)
+    }
+
+    @Test fun genericDeletionRejectsWrongBookAndPhysicalDeletionStillRejectsDigitalBooks() = runBlocking {
+        val book = books.insertOfflineBook("Digital", null, BookFormat.PHYSICAL, null, null)
+        db.bookDao().update(db.bookDao().getById(book.id)!!.copy(format = "EPUB"))
+        sessions.recordCheckpoint(book.id, "digital", 1000, 61000, 60)
+        assertFailsWith<IllegalArgumentException> { sessions.deletePhysicalSession(book.id, "digital") }
+        assertFailsWith<IllegalArgumentException> { sessions.deleteSession(book.id + 1, "digital") }
+        assertNotNull(db.readingSessionDao().findBySyncId("digital"))
+        assertNull(db.tombstoneDao().findBySyncId("digital"))
+    }
 }

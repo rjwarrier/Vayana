@@ -19,6 +19,7 @@ import com.vayana.core.common.ApplicationScope
 import com.vayana.core.common.DispatcherProvider
 import com.vayana.core.database.model.Book
 import com.vayana.core.database.model.ReadingSession
+import com.vayana.core.database.model.countsTowardDailyTime
 import com.vayana.core.database.model.isFinished
 import com.vayana.core.database.model.shownReadingPercent
 import com.vayana.core.database.repository.BookRepository
@@ -83,10 +84,12 @@ private data class OverviewTheme(
     val colors: WidgetTheme,
     val yearGoal: Int,
     val streakAtRiskHour: Int,
+    val includeKelvi: Boolean,
 )
 
 private fun overviewTheme(settings: SettingsSnapshot) =
-    OverviewTheme(settings.widgetAppearance(), settings.widgetTheme(), settings.yearlyBooksGoal, settings.widgetStreakAtRiskHour)
+    OverviewTheme(settings.widgetAppearance(), settings.widgetTheme(), settings.yearlyBooksGoal, settings.widgetStreakAtRiskHour,
+        settings.includeKelviInDailyTime)
 
 /** The book being read, and how long is left in it at the reader's own pace so far (null without enough history). */
 private data class BookProgress(val book: WidgetBook, val timeLeftMinutes: Int?)
@@ -186,11 +189,12 @@ class OverviewWidgetUpdater @Inject constructor(
     }.distinctUntilChanged()
 
     private fun toState(progress: BookProgress?, sessions: List<ReadingSession>, day: LocalDate, stats: BookStats, theme: OverviewTheme): OverviewState {
-        val week = readingWeek(sessions, day, zone, theme.appearance.chartDays)
+        val dailySessions = sessions.filter { it.countsTowardDailyTime(theme.includeKelvi) }
+        val week = readingWeek(dailySessions, day, zone, theme.appearance.chartDays)
         val weekMinutes = week.minutesByDay.takeLast(ReadingWeek.AveragedDays).sum()
         val daysInYear = if (day.isLeapYear) DaysInLeapYear else DaysInYear
         val yearDue = if (theme.yearGoal > 0) ((theme.yearGoal.toLong() * day.dayOfYear) / daysInYear).toInt() else 0
-        val streakDays = currentStreakDays(sessions, day, zone)
+        val streakDays = currentStreakDays(dailySessions, day, zone)
         val streakAtRisk = streakDays > 0 && week.todayMinutes == 0 &&
             LocalTime.now(zone).hour >= theme.streakAtRiskHour
         return OverviewState(
@@ -240,7 +244,8 @@ class OverviewWidgetUpdater @Inject constructor(
 
     override suspend fun preview(appearance: WidgetAppearance): RemoteViews = withContext(dispatchers.io) {
         val settings = settingsRepository.snapshot.first()
-        val theme = OverviewTheme(appearance, settings.widgetTheme(), settings.yearlyBooksGoal, settings.widgetStreakAtRiskHour)
+        val theme = OverviewTheme(appearance, settings.widgetTheme(), settings.yearlyBooksGoal, settings.widgetStreakAtRiskHour,
+            settings.includeKelviInDailyTime)
         val today = LocalDate.now(zone)
         val now = SystemClock.elapsedRealtime()
         val sessions = previewWindow?.takeIf { (at, _) -> now - at < PreviewCacheMillis }?.second

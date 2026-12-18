@@ -137,7 +137,7 @@ class ReadingWidgetProjection @Inject constructor(
         val installed = Instant.ofEpochMilli(context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime)
         val refreshes = clock.map { now -> ReadingWidgetDay.at(now) to now.epochSecond / (30 * 60) }
             .distinctUntilChanged()
-        val options = settings.snapshot.map { Triple(it.weekStart.day, it.yearlyBooksGoal, it.finishedFraction) }
+        val options = settings.snapshot.map { Triple(it.weekStart.day, it.yearlyBooksGoal, it.finishedFraction) to it.includeKelviInDailyTime }
             .distinctUntilChanged()
         val catalog = combine(books.observeAll(), books.observeContinueReading(), chapterTimes.byBook) { all, digital, estimates ->
             val current = readingWidgetCurrentBook(all, digital)
@@ -158,10 +158,11 @@ class ReadingWidgetProjection @Inject constructor(
             val start = day.date.minusDays(ReadingWidgetHistoryDays - 1).atStartOfDay(day.zone).toInstant()
             combine(
                 sessions.observeOverlappingSince(start.toEpochMilli()), catalog, options, refreshes.map { it.second },
-            ) { history, catalog, (weekStart, goal, finishedThreshold), _ ->
+            ) { history, catalog, options, _ ->
+                val (weekStart, goal, finishedThreshold) = options.first
                 val now = Instant.now()
                 if (ReadingWidgetDay.at(now) != day) return@combine ReadingWidgetResult.Unavailable
-                val stats = readingWidgetTime(history, day.date, day.zone, weekStart, installed.atZone(day.zone).toLocalDate())
+                val stats = readingWidgetTime(history, day.date, day.zone, weekStart, installed.atZone(day.zone).toLocalDate(), options.second)
                 val json = readingWidgetJson(
                     now, day.zone, stats, catalog.all, catalog.current, catalog.minutes,
                     orderedReadNext(catalog.all).firstOrNull(), goal, finishedThreshold, catalog.cover,

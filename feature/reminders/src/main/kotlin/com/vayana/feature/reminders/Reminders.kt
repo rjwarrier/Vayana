@@ -17,6 +17,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.vayana.core.common.ApplicationScope
 import com.vayana.core.database.repository.BookRepository
+import com.vayana.core.database.model.countsTowardDailyTime
 import com.vayana.core.database.repository.ReadingSessionRepository
 import com.vayana.core.datastore.settings.SettingsRepository
 import com.vayana.core.resources.R
@@ -103,6 +104,7 @@ class ReadingReminderWorker(context: Context, params: WorkerParameters) : Corout
         val settings = dependencies.settingsRepository().snapshot.first()
         if (!settings.readingReminderEnabled) return Result.success()
         val sessions = dependencies.readingSessionRepository().observeAll().first()
+            .filter { it.countsTowardDailyTime(settings.includeKelviInDailyTime) }
         val nudge = readingNudge(sessions, settings.dailyReadingGoalMinutes, System.currentTimeMillis(), ZoneId.systemDefault())
             ?: return Result.success()
         val resources = applicationContext.resources

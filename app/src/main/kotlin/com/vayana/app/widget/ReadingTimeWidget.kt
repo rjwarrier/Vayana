@@ -18,6 +18,8 @@ import com.vayana.app.R
 import com.vayana.core.common.ApplicationScope
 import com.vayana.core.common.DispatcherProvider
 import com.vayana.core.database.repository.ReadingSessionRepository
+import com.vayana.core.database.model.countsTowardDailyTime
+import com.vayana.core.datastore.settings.SettingsRegistry
 import com.vayana.core.datastore.settings.SettingsSnapshot
 import com.vayana.core.datastore.settings.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -101,7 +103,9 @@ class ReadingTimeWidgetUpdater @Inject constructor(
 
     private fun weekOf(day: LocalDate, days: Int): Flow<ReadingWeek> {
         val since = day.minusDays((days - 1).toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
-        return readingSessionRepository.observeSince(since).map { readingWeek(it, day, zone, days) }
+        return combine(readingSessionRepository.observeSince(since), settingsRepository.observe(SettingsRegistry.IncludeKelviInDailyTime)) { sessions, include ->
+            readingWeek(sessions.filter { it.countsTowardDailyTime(include) }, day, zone, days)
+        }
     }
 
     private val state: Flow<Pair<ReadingWeek, ReadingWidgetTheme>> = combine(
@@ -134,14 +138,16 @@ class ReadingTimeWidgetUpdater @Inject constructor(
 
     // The configure screen redraws its preview on every slider step: a month of days is read once and sliced for
     // each Days value tried, kept only briefly so a later visit sees fresh reading.
-    @Volatile private var previewMonth: Pair<Long, ReadingWeek>? = null
+    @Volatile private var previewMonth: Triple<Long, Boolean, ReadingWeek>? = null
 
     override suspend fun preview(appearance: WidgetAppearance): RemoteViews = withContext(dispatchers.io) {
-        val theme = settingsRepository.snapshot.map(::readingWidgetTheme).first()
+        val settings = settingsRepository.snapshot.first()
+        val theme = readingWidgetTheme(settings)
         val today = LocalDate.now(zone)
         val now = SystemClock.elapsedRealtime()
-        val month = previewMonth?.takeIf { (at, week) -> week.today == today && now - at < PreviewCacheMillis }?.second
-            ?: weekOf(today, ReadingWeek.MaxDays).first().also { previewMonth = now to it }
+        val month = previewMonth?.takeIf { (at, include, week) -> week.today == today && now - at < PreviewCacheMillis &&
+            include == settings.includeKelviInDailyTime }?.third
+            ?: weekOf(today, ReadingWeek.MaxDays).first().also { previewMonth = Triple(now, settings.includeKelviInDailyTime, it) }
         // The days being previewed may not be saved yet.
         val week = ReadingWeek(today, month.minutesByDay.takeLast(appearance.chartDays))
         views(week, theme.copy(appearance = appearance), DefaultWidthDp, DefaultHeightDp)

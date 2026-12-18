@@ -1,5 +1,6 @@
-First release on F-Droid. This build contains only free software:
-• Photo highlights read the page with Tesseract (its English model is downloaded the first time).
-• Goodreads quote languages are recognised on the device without ML Kit.
-• Updates come from F-Droid, so the app's own GitHub update check is off.
-• Wear OS watch sync is not included (it needs Google Play services).
+First F-Droid release, built with free software.
+• Tesseract photo highlights and on-device quote language detection, without ML Kit.
+• Updates through F-Droid; Google Play services watch sync is omitted.
+• Desk: separate Vayana/Kelvi totals, labeled chart lines and compact layout.
+• Today's sessions: device/source details and synced removal with confirmation.
+• Kelvi controls appear only when installed; listening is excluded from daily goals by default.

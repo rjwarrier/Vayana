@@ -52,6 +52,9 @@ interface ReadingSessionRepository {
     /** User deletion of an externally read book session: subtracts time and writes a sync tombstone. */
     suspend fun deletePhysicalSession(bookId: Long, syncId: String): Boolean
 
+    /** User deletion of any reading session: subtracts its time and publishes a permanent sync tombstone. */
+    suspend fun deleteSession(bookId: Long, syncId: String): Boolean
+
     suspend fun mergeCloudSession(record: CloudReadingSessionRecord): ReadingSessionMergeResult
 
     /** Removes one session, for a synced reading-stats reset. Returns how many rows went (0 or 1). */

@@ -8,6 +8,17 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ReadingWidgetSnapshotTest {
+    @Test fun `kelvi preference updates daily widget time without excluding reader listening`() {
+        val reader = session(midnight, midnight + 120_000, 120).copy(listenedSeconds = 120)
+        val kelvi = session(midnight + 120_000, midnight + 720_000, 600).copy(syncId = "kelvi-source-session-1", listenedSeconds = 600)
+        val rows = listOf(reader, kelvi)
+        val included = readingWidgetTime(rows, sunday, zone, DayOfWeek.SUNDAY, sunday)
+        val excluded = readingWidgetTime(rows, sunday, zone, DayOfWeek.SUNDAY, sunday, includeKelvi = false)
+        assertEquals(720, included.dailySeconds.last())
+        assertEquals(120, excluded.dailySeconds.last())
+        assertEquals(120L, excluded.weekSeconds)
+        assertEquals(2, rows.size)
+    }
     private val zone = ZoneId.of("America/New_York")
     private val sunday = LocalDate.of(2026, 3, 8)
     private val midnight = sunday.atStartOfDay(zone).toInstant().toEpochMilli()

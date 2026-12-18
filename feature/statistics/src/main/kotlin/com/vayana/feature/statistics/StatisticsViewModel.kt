@@ -9,6 +9,7 @@ import com.vayana.core.database.model.AnnotationType
 import com.vayana.core.database.model.isCommunityQuote
 import com.vayana.core.database.model.Book
 import com.vayana.core.database.model.ReadingSession
+import com.vayana.core.database.model.countsTowardDailyTime
 import com.vayana.core.database.model.VocabularyCard
 import com.vayana.core.database.model.WordLookupStat
 import com.vayana.core.database.repository.AnnotationRepository
@@ -171,6 +172,7 @@ class StatisticsViewModel @Inject constructor(
                 yearlyGoalBooks = settings.yearlyBooksGoal,
                 finishedThreshold = settings.finishedFraction,
                 firstDayOfWeek = settings.weekStart.day,
+                includeKelviInDailyTime = settings.includeKelviInDailyTime,
             )
         }
         .distinctUntilChanged()
@@ -208,6 +210,7 @@ class StatisticsViewModel @Inject constructor(
             yearlyGoalBooks = inputs.settings.yearlyGoalBooks,
             finishedThreshold = inputs.settings.finishedThreshold,
             firstDayOfWeek = inputs.settings.firstDayOfWeek,
+            includeKelviInDailyTime = inputs.settings.includeKelviInDailyTime,
         )
     }
         // Cached domains still do CPU work when their own inputs change; keep that work off the main thread.
@@ -309,6 +312,7 @@ private data class SummarySettings(
     val yearlyGoalBooks: Int,
     val finishedThreshold: Float,
     val firstDayOfWeek: DayOfWeek,
+    val includeKelviInDailyTime: Boolean = true,
 )
 
 /** Single-entry caches keep independent domains from rebuilding each other's charts and aggregates. */
@@ -330,11 +334,12 @@ internal class StatisticsSummaryCalculator {
         sessions: List<ReadingSession>, vocabularyCards: List<VocabularyCard>,
         dailyGoalMinutes: Int, yearlyGoalBooks: Int, finishedThreshold: Float, firstDayOfWeek: DayOfWeek,
         zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone),
+        includeKelviInDailyTime: Boolean = true,
     ): StatisticsSummary {
         val nextReading = ReadingInputs(books, sessions,
-            SummarySettings(dailyGoalMinutes, yearlyGoalBooks, finishedThreshold, firstDayOfWeek), today, zone)
+            SummarySettings(dailyGoalMinutes, yearlyGoalBooks, finishedThreshold, firstDayOfWeek, includeKelviInDailyTime), today, zone)
         if (readingInputs != nextReading) {
-            reading = books.readingSummary(sessions, dailyGoalMinutes, yearlyGoalBooks, finishedThreshold, firstDayOfWeek, today, zone)
+            reading = books.readingSummary(sessions, dailyGoalMinutes, yearlyGoalBooks, finishedThreshold, firstDayOfWeek, today, zone, includeKelviInDailyTime)
             readingInputs = nextReading
         }
         val nextAnnotations = annotations to (today to zone)
@@ -381,13 +386,15 @@ private fun List<Book>.readingSummary(
     firstDayOfWeek: DayOfWeek,
     today: LocalDate,
     zone: ZoneId,
+    includeKelviInDailyTime: Boolean,
 ): StatisticsSummary {
     val average = averageActiveProgressPercent(finishedThreshold)
     val countedSessions = sessions.filter { it.durationSeconds >= MinCountedSessionSeconds }
+    val dailySessions = countedSessions.filter { it.countsTowardDailyTime(includeKelviInDailyTime) }
     // One pass over sessions, keyed by day, backs the streak check, the activity chart, and the
     // pace estimate below - the alternative (re-filtering the session list per day) is quadratic
     // in the chart window for no benefit.
-    val secondsByDate: Map<LocalDate, Long> = countedSessions
+    val secondsByDate: Map<LocalDate, Long> = dailySessions
         .groupingBy { Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() }
         .fold(0L) { total, session -> total + session.durationSeconds }
     var streak = 0
@@ -433,7 +440,7 @@ private fun List<Book>.readingSummary(
         longestSessionSeconds = countedSessions.maxOfOrNull { it.durationSeconds } ?: 0L,
         currentStreakDays = streak,
         todayReadingMinutes = ((secondsByDate[today] ?: 0L) / 60L).toInt(),
-        todayListeningMinutes = (countedSessions.filter {
+        todayListeningMinutes = (dailySessions.filter {
             Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate() == today
         }.sumOf { it.listenedSeconds.coerceIn(0L, it.durationSeconds) } / 60L).toInt(),
         recentWeekReadingMinutes = recentWeekMinutes,

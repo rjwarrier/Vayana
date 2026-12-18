@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -58,7 +59,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 internal data class TodayState(val minutes: Int = 0, val goal: Int = 0, val words: Int = 0,
-    val highlights: Int = 0, val current: Book? = null, val week: List<DeskReadingDay> = emptyList(), val plans: List<Pair<Book, FinishByPlan>> = emptyList())
+    val highlights: Int = 0, val current: Book? = null, val week: List<DeskReadingDay> = emptyList(), val plans: List<Pair<Book, FinishByPlan>> = emptyList(),
+    val vayanaMinutes: Int = 0, val kelviMinutes: Int = 0, val kelviIncludedInGoal: Boolean = false)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -66,20 +68,24 @@ class ReadingDashboardViewModel @Inject constructor(
     resolved: ResolvedBooks,
     private val settings: SettingsRepository,
     tools: ReadingToolsRepository,
-    sessions: ReadingSessionRepository,
+    private val sessions: ReadingSessionRepository,
     highlights: HighlightReviewRepository,
     words: VocabularyCardRepository,
     private val books: BookRepository,
     private val syncScheduler: com.vayana.core.sync.progress.ReadingStateSyncScheduler,
     dispatchers: DispatcherProvider,
     companionLink: CompanionLink,
+    kelviAvailability: com.vayana.core.kelvi.KelviAvailability,
 ) : ViewModel() {
+    internal val kelviInstalled = kelviAvailability.installed
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     /** Cold: the composable collects it only while started, so the watch is polled in the foreground only. */
     val watchConnection = companionLink.connection(WearSyncRules.WATCH)
     val enabled = settings.observe(SettingsRegistry.TodayCardEnabled)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     internal val heroPreferences = combine(
-        settings.snapshot.map { HeroCardPreferences(it.todayCardShowWeek, it.todayCardVerticalGapDp) }.distinctUntilChanged(),
+        settings.snapshot.map { HeroCardPreferences(it.todayCardShowWeek, it.todayCardVerticalGapDp,
+            splitKelviTime = it.todayCardSplitKelviTime) }.distinctUntilChanged(),
         settings.observe(SettingsRegistry.TodayCardMarginTop),
         settings.observe(SettingsRegistry.TodayCardExtraHeight),
     ) { base, margin, extraHeight ->
@@ -88,6 +94,7 @@ class ReadingDashboardViewModel @Inject constructor(
     internal suspend fun saveHeroPreferences(value: HeroCardPreferences) {
         settings.importFromMap(mapOf(
             SettingsRegistry.TodayCardShowWeek.key to value.showWeek.toString(),
+            SettingsRegistry.TodayCardSplitKelviTime.key to value.splitKelviTime.toString(),
             SettingsRegistry.TodayCardMarginTop.key to value.marginDp.coerceIn(0, 32).toString(),
             SettingsRegistry.TodayCardMarginBottom.key to value.marginDp.coerceIn(0, 32).toString(),
             SettingsRegistry.TodayCardMarginLeft.key to value.marginDp.coerceIn(0, 32).toString(),
@@ -103,6 +110,32 @@ class ReadingDashboardViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val clock = flow { while (true) { emit(System.currentTimeMillis()); delay(60_000) } }
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 1)
+    // Cold: load session rows only while the dialog is open, and roll over at local midnight.
+    internal val todaySessions = clock.readingDays().flatMapLatest { day ->
+        sessions.observeSince(day.start).map { rows ->
+            TodaySessionsState(rows = todaySessionRows(rows, day.date, day.zone), zone = day.zone)
+        }.onStart { emit(TodaySessionsState(loading = true, zone = day.zone)) }
+            .catch { emit(TodaySessionsState(failed = true, zone = day.zone)) }
+    }.flowOn(dispatchers.default)
+    internal val sessionDeleteConfirmationDay = settings.observe(SettingsRegistry.SessionDeleteConfirmationDay)
+    internal val includeKelviInDailyTime = settings.observe(SettingsRegistry.IncludeKelviInDailyTime)
+    internal var savingKelviTime by mutableStateOf(false); private set
+    internal var kelviTimeSaveFailed by mutableStateOf(false); private set
+    internal fun includeKelviTime(include: Boolean) {
+        if (savingKelviTime) return
+        savingKelviTime = true
+        kelviTimeSaveFailed = false
+        viewModelScope.launch {
+            try { settings.update(SettingsRegistry.IncludeKelviInDailyTime, include) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { kelviTimeSaveFailed = true }
+            finally { savingKelviTime = false }
+        }
+    }
+    internal val sessionDeletions = TodaySessionDeletions(viewModelScope,
+        remove = { sessions.deleteSession(it.bookId, it.syncId) },
+        publish = { syncScheduler.requestPublish() },
+        skipConfirmation = { settings.update(SettingsRegistry.SessionDeleteConfirmationDay, LocalDate.now().toString()) })
     private val reviewCounts = clock.flatMapLatest { now ->
         combine(highlights.observeDueCount(now), words.observeDueCount(now)) { h, w -> h to w }
     }
@@ -112,10 +145,13 @@ class ReadingDashboardViewModel @Inject constructor(
             todayLibraryState(all, plans, goal, day.date)
         }.flowOn(dispatchers.default)
         val weekStart = day.date.minusDays(6).atStartOfDay(day.zone).toInstant().toEpochMilli()
-        val readingWeek = sessions.observeOverlappingSince(weekStart)
-            .map { rows -> deskReadingWeek(rows, day.date, day.zone) }.flowOn(dispatchers.default)
-        combine(library, readingWeek, reviewCounts) { state, week, (h, w) ->
-            state.copy(minutes = week.last().minutes, week = week, words = w, highlights = h)
+        val readingWeek = combine(sessions.observeOverlappingSince(weekStart), includeKelviInDailyTime) { rows, include ->
+            deskReadingWeek(rows, day.date, day.zone, include) to include
+        }.flowOn(dispatchers.default)
+        combine(library, readingWeek, reviewCounts) { state, reading, (h, w) ->
+            val (week, include) = reading
+            state.copy(minutes = week.last().minutes, week = week, words = w, highlights = h,
+                vayanaMinutes = week.last().vayanaMinutes, kelviMinutes = week.last().kelviMinutes, kelviIncludedInGoal = include)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TodayState())
     private val _error = MutableStateFlow(false)
@@ -181,8 +217,11 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
     if (!enabled) return
     val heroPreferences by viewModel.heroPreferences.collectAsStateWithLifecycle()
+    val kelviInstalled by viewModel.kelviInstalled.collectAsStateWithLifecycle()
+    val splitKelviTime = heroPreferences.splitKelviTime && kelviInstalled
     val chartStateHolder = rememberSaveableStateHolder()
     var editingHero by rememberSaveable { mutableStateOf(false) }
+    var showingSessions by rememberSaveable { mutableStateOf(false) }
     val loadedState by viewModel.today.collectAsStateWithLifecycle()
     val state = if (showContinue) loadedState else loadedState.copy(current = null)
     val watchConnected by viewModel.watchConnection.collectAsStateWithLifecycle(initialValue = false)
@@ -206,7 +245,9 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 DeskHeroSummary(state.minutes, state.goal, onGoal, Modifier.weight(1f),
-                    verticalGap = heroPreferences.verticalGapDp.dp, watchConnected = watchConnected)
+                    verticalGap = heroPreferences.verticalGapDp.dp, watchConnected = watchConnected,
+                    splitKelviTime = splitKelviTime, vayanaMinutes = state.vayanaMinutes,
+                    kelviMinutes = state.kelviMinutes, kelviIncludedInGoal = state.kelviIncludedInGoal)
                 Spacer(Modifier.width(Spacing.sm))
                 Box {
                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -220,6 +261,7 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
                     VayanaDropdownMenu(expanded = optionsExpanded, onDismissRequest = { optionsExpanded = false }, groups = listOf(
                         VayanaMenuGroup(buildList {
                             add(VayanaMenuItem(stringResource(R.string.desk_edit_hero), { editingHero = true }, Icons.Outlined.Edit))
+                            add(VayanaMenuItem(stringResource(R.string.desk_today_sync_sessions), { showingSessions = true }, Icons.Outlined.Sync))
                             onGoal?.let { add(VayanaMenuItem(stringResource(R.string.desk_goal), it, Icons.Outlined.Flag)) }
                             onDetails?.let { add(VayanaMenuItem(stringResource(R.string.desk_details), it, Icons.Outlined.AutoStories)) }
                         }),
@@ -234,7 +276,7 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
                 progress = { (state.minutes.toFloat() / state.goal).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
             if (heroPreferences.showWeek) chartStateHolder.SaveableStateProvider("hero-week-chart") {
                 DeskWeekChart(state.week, state.goal, verticalGap = heroPreferences.verticalGapDp.dp,
-                    extraHeight = heroPreferences.extraHeightDp.dp)
+                    extraHeight = heroPreferences.extraHeightDp.dp, splitKelviTime = splitKelviTime)
             }
             if (!heroPreferences.showWeek && heroPreferences.extraHeightDp > 0) {
                 Spacer(Modifier.height(heroPreferences.extraHeightDp.dp))
@@ -289,9 +331,21 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
     }
     if (editingHero) HeroCardEditorDialog(
         initial = heroPreferences,
+        kelviInstalled = kelviInstalled,
         onDismiss = { editingHero = false },
         onSave = viewModel::saveHeroPreferences,
     )
+    if (showingSessions) {
+        val sessions by viewModel.todaySessions.collectAsStateWithLifecycle(initialValue = TodaySessionsState(loading = true))
+        val confirmationDay by viewModel.sessionDeleteConfirmationDay.collectAsStateWithLifecycle(initialValue = "")
+        val deletions by viewModel.sessionDeletions.state.collectAsStateWithLifecycle()
+        val includeKelvi by viewModel.includeKelviInDailyTime.collectAsStateWithLifecycle(initialValue = false)
+        TodaySyncSessionsDialog(sessions, confirmationDay, deletions,
+            kelviInstalled = kelviInstalled,
+            includeKelvi = includeKelvi, savingKelviTime = viewModel.savingKelviTime,
+            kelviTimeSaveFailed = viewModel.kelviTimeSaveFailed, onIncludeKelviChange = viewModel::includeKelviTime,
+            onDelete = viewModel.sessionDeletions::delete, onDismiss = { showingSessions = false })
+    }
 
 }
 
