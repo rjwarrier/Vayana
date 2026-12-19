@@ -117,7 +117,8 @@ do
  local container=last()
  local menu=container[1]
  local tab=menu.tab_item_table[1]
- assert(tab.icon=="appbar.tools" and tab[1].text=="Open Vayana library" and #tab==#reader:settingsItems(),"settings menu lacks Vayana's items")
+ assert(tab.icon=="appbar.tools" and tab[1].text=="Open Vayana Desk" and tab[2].text=="Open Vayana library"
+  and #tab==#reader:settingsItems(),"settings menu lacks Vayana's items")
  -- Like Tools → Vayana, the menu leaves reading alone: KOReader closes it after an item opens the library.
  assert(paused==1 and resumed==1)
  menu.close_callback()

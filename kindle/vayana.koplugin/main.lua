@@ -20,8 +20,10 @@ local VERSION = dofile(directory .. "/_meta.lua").version
 local SELFTEST_VERSION = "0.1.0-preview"
 local Library = dofile(directory .. "/library.lua")
 local Home = dofile(directory .. "/home.lua")
+local Desk
 local AutoSync = dofile(directory .. "/autosync.lua")
 local ReadingTime = dofile(directory .. "/readingtime.lua")
+local DeskHistory = dofile(directory .. "/deskhistory.lua")
 local Connection = dofile(directory .. "/connection.lua")
 local Covers = dofile(directory .. "/covers.lua")
 local SliceCache = dofile(directory .. "/slicecache.lua")
@@ -114,7 +116,7 @@ function Vayana:init()
     self.ui.menu:registerToMainMenu(self)
     self:onDispatcherRegisterActions()
     -- Before the companion check prompt, so the prompt shows on top of the library.
-    if self:takeLaunchFlag() then UIManager:nextTick(function() self:browse() end) end
+    if self:takeLaunchFlag() then UIManager:nextTick(function() self:showDesk() end) end
     if not self.ui.document then
         self:scheduleAutoSync(false)
         self:removeStaleParts()
@@ -129,6 +131,8 @@ function Vayana:onDispatcherRegisterActions()
     if not ok or type(Dispatcher) ~= "table" or not Dispatcher.registerAction then return end
     Dispatcher:registerAction("vayana_open_library", { category = "none", event = "ShowVayanaLibrary",
         title = "Open Vayana library", general = true })
+    Dispatcher:registerAction("vayana_open_desk", { category = "none", event = "ShowVayanaDesk",
+        title = "Open Vayana Desk", general = true })
     Dispatcher:registerAction("vayana_quick_panel", { category = "none", event = "ShowVayanaQuickPanel",
         title = "Vayana quick panel (sync and library)", general = true })
     Dispatcher:registerAction("vayana_sync_now", { category = "none", event = "VayanaSyncNow",
@@ -137,6 +141,11 @@ end
 
 function Vayana:onShowVayanaLibrary()
     self:browse()
+    return true
+end
+
+function Vayana:onShowVayanaDesk()
+    self:showDesk()
     return true
 end
 
@@ -216,7 +225,8 @@ function Vayana:offerCornerShortcut()
 end
 
 function Vayana:lastSyncText()
-    local last = math.max(self.settings:readSetting("last_auto_sync") or 0, self.settings:readSetting("last_highlight_sync") or 0)
+    local last = math.max(self.settings:readSetting("last_auto_sync") or 0, self.settings:readSetting("last_highlight_sync") or 0,
+        self.settings:readSetting("last_library_sync") or 0)
     if last <= 0 then return "Not synced yet" end
     if os.date("%Y%m%d", last) == os.date("%Y%m%d") then return "Last sync " .. os.date("%H:%M", last) end
     return "Last sync " .. os.date("%d %b %H:%M", last)
@@ -442,6 +452,7 @@ end
 
 function Vayana:settingsItems()
     return {
+        { text = "Open Vayana Desk", callback = function() self:showDesk() end },
         { text = "Open Vayana library", callback = function() self:browse() end },
         { text = "Sync this book now", enabled_func = function() return self:currentBinding() ~= nil end,
             callback = function() self:syncNow() end },
@@ -490,8 +501,15 @@ function Vayana:connectionMenu()
     self:onReadingPaused()
     local ButtonDialog = require("ui/widget/buttondialog")
     local panel
+    local return_page=self.vayana_page
+    local function returnToPage()
+        if return_page=="desk" then self:showDesk()
+        elseif return_page=="library" then self:browse()
+        else self:onReadingResumed()end
+    end
     local function action(run) return function() UIManager:close(panel);self:onReadingResumed();run() end end
-    panel=ButtonDialog:new{title="Vayana connection\n" .. self:deviceName(),tap_close_callback=function()self:onReadingResumed()end,buttons={
+    panel=ButtonDialog:new{title="Vayana connection\n" .. self:deviceName(),tap_close_callback=returnToPage,buttons={
+        {{text="Close",id="close",callback=function()UIManager:close(panel);returnToPage()end}},
         {{text=self:autoEnabled() and "Automatic reading sync: ON" or "Automatic reading sync: OFF",callback=action(function()self:toggleAutoSync()end)}},
         {{text="Upload interval: "..self:autoMinutes().." min",callback=action(function()self:cycleAutoMinutes()end)}},
         {{text=self:highlightsEnabled() and "Highlight sync: ON" or "Highlight sync: OFF",callback=action(function()self:toggleHighlights()end)}},
@@ -855,7 +873,7 @@ function Vayana:bookDetails(book)
     local actions
     actions={
         rate=function()self:onReadingResumed();self:rateBook(book)end,
-        primary=function()self:onReadingResumed();self:openBook(book,path)end,
+        primary=function(close_page)self:openBook(book,path,close_page)end,
         remove=downloaded and function()self:onReadingResumed();self:removeDownload(book,path)end or nil,
         back=function()self:onReadingResumed();self:browse()end,
         next=next_book and function()self:onReadingResumed();self:bookDetails(next_book)end or nil,
@@ -867,7 +885,7 @@ function Vayana:bookDetails(book)
     -- Covers are cached small for the library grid; fetch a sharper one for this page, then redraw it.
     if large and not has_large then
         self:loadLargeCover(book,function()
-            if page and not page.closed then page:close();self:bookDetails(book)end
+            if page and not page.closed and not page.opening then page:close();self:bookDetails(book)end
         end)
     end
 end
@@ -951,7 +969,7 @@ function Vayana:bookDetailsDialog(book,info,actions)
     for _,line in ipairs(BookPage.lines(m))do lines[#lines+1]=line.text end
     local panel
     local function action(run)return function()UIManager:close(panel);run()end end
-    local buttons={{{text=m.primary,callback=action(actions.primary)}}}
+    local buttons={{{text=m.primary,callback=function()actions.primary(function()UIManager:close(panel)end)end}}}
     if m.next and actions.next then buttons[#buttons+1]={{text=m.next,callback=action(actions.next)}} end
     if actions.rate then buttons[#buttons+1]={{text=m.rating and "Change your rating" or "Rate this book",callback=action(actions.rate)}} end
     buttons[#buttons+1]={{text="Remove download",enabled=info.downloaded==true,callback=action(actions.remove or function()end)}}
@@ -1158,17 +1176,30 @@ end
 
 function Vayana:refresh()
     self:connected(function()
+        local device,repository=self:deviceName(),self.settings:readSetting("repository_key")
         self:job("Refreshing Vayana library…\nTap to cancel.", function()
-            return self:client():snapshot()
+            local client=self:client()
+            local state=client:snapshot()
+            local ok,history=pcall(function()
+                local records,tombstones=client:readingHistory(state)
+                if records then return DeskHistory.collect(records,tombstones,device,os.time())end
+            end)
+            if ok and history then history.repository=repository;state.desk_history=history
+            elseif not ok then state.desk_history_error=true end
+            return state
         end, function(state)
             self.state = state
             mkdir(self.cache_dir)
             library_cache = nil
             local file = assert(io.open(self.cache_dir .. "/library.json", "wb"))
             file:write(json.encode(state.library)); file:close()
-            self:browse()
+            self.settings:saveSetting("last_library_sync",os.time())
+            if state.desk_history then self.settings:saveSetting("desk_synced_history",state.desk_history)end
+            self:save()
+            if self.vayana_page == "desk" then self:showDesk() else self:browse() end
             self:offerOrphanCleanup(state.library)
             self:prefetchReading(state)
+            if state.desk_history_error then self:message("Library synced, but reading history could not refresh. Try Sync library again.")end
         end)
     end)
 end
@@ -1190,6 +1221,8 @@ function Vayana:cachedLibrary()
 end
 
 function Vayana:browse()
+    if self.close_desk then self.close_desk()end
+    self.vayana_page = "library"
     self:keepWifi()
     self:onReadingPaused()
     local books = self:cachedLibrary()
@@ -1198,9 +1231,25 @@ function Vayana:browse()
     Home.show(self, books, Library)
 end
 
-function Vayana:openBook(book, path)
+function Vayana:showDesk()
+    self.vayana_page = "desk"
+    self:keepWifi()
+    self:onReadingPaused()
+    self.cover_fill = nil
+    Desk = Desk or dofile(directory .. "/desk.lua")
+    Desk.show(self, self:cachedLibrary() or {}, Library)
+end
+
+function Vayana:openBook(book, path, close_page)
+    close_page=close_page or self.close_desk
+    self:onReadingPaused()
     self:queueCurrentPosition()
     self:stopAutomaticWorker()
+    local title=type(book.title)=="string" and book.title~="" and book.title or "Book"
+    local function readerReady()
+        if close_page then close_page();close_page=nil end
+        self.vayana_page=nil
+    end
     local function show(local_book)
         local old = self.bindings[path]
         local repository=(session and AutoSync.repository(session)) or self.settings:readSetting("repository_key")
@@ -1216,15 +1265,22 @@ function Vayana:openBook(book, path)
             offer = not old or Protocol.progressStamp(local_book) > (old.baseline or 0) }
         local ReaderUI = require("apps/reader/readerui")
         if ReaderUI.instance and ReaderUI.instance.document and ReaderUI.instance.document.file==path then
+            readerReady()
             local reader=ReaderUI.instance.vayana or self
             reader:onReaderReady()
-        elseif ReaderUI.instance then ReaderUI.instance:switchDocument(path)
-        else ReaderUI:showReader(path) end
+        else
+            -- Match KOReader's own short-lived opening notice, but use the known title.
+            -- Seamless opening suppresses its hash-filename notice. Keep the Vayana page
+            -- beneath it until the reader's ready callback, including document switching.
+            UIManager:show(InfoMessage:new{text="Opening\n"..title,timeout=0.0,dismissable=false})
+            if ReaderUI.instance then ReaderUI.instance:switchDocument(path,true,readerReady)
+            else ReaderUI:showReader(path,nil,true,nil,readerReady)end
+        end
     end
     if lfs.attributes(path, "mode") == "file" then
         local sha256 = book.fileAsset.sha256
         local verified = self:hashVerified(path, sha256)
-        self:job(verified and "Opening the book…" or "Verifying the downloaded book…", function()
+        self:job((verified and "Opening\n" or "Verifying\n")..title, function()
             modules()
             local same, stamp = checkHash(path, sha256, verified)
             assert(same, "Downloaded book verification failed. Remove this companion download and try again.")
@@ -1616,6 +1672,7 @@ function Vayana:countReadingTime()
     local day=os.date("%Y-%m-%d",os.time())
     local today=self.settings:readSetting("reading_today")
     if type(today)~="table" or today.day~=day or type(today.sessions)~="table" then
+        self:rememberReadingDay(today)
         -- A session running past midnight counts only its time after midnight for the new day.
         local previous=type(today)=="table" and type(today.sessions)=="table" and today.sessions or {}
         today={day=day,sessions={},base={}}
@@ -1623,6 +1680,67 @@ function Vayana:countReadingTime()
         self.settings:saveSetting("reading_today",today)
     end
     today.sessions[id]=seconds
+    self:rememberReadingDay(today)
+end
+
+-- A small local history for Desk. Store totals, not copies of reading sessions or sync data.
+function Vayana:rememberReadingDay(today)
+    if type(today)~="table" or type(today.day)~="string" or type(today.sessions)~="table" then return end
+    local total=0
+    local repository=self.settings:readSetting("repository_key")
+    local device=self:deviceName()
+    local local_history=self.settings:readSetting("desk_local_history",{})
+    if local_history.repository~=repository or local_history.device~=device then
+        local_history={repository=repository,device=device,days={}}
+    end
+    local_history.days=local_history.days or {}
+    local entries=local_history.days[today.day] or {}
+    for id,seconds in pairs(today.sessions) do
+        local credit=math.max(0,(tonumber(seconds) or 0)-(tonumber((today.base or {})[id]) or 0))
+        total=total+credit
+        local timer=self.reading_timer and self.reading_timer.session
+        local record=(timer and timer.syncId==id and timer) or (time_queue and time_queue[id] and time_queue[id].session) or entries[id] or {}
+        local old=entries[id]
+        if not old or old.seconds~=credit or old.bookSyncId~=record.bookSyncId or old.startedAt~=record.startedAt then
+            entries[id]={seconds=credit,bookSyncId=record.bookSyncId,startedAt=record.startedAt}
+        end
+    end
+    local_history.days[today.day]=entries
+    local days=self.settings:readSetting("reading_days",{})
+    local new_day=days[today.day]==nil
+    days[today.day]=math.floor(total)
+    if new_day then
+        local keys={};for day in pairs(days)do keys[#keys+1]=day end;table.sort(keys)
+        for i=1,#keys-14 do days[keys[i]]=nil end
+        for day in pairs(local_history.days)do if not days[day]then local_history.days[day]=nil end end
+    end
+    self.settings:saveSetting("reading_days",days)
+    self.settings:saveSetting("desk_local_history",local_history)
+end
+
+function Vayana:deskReadingStats(now)
+    now=now or os.time()
+    self:rememberReadingDay(self.settings:readSetting("reading_today"))
+    local saved=self.settings:readSetting("reading_days",{})
+    local remote=self.settings:readSetting("desk_synced_history")
+    local own=self.settings:readSetting("desk_local_history",{})
+    local repository=self.settings:readSetting("repository_key")
+    if not remote or remote.repository~=repository or remote.device~=self:deviceName()then remote=nil end
+    if own.repository~=repository or own.device~=self:deviceName()then own={}end
+    local result={today=self:todaySeconds(now),session=self:sessionSeconds(now),days={}}
+    -- Use local noon and calendar arithmetic, so DST does not duplicate or skip a date.
+    local date=os.date("*t",now)
+    for offset=6,0,-1 do
+        local stamp=os.time{year=date.year,month=date.month,day=date.day-offset,hour=12}
+        local day=os.date("%Y-%m-%d",stamp)
+        local seconds=offset==0 and result.today or saved[day]
+        if remote and remote.days[day]then
+            seconds=DeskHistory.total(remote.days[day],(own.days or {})[day],remote)
+            if offset==0 then result.today=seconds end
+        end
+        result.days[#result.days+1]={label=os.date("%a",stamp),seconds=seconds}
+    end
+    return result
 end
 
 function Vayana:sessionSeconds(now)

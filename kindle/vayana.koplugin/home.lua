@@ -50,7 +50,7 @@ function H.show(controller, books, library, memo)
     local filtered=selected()
     local subtitle=#filtered..(#filtered==1 and " book" or " books")
     if memo.storage then subtitle=subtitle.." · "..memo.storage end
-    local panel
+    local panel,opening
     local function close(keep_paused)
         if panel then UIManager:close(panel);panel=nil end
         if not keep_paused and controller.onReadingResumed then controller:onReadingResumed()end
@@ -66,6 +66,10 @@ function H.show(controller, books, library, memo)
 
     -- Rows above the books: actions, the open book's position, Continue Reading, filters and search.
     local header={}
+    if controller.showDesk then
+        header[#header+1]={button("Home · Desk",action(function()controller:showDesk()end)),
+            button("Library",function()end,{enabled=false})}
+    end
     header[#header+1]={button("Sync library",action(function()controller:refresh()end,true)),
         button("Connection",action(function()controller:connectionMenu()end)),
         (Page and controller.about) and button("About",action(function()controller:about()end))
@@ -77,7 +81,10 @@ function H.show(controller, books, library, memo)
     local current=library.continueBook(selected("all"))
     if current then
         header[#header+1]={button("CONTINUE READING  ·  "..library.percent(current).."%\n"..current.title,
-            action(function()controller:openBook(current,controller:bookPath(current))end),
+            function()
+                opening=true
+                controller:openBook(current,controller:bookPath(current),function()close(true)end)
+            end,
             {height=Screen:scaleBySize(64),text_font_size=21})}
     end
     local tabs={}
@@ -195,7 +202,7 @@ function H.show(controller, books, library, memo)
     UIManager:show(panel)
     if controller.loadCovers then
         UIManager:nextTick(function()
-            if panel then controller:loadCovers(visible,function()if panel then redraw()end end,books,
+            if panel then controller:loadCovers(visible,function()if panel and not opening then redraw()end end,books,
                 function()return panel~=nil end)end
         end)
     end

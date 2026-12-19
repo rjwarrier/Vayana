@@ -54,12 +54,25 @@ function F:init()
     end
     self.title_bar = TitleBar:new{ width = self.dimen.w, fullscreen = true, title = self.title,
         subtitle = self.subtitle, with_bottom_line = true, close_callback = function() self:onClose() end }
-    self.buttontable = ButtonTable:new{ width = F.contentWidth(), buttons = self.buttons,
+    local body=self.buttons
+    if self.bottom_navigation then
+        body={}
+        for i=1,#self.buttons-1 do body[i]=self.buttons[i]end
+        self.footer_table=ButtonTable:new{width=F.contentWidth(),buttons={self.buttons[#self.buttons]},show_parent=self}
+    end
+    self.buttontable = ButtonTable:new{ width = F.contentWidth(), buttons = body,
         show_parent = self }
+    local content={align="center",self.title_bar,
+        VerticalSpan:new{width=Screen:scaleBySize(MARGIN)},self.buttontable}
+    if self.footer_table then
+        local gap=math.max(0,self.dimen.h-self.title_bar:getHeight()-2*Screen:scaleBySize(MARGIN)
+            -self.buttontable:getSize().h-self.footer_table:getSize().h)
+        content[4]=VerticalSpan:new{width=gap}
+        content[5]=self.footer_table
+    end
     self[1] = FrameContainer:new{ width = self.dimen.w, height = self.dimen.h, padding = 0, margin = 0,
         bordersize = 0, background = Blitbuffer.COLOR_WHITE,
-        VerticalGroup:new{ align = "center", self.title_bar,
-            VerticalSpan:new{ width = Screen:scaleBySize(MARGIN) }, self.buttontable } }
+        VerticalGroup:new(content) }
 end
 
 function F:onShow()

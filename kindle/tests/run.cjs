@@ -21,6 +21,9 @@ function code(source) {
   if (status === lua.LUA_OK) status = lua.lua_pcall(L, 0, 0, 0);
   if (status !== lua.LUA_OK) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
 }
+// KOReader's LuaJIT uses doubles for epoch arithmetic. Fengari's Lua 5.3 integers are
+// 32-bit, so an unmodified os.time() * 1000 wraps depending on the host's current date.
+code('local native_time=os.time; os.time=function(...) return native_time(...)+0.0 end');
 execute(path.join(plugin, 'protocol.lua'), 'Protocol');
 execute(path.join(plugin, 'cfi.lua'), 'CFI');
 execute(path.join(__dirname, 'protocol_test.lua'));
@@ -41,6 +44,8 @@ execute(path.join(__dirname, 'github_test.lua'));
 execute(path.join(plugin, 'selftest.lua'), 'RunSelfTest');
 execute(path.join(__dirname, 'selftest_contract_test.lua'));
 execute(path.join(plugin, 'readingtime.lua'), 'ReadingTime');
+execute(path.join(plugin, 'deskhistory.lua'), 'DeskHistory');
+execute(path.join(__dirname, 'deskhistory_test.lua'));
 execute(path.join(plugin, 'highlights.lua'), 'Highlights');
 execute(path.join(plugin, 'placement.lua'), 'Placement');
 execute(path.join(__dirname, 'highlights_test.lua'));
@@ -69,6 +74,10 @@ code(`function LoadHome() return require('home_for_test') end`);
 const homeSource = fs.readFileSync(path.join(plugin, 'home.lua'), 'utf8');
 code("package.preload['home_for_test']=function()\n" + homeSource + "\nend");
 execute(path.join(__dirname, 'home_test.lua'));
+code("function LoadDesk()\n" + fs.readFileSync(path.join(plugin, 'desk.lua'), 'utf8') + "\nend");
+execute(path.join(__dirname, 'desk_test.lua'));
+code("function LoadDeskChart()\n" + fs.readFileSync(path.join(plugin, 'deskchart.lua'), 'utf8') + "\nend");
+execute(path.join(__dirname, 'deskchart_test.lua'));
 code("function LoadFullScreen()" + String.fromCharCode(10) + fs.readFileSync(path.join(plugin, 'fullscreen.lua'), 'utf8') + String.fromCharCode(10) + "end");
 execute(path.join(__dirname, 'fullscreen_test.lua'));
 code("function LoadCoverCard()\n" + fs.readFileSync(path.join(plugin, 'covercard.lua'), 'utf8') + "\nend");
@@ -81,6 +90,9 @@ code("package.preload['main_for_test']=assert(load(" + JSON.stringify(mainSource
 code("io.open = io.open or function() return nil end");
 execute(path.join(__dirname, 'autosync_lifecycle_test.lua'));
 execute(path.join(__dirname, 'launch_test.lua'));
+execute(path.join(__dirname, 'deskstats_test.lua'));
+execute(path.join(__dirname, 'connectiondialog_test.lua'));
+execute(path.join(__dirname, 'bookopen_test.lua'));
 execute(path.join(__dirname, 'readershortcuts_test.lua'));
 execute(path.join(__dirname, 'syncsteps_test.lua'));
 execute(path.join(__dirname, 'highlightsync_test.lua'));

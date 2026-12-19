@@ -129,6 +129,16 @@ function Client:snapshot()
         library = self.protocol.library(books) }
 end
 
+-- Fetch only for an explicit library refresh, not on every progress checkpoint.
+function Client:readingHistory(state)
+    local slices=state.manifest.slices or {}
+    local sessions=slices.readingSessions and self:document(self.protocol.snapshotPath(slices.readingSessions),state.commit)
+        or (state.manifest.readingSessions and state.manifest)
+    if not sessions then return end
+    local tombstones=slices.tombstones and self:document(self.protocol.snapshotPath(slices.tombstones),state.commit)
+    return sessions,tombstones
+end
+
 -- Run a publication against a fresh snapshot when another device moved the branch first.
 -- publish(state) must re-check its own preconditions; a newer position still fails as a conflict.
 function Client:retrying(state, publish, attempts)

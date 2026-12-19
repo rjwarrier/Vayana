@@ -161,7 +161,10 @@ function B.show(book, info, actions)
         self.title_bar = TitleBar:new{ width = W, fullscreen = true, title = "Book details", with_bottom_line = true,
             close_callback = function() page:close(); actions.back() end }
 
-        local rows = { { { text = m.primary, callback = act(actions.primary), font_size = 22, font_bold = true,
+        local rows = { { { text = m.primary, callback = function()
+            page.opening=true
+            actions.primary(function()page:close()end)
+        end, font_size = 22, font_bold = true,
             height = Screen:scaleBySize(58) } } }
         if m.next and actions.next then rows[#rows + 1] = { { text = m.next, callback = act(actions.next) } } end
         local last = { { text = "Back to library", callback = act(actions.back) } }
