@@ -1,0 +1,39 @@
+local plugin=LoadMain()
+local values={}
+local c=setmetatable({settings={readSetting=function(_,k,d)return values[k] or d end,
+ saveSetting=function(_,k,v)values[k]=v end}},{__index=plugin})
+-- Midnight baselines and repeated checkpoints must not duplicate reading time.
+c:rememberReadingDay({day="2026-12-17",sessions={one=300,two=120},base={one=180}})
+assert(values.reading_days["2026-12-17"]==240)
+local previous_entry=values.desk_local_history.days["2026-12-17"].one
+c:rememberReadingDay({day="2026-12-17",sessions={one=300,two=120},base={one=180}})
+assert(values.reading_days["2026-12-17"]==240)
+assert(values.desk_local_history.days["2026-12-17"].one==previous_entry,"Unchanged checkpoints allocated new session records")
+for i=1,20 do c:rememberReadingDay({day=string.format("2026-11-%02d",i),sessions={s=i}})end
+local count=0;for _ in pairs(values.reading_days)do count=count+1 end
+assert(count==14 and values.reading_days["2026-11-01"]==nil,"History was not bounded")
+local now=os.time{year=2026,month=12,day=18,hour=12}
+values.reading_today={day="2026-12-18",sessions={a=600},base={a=120}}
+values.reading_days={["2026-12-17"]=240}
+local stats=c:deskReadingStats(now)
+assert(stats.today==480 and #stats.days==7 and stats.days[7].seconds==480 and stats.days[6].seconds==240)
+assert(stats.days[1].seconds==nil,"Missing days became zero")
+local original_time=os.time
+os.time=function(t)if t then return original_time(t)end;return now end
+values.reading_today={day="2026-12-17",sessions={old=360},base={old=60}}
+c.reading_timer={session={syncId="new"},elapsed=120}
+c:countReadingTime()
+assert(values.reading_days["2026-12-17"]==300 and values.reading_days["2026-12-18"]==120)
+c:countReadingTime();assert(values.reading_days["2026-12-18"]==120)
+os.time=original_time
+-- A cloud refresh is authoritative: deleted history must be able to lower totals.
+c.reading_timer=nil
+values.desk_local_history={device=c:deviceName(),days={}}
+values.desk_synced_history={device=c:deviceName(),days={["2026-12-18"]={old={seconds=900}}},deleted={},resets={}}
+assert(c:deskReadingStats(now).today==900)
+values.desk_synced_history.days["2026-12-18"]={}
+values.desk_synced_history.deleted={new=true}
+assert(c:deskReadingStats(now).today==0,"A deleted cloud session was resurrected by the local aggregate")
+values.desk_synced_history.device="Other Kindle"
+assert(c:deskReadingStats(now).today==120,"History from another device was used")
+print("PASS: Desk history is bounded, preserves midnight baselines and never duplicates checkpoints")

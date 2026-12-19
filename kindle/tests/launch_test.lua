@@ -47,20 +47,23 @@ print("PASS: home-screen tile flag opens the library once, ignores stale flags a
 -- init: registers the KOReader action and opens the library after a tile launch.
 local registered={}
 package.loaded["dispatcher"]={registerAction=function(_,id,definition)registered[id]=definition end}
-local browsed=0
-local reader={ui={document={file="book.epub"},menu={registerToMainMenu=function()end}},browse=function()browsed=browsed+1 end}
+local browsed,desks=0,0
+local reader={ui={document={file="book.epub"},menu={registerToMainMenu=function()end}},browse=function()browsed=browsed+1 end,
+ showDesk=function()desks=desks+1 end}
 setmetatable(reader,{__index=plugin})
 upvalue("launch_checked",false)
 files[FLAG]=tostring(now)
 reader:init()
-assert(browsed==1,"A tile launch did not open the Vayana library")
+assert(desks==1 and browsed==0,"A tile launch did not open Desk")
 local action=registered.vayana_open_library
 assert(action and action.event=="ShowVayanaLibrary" and action.title=="Open Vayana library" and action.general==true)
-assert(reader:onShowVayanaLibrary()==true and browsed==2,"The KOReader action did not open the library")
+assert(reader:onShowVayanaLibrary()==true and browsed==1,"The KOReader action did not open the library")
+assert(registered.vayana_open_desk.event=="ShowVayanaDesk")
+assert(reader:onShowVayanaDesk()==true and desks==2,"The Desk action did not open Desk")
 -- A second KOReader UI in the same start (reader after file manager) does not open it again.
 files[FLAG]=tostring(now)
 reader:init()
-assert(browsed==2)
+assert(desks==2 and browsed==1)
 -- KOReader builds without the dispatcher module still start.
 package.loaded["dispatcher"]=nil
 package.preload["dispatcher"]=function()error("module 'dispatcher' not found")end

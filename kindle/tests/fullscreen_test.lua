@@ -42,3 +42,9 @@ assert(page:onSwipe(nil,{direction="south"}) and events.closed and closed[1]==pa
 events.closed=nil;group[1].close_callback();assert(events.closed and closed[2]==page,"Title bar close did not close the page")
 page:onShow();page:onCloseWidget();assert(dirty==2)
 print("PASS: full-screen container layout, swipes, title-bar close and refresh")
+local anchored=F:new{title="Desk",buttons={{{text="Content"}},{{text="Library"},{text="Connection"}}},bottom_navigation=true}
+local content=anchored[1][1]
+assert(#anchored.buttontable.buttons==1 and anchored.footer_table.buttons[1][1].text=="Library")
+assert(content[5]==anchored.footer_table)
+assert(100+8+40+content[4].width+40==1448-8,"Navigation was not anchored above the bottom margin")
+print("PASS: Desk navigation is pinned to the screen bottom independently of content height")

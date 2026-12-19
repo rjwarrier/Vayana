@@ -1,5 +1,23 @@
 # Vayana companion for KOReader
 
+## Desk home screen, 0.9.0 preview
+
+**0.9.5:** Opening a book keeps the Vayana page visible through verification/download and reader preparation. Progress notices use the library title. KOReader's seamless opening mode hides its default hash-filename notice, and the Vayana page closes only when the reader is ready. The same handoff applies to Continue Reading, book details and switching books.
+
+**0.9.4:** Desk checks local downloads only for its book cards. Cover updates reuse the same page's selections, reading totals and screen measurements; reopening or syncing starts fresh. Hidden cards do not request covers. Reading checkpoints reuse unchanged session records and prune the daily cache only when a new day is added. Daily totals merge local and synced sessions without allocating a second session map.
+
+**0.9.3:** Sync library keeps Desk behind the sync progress dialog, including when sync is cancelled or fails. A successful refresh replaces that Desk page instead of stacking another one. The weekly graph has a taller plotting area and card.
+
+**0.9.2:** Library and Connection now sit in a fixed navigation row at the bottom of Desk, beneath sync status. The reading cards start directly below the title.
+
+**0.9.1:** **Sync library** now backfills the Desk chart from the current synced reading-session slice, using this Kindle's device name. It reads the current snapshot rather than replaying Git history, respects session deletions and reading resets, and merges local/synced copies by session ID. Active intervals are split at local midnight; legacy sessions without pause intervals use a proportional estimate. This does not combine Android or other Kindles' reading time. A changed device name does not automatically include sessions under the previous name. Connection now has a Close button at the top, returning to Desk, Library or the reader.
+
+The Vayana launcher now opens **Desk**, with a large Continue Reading card, today's reading time and session time, a seven-day chart, two books from Read Next, and sync status. **Library** opens the existing searchable book grid. Use **Home · Desk** in Library to return. Tools → Vayana includes both pages; gestures can use the new **Open Vayana Desk** action while existing Library gestures keep opening Library.
+
+The reading totals are local to this Kindle. The chart retains up to 14 daily totals from page-turn checkpoints and displays the last seven dates; missing history is shown with a dash. It does not invent totals for days before this update. The chart and queue are omitted when necessary on short/landscape screens. Opening Desk does not require a network request, and its display does not run a refresh timer. **Sync library** refreshes the library and stays on Desk after completion.
+
+Install by replacing the plugin folder as described in [INSTALL.md](INSTALL.md). This version has host regression coverage; the Desk layout still needs confirmation on a physical Kindle.
+
 This preview adds a small Vayana library and sync panel to KOReader on Kindle. KOReader renders the books. The companion imports the Android app's encrypted sync-settings export, browses the existing GitHub repository, downloads and verifies EPUB/PDF files, and exchanges reading positions using the existing Vayana reading-progress slice.
 
 ## Current target

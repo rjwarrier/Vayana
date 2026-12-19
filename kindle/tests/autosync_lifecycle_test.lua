@@ -12,6 +12,7 @@ dofile=function(path)
  if path:match("/covers.lua$")then return {}end
  if path:match("/connection.lua$")then return memory_connection end
  if path:match("/readingtime.lua$")then return actual.ReadingTime end
+ if path:match("/deskhistory.lua$")then return DeskHistory end
  if path:match("/highlights.lua$")then return Highlights end
  if path:match("/placement.lua$")then return Placement end
  if path:match("/home.lua$")then return {}end

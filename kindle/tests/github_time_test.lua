@@ -21,4 +21,18 @@ c2:publishTime(s2,{session},"Paperwhite",ReadingTime)
 assert(#c2.sent==2 and s2.manifest.slices.readingSessions and not s2.manifest.slices.readingProgress)
 assert(s2.manifest.deviceLabel=="Paperwhite")
 json.encode=old_encode
+-- History is fetched explicitly from the same pinned snapshot as the library.
+local historyPath="vayana/snapshot-slices/1000/reading-sessions.json"
+local tombstonePath="vayana/snapshot-slices/1000/tombstones.json"
+local fetched={}
+local history,tombstones={readingSessions={}},{tombstones={}}
+function c:document(path,commit)
+ assert(commit=="parent");fetched[#fetched+1]=path
+ if path==historyPath then return history end
+ assert(path==tombstonePath);return tombstones
+end
+s.manifest.slices.readingSessions=historyPath;s.manifest.slices.tombstones=tombstonePath
+local h,t=c:readingHistory(s)
+assert(h==history and t==tombstones and #fetched==2)
+assert(c:readingHistory({manifest={}})==nil)
 print("PASS: atomic position/time publication and independent reading-time publication")
