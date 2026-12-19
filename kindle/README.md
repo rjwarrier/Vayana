@@ -1,5 +1,87 @@
 # Vayana companion for KOReader
 
+## Book details, in-book menu, Read next queue and line chart, 0.95 preview
+
+- **Desk scrolls.**
+  - The header and the tab bar stay put; the part between them scrolls.
+  - Nothing is dropped for space any more: Continue reading, the totals, the chart and Read next always show, in landscape too.
+  - Swipe up or down to move a screen at a time, lined up on a section. Swiping down at the top still closes Desk.
+  - Desk keeps its place when it redraws (chart switch, sync); opening it from another page starts at the top.
+  - On a KOReader without a scrolling container, Desk fits the screen as before, dropping the chart before Read next.
+- **No KOReader screen between Vayana pages.**
+  - Rating, Read next, Remove download and About now open over the page instead of closing it first.
+  - The Desk sync button's menu opens over Desk.
+  - Library with no saved library yet syncs over the open page.
+  - Sync now on a book that wasn't opened from Vayana syncs the library in the background, with a short note when it starts and when it is done.
+  - Closing a dialog over a Vayana page no longer restarts the book's reading timer underneath.
+- **Faster pages.**
+  - The page layouts load once, not on every page open.
+  - Settings values no longer call KOReader's version lookup on every repaint.
+  - Battery samples save the history file on sleep, on closing a book, or at most every 30 minutes.
+- **Battery usage.** **Settings → Display → Battery usage** shows:
+  - the battery level, with about how many hours of reading and days of normal use are left;
+  - how fast the battery drains while reading (% an hour) and while asleep (% a day), and time and use since the last charge;
+  - a chart of the battery used on each of the last 7 days;
+  - when there is enough data, a comparison of reading with the light on and off.
+
+  Vayana notes the level when a book opens or closes, when the Kindle sleeps or wakes, when charging starts or stops, and every 15 minutes while it is awake. It keeps 14 days of samples in `koreader/settings/vayana-battery.lua` and never uploads them. You can turn recording off with **Record battery use**, and clear the history from the Battery page.
+- **Downloads stay on Book details.** **Download to Kindle**, and **Open book** for a book that is not on the Kindle yet, download in the background: the page stays and the button shows "Downloading 40% · Tap to stop". A second tap stops the download. When it finishes, the page shows *On this Kindle*, or the book opens if you tapped Open book.
+- **Read next fix.** A queued book no longer disappears from Desk after automatic sync has uploaded it. It used to vanish until the next library Sync, after a restart or in KOReader's other screen. The Kindle now keeps the change until a library sync brings it back from the cloud.
+- **Redesigned in-book menu.** Holding the top-right corner, or the Vayana quick panel action, opens the in-book menu as a card over the page, following the Claude Design board:
+  - **Header:** the book's title.
+  - **Page strip:** current page, last synced page and last sync time, with any pending sync work under it.
+  - **Sync now:** one main button, or **Sync library** for a book not opened from Vayana.
+  - **Buttons:** Resume cloud position, Sync status, Vayana library and Vayana settings. Vayana settings now opens the Settings page, which returns to the book.
+  - **Bottom row:** Screenshot, Light on/off and Exit KOReader.
+  - **Your choices:** the order and hidden buttons from Customization still apply.
+  - **Closing:** ✕, Back, or a tap outside the card returns to the book.
+  - **Classic layout:** keeps the old dialog.
+- **Queue books from the Kindle.** A book's page has **+ Add to Read next**, or **Remove** when the book is already queued. Finished books have neither. The change shows on Desk and in Library right away. It uploads with automatic sync into the same progress fields Android uses (`readNextAddedAt`, `readNextUpdatedAt`), so the Android queue follows on its next sync. The newer change wins, whichever device made it.
+- **Next in series, automatically.** Opening a book that is part of a series adds the next book in that series to Read next. It is skipped if that book is already queued, already finished, or was ever taken off Read next on either device: a removal is never undone. Turn it off in **Settings → Sync → Queue next in series**.
+- **Desk chart: bars or a line.** Use the two buttons beside "Last 7 days", or tap the chart to switch. Desk remembers the choice.
+- **Book details from Desk.** The ⓘ button beside **Resume reading** opens the current book's page.
+- **Redesigned Book details.** The book page now follows the Claude Design board:
+  - **Header:** a back arrow returns to Desk or Library, wherever you opened it from, and ✕ returns to your book.
+  - **Hero:** the cover, the series ("BLACKTONGUE · BOOK 0"), title and author, then pills for status (Finished, 63% read or Not started), format, reading time, and *On this Kindle* or a dashed *In cloud only*. The tags and first-published year sit below.
+  - **Stats:** your rating as stars, the Goodreads score and count, and the date you started, finished or last read it.
+  - **About this book:** three lines; tap them for the full text.
+  - **Actions:** **Open book** (or Resume / Download and read) beside **Add to Read next** (**In Read next** when queued), a *Next in series* card, then **Remove download** or **Download to Kindle** (downloads without opening) and **Change rating**.
+  - **Tab bar:** the usual tabs at the bottom.
+  - **Short screens:** in landscape or with large fonts, About shortens first, then the series card goes, then the hero gets smaller.
+  - **Classic layout:** this setting, or a page that fails to draw, keeps the previous book page.
+
+## Redesigned Desk and Library, 0.10.0 preview
+
+Desk and Library follow the new Kindle design: a serif title bar, large covers, and a **Desk · Library · Sync · Connection** tab bar along the bottom of both pages.
+
+- **Desk.**
+  - **Continue Reading** shows the large cover, the title, author, progress and format. The **Resume reading** button (or **Download and resume**) opens the book; the cover and text do the same.
+  - **Today**, **This session** and the new **This week** totals. "This week" adds up the days shown in the chart.
+  - **Last 7 days** chart. Today's bar is black and labelled **Today**. The heading shows the average per day, counted only over days that have a saved total; a dash still means no saved total.
+  - **Read next** card: up to two queued books with covers (tap one for its page) and **See all**. With an empty queue it shows **Browse library**.
+  - The sync pill in the header shows **Synced 17:02**, or what is waiting ("2 unsent", "Syncing… 40%"). Tap it for the quick panel. ✕ closes Desk.
+- **Library.**
+  - Search box, sort button (Recent, Title A-Z, Top rated, By series) and a grid/list switch on one row.
+  - Filter chips: All · count, Reading, Downloaded, Read next, Finished.
+  - A grey **Continue** strip with **Resume**. While a Vayana book is open it also has **Resume cloud position** and **Send Kindle position**.
+  - Book cards in two columns: cover, title, author, a progress bar and a status line ("Reading · 63%", "Finished ✓", or the format, plus "On Kindle" when downloaded). The list view shows one book per row.
+  - **Previous / Next** with "page of pages" (swiping still turns pages), and the sync state below.
+  - The header holds **About** and ✕.
+- **Tab bar.** Desk and Library switch pages. **Settings** replaces the Connection dialog.
+- **Sync in the background.** **Sync** refreshes the library and the page stays on screen. Its tab shows "Syncing 40%", and the Library status line shows the same. Tap Sync again to stop. When it finishes, the open Desk or Library redraws with the new library. Settings stays as it is. A sync with no saved library yet still uses the progress dialog.
+- **Settings.** A full-screen page with five sections as chips:
+  - **Connection:** device name, import Android setup, check companion, lock, and forget (now asks first).
+  - **Sync:** automatic sync, upload interval, highlight sync, Goodreads highlights, Wi-Fi off after closing a book, and sync status.
+  - **Downloads:** books I'm reading, all covers, all books, remove finished downloads, and storage.
+  - **Display:** reading light, status bar, customization, the corner shortcut and classic layout.
+  - **About:** about, version, and all Vayana settings in KOReader's menu.
+
+  Switches show On/Off and update in place. Sections that do not fit go on further pages. ✕ or a swipe down returns to the page it came from. **Tools → Vayana → Settings (connection and checks)** opens it too.
+- **Fit.** The layout scales with the screen's short side. On short or landscape screens Desk drops Read next first, then the chart, then the totals, and Library shows fewer book rows.
+- **Classic layout.** **Vayana → Customization → Classic Desk and Library layout** switches back to the 0.9.x pages. If the new page cannot be drawn, the classic page opens instead.
+
+Every action from the 0.9.x pages is still there. Host tests check the layout arithmetic and every tap; the look still needs confirming on a Kindle.
+
 ## Desk home screen, 0.9.0 preview
 
 **0.9.5:** Opening a book keeps the Vayana page visible through verification/download and reader preparation. Progress notices use the library title. KOReader's seamless opening mode hides its default hash-filename notice, and the Vayana page closes only when the reader is ready. The same handoff applies to Continue Reading, book details and switching books.

@@ -9,6 +9,7 @@ dofile=function(path)
   readingtime="ReadingTime",highlights="Highlights",placement="Placement",bulk="Bulk",covers="Covers"})do
   if path:match("/"..name.."%.lua$")then return modules[module]end
  end
+ if path:match("/battery.lua$")then return Battery end
  if path:match("/_meta.lua$")then return {version="test"}end
  if path:match("/crypto.lua$")then return {fileHash=function()return "sha"end,randomId=function()return "rand"..tostring(os.time())end,
   decryptFile=function(_,partial)DecryptedTo=partial end}end

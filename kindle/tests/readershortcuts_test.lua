@@ -68,6 +68,56 @@ button(last(),"Sync library").callback()
 assert(calls[2]=="refresh")
 print("PASS: quick panel offers sync and the library, and resumes reading when closed")
 
+-- The redesigned in-book menu gets the same buttons, sorted into the card's places, in the
+-- Customization order and without hidden ones; Close becomes the card's own ✕.
+do
+ local model
+ local fake={inBookMenu=function(m)model=m;return {taps={},card=true}end}
+ local saved_cached,saved_settings=reader.cachedLibrary,reader.settings
+ local store={quick_button_hidden={["Sync status"]=true},quick_button_order={"Vayana library","Exit KOReader"}}
+ reader.settings={readSetting=function(_,key,default)if store[key]==nil then return default end return store[key] end,
+  saveSetting=function()end,flush=function()end}
+ reader.redesign_class=fake
+ reader.cachedLibrary=function()return {{syncId="b",title="The Blacktongue Thief"}}end
+ binding={syncId="b",format="EPUB"}
+ paused,resumed=0,0
+ reader:quickPanel()
+ local card=last()
+ assert(card.card and model.title=="Vayana" and model.subtitle=="The Blacktongue Thief" and paused==1)
+ assert(model.stats[1].label=="CURRENT PAGE" and model.stats[2].value=="Not synced yet" and model.stats[3].label=="LAST SYNC")
+ assert(model.note=="2 unsent" and model.primary.text=="Sync now" and model.primary.icon=="sync")
+ local grid={};for _,item in ipairs(model.grid)do grid[#grid+1]=item.text end
+ local device={};for _,item in ipairs(model.device)do device[#device+1]=item.text end
+ assert(table.concat(grid,",")=="Vayana library,Resume cloud position,Vayana settings",table.concat(grid,","))
+ assert(table.concat(device,",")=="Exit KOReader,Screenshot,Light on" or table.concat(device,",")=="Exit KOReader,Screenshot,Light off",
+  table.concat(device,","))
+ -- A button closes the card, resumes reading, then acts.
+ calls={}
+ model.grid[1].callback()
+ assert(calls[1]=="browse" and closed[#closed]==card and resumed==1)
+ model.on_close();assert(resumed==2)
+ local saved_page,opened=reader.settingsPage
+ reader.settingsPage=function(_,section)opened=section end
+ reader:quickPanel();model.grid[3].callback();assert(opened=="connection" and resumed==3,"Vayana settings did not open the Settings page")
+ reader.settingsPage=saved_page
+ -- Not a Vayana book: Sync library is the main button and there is no synced page.
+ binding=nil;reader:quickPanel()
+ assert(model.primary.text=="Sync library" and #model.stats==2 and model.subtitle=="Not opened from the Vayana library")
+ -- Over Desk (a Vayana page is open): closing the menu leaves reading paused under the page, and
+ -- Sync library runs in the background so the page stays.
+ local saved_sync=reader.syncLibrary
+ reader.syncLibrary=function()calls[#calls+1]="background sync" end
+ reader.live_panel={}
+ resumed=0;reader:quickPanel();model.on_close();assert(resumed==0,"Closing the menu over Desk resumed reading")
+ calls={};reader:quickPanel();model.primary.callback();assert(calls[1]=="background sync" and resumed==0)
+ reader.live_panel,reader.syncLibrary=nil,saved_sync
+ -- Classic layout keeps the dialog.
+ store.classic_layout=true;reader:quickPanel();assert(last().buttons and last().title)
+ reader.redesign_class,reader.cachedLibrary,reader.settings=nil,saved_cached,saved_settings
+ binding={format="EPUB"}
+end
+print("PASS: in-book menu card keeps the quick panel's buttons, Customization order and hidden buttons")
+
 -- Page numbers are resolved in the active layout, without navigating or using queued progress.
 do
  local saved_document,saved_paging=reader.ui.document,reader.ui.paging
@@ -222,6 +272,115 @@ do
  reader.settings,reader.bookDetails,reader.autoEnabled,reader.save=saved_settings,saved_details,saved_auto,saved_save
 end
 print("PASS: rating a book queues it with its time and shows it until the cloud has it")
+
+-- Read next: queued by hand from the book page, or the next in a series when one is started.
+do
+ local saved={settings=reader.settings,save=reader.save,autoEnabled=reader.autoEnabled,cachedLibrary=reader.cachedLibrary,
+  message=reader.message}
+ local store={repository_key="me/lib/main"}
+ reader.settings={readSetting=function(_,key,default)if store[key]==nil then return default end return store[key] end,
+  saveSetting=function(_,key,value)store[key]=value end,flush=function()end}
+ reader.save=function()end
+ reader.autoEnabled=function()return false end
+ local messages={};reader.message=function(_,text)messages[#messages+1]=text end
+ local one={syncId="s1",fileHash="h1",title="Book One",series="Saga",seriesNumber=1,readingPercent=.2}
+ local two={syncId="s2",fileHash="h2",title="Book Two",series="Saga",seriesNumber=2}
+ local three={syncId="s3",fileHash="h3",title="Book Three",series="Saga",seriesNumber=3}
+ local books={one,two,three}
+ reader.cachedLibrary=function(self)return self:applyReadNext(books)end
+ assert(reader:seriesQueueEnabled(),"Series queueing should be on by default")
+ -- Starting book one queues book two, and the library shows it at once.
+ assert(reader:queueNextInSeries(one)==two and reader:isQueued(two) and store.read_next_queue.s2.auto)
+ assert(#reader:pendingReadNext("me/lib/main")==1 and #reader:pendingReadNext("other")==0)
+ -- Already queued: nothing more.
+ assert(reader:queueNextInSeries(one)==nil)
+ -- Taken off by hand: starting book one again does not queue it back.
+ assert(reader:setReadNext(two,false) and not reader:isQueued(two))
+ assert(reader:queueNextInSeries(one)==nil and not reader:isQueued(two))
+ -- Removed on Android (a change with no added time): not queued back either.
+ three.readNextUpdatedAt=10
+ assert(reader:queueNextInSeries(two)==nil and not reader:isQueued(three))
+ three.readNextUpdatedAt=nil
+ -- A finished next book is not queued; the switch turns the rule off.
+ three.finishedReadingAt=5;assert(reader:queueNextInSeries(two)==nil);three.finishedReadingAt=nil
+ store.queue_next_in_series=false;assert(reader:queueNextInSeries(two)==nil);store.queue_next_in_series=nil
+ -- Acknowledged changes leave the queue unless changed again since.
+ local first={syncId="s2",at=store.read_next_queue.s2.at}
+ assert(reader:setReadNext(two,true) and reader:isQueued(two))
+ reader:ackReadNext({first});assert(store.read_next_queue.s2 and store.read_next_queue.s2.queued)
+ local at=store.read_next_queue.s2.at
+ reader:ackReadNext({{syncId="s2",at=at}})
+ -- Sent, but kept until a library sync brings it back: the saved library (after a restart, or in
+ -- KOReader's other screen) does not have it yet, and Desk must still show it.
+ assert(store.read_next_queue.s2 and store.read_next_queue.s2.sent and #reader:pendingReadNext("me/lib/main")==0)
+ local reloaded={{syncId="s2",fileHash="h2",title="Book Two",series="Saga",seriesNumber=2}}
+ reader:applyReadNext(reloaded);assert(reader:isQueued(reloaded[1]),"A sent Read next change vanished from a reloaded library")
+ local selected=Library.select(reloaded,{filter="readnext"},{},{},function(b)return b.syncId end)
+ assert(#selected==1 and selected[1].syncId=="s2","Desk's Read next list lost the book")
+ -- The library sync that has the change settles it; an older cloud copy does not.
+ reader:settleReadNext({{syncId="s2",readNextAddedAt=at-5,readNextUpdatedAt=at-5}});assert(store.read_next_queue.s2)
+ reader:settleReadNext({{syncId="s2",readNextAddedAt=at,readNextUpdatedAt=at}});assert(store.read_next_queue.s2==nil)
+ -- Not connected: a hand change says why; an automatic one is silent.
+ store.repository_key=nil
+ assert(not reader:setReadNext(three,true) and messages[#messages]:find("Connect",1,true))
+ local count=#messages;assert(reader:queueNextInSeries(two)==nil and #messages==count)
+ for key,value in pairs(saved)do reader[key]=value end
+end
+print("PASS: Read next queues by hand and the next in a series automatically, never undoing a removal")
+
+-- Battery samples: the state from now on (reading, awake, asleep), the light level, and nothing
+-- when the switch is off or KOReader cannot read the battery.
+do
+ local level,charging,light=81,false,true
+ local saved_device=package.loaded.device
+ package.loaded.device={getPowerDevice=function()return {getCapacityHW=function()return level end,
+  isCharging=function()return charging end,isFrontlightOn=function()return light end,frontlightIntensity=function()return 7 end}end}
+ local saved_settings,saved_samples=reader.settings,reader.batterySamples
+ local store={}
+ reader.settings={readSetting=function(_,key,default)if store[key]==nil then return default end return store[key] end,
+  saveSetting=function(_,key,value)store[key]=value end,flush=function()end}
+ local samples={}
+ reader.batterySamples=function()return samples end
+ reader.reader_ready,reader.reading_paused=true,false
+ reader.ui.document={file="book.epub"}
+ local asleep=false;reader.isSuspended=function()return asleep end
+ reader:recordBattery()
+ assert(#samples==1 and samples[1].s=="reading" and samples[1].p==81 and samples[1].l==7,"sample "..#samples.." "..tostring(samples[1] and samples[1].s))
+ level=80;light=false;reader.reading_paused=true;reader:recordBattery()
+ assert(#samples==2 and samples[2].s=="awake" and samples[2].l==nil)
+ level=79;asleep=true;reader:recordBattery();assert(samples[3].s=="asleep");asleep=false
+ charging=true;level=79;reader:recordBattery();assert(samples[4].c==true)
+ store.battery_analytics=false;level=70;reader:recordBattery();assert(#samples==4,"Recorded with the switch off")
+ store.battery_analytics=nil
+ package.loaded.device={getPowerDevice=function()return {getCapacityHW=function()error("no battery")end}end}
+ reader:recordBattery();assert(#samples==4)
+ package.loaded.device=saved_device
+ reader.settings,reader.batterySamples=saved_settings,saved_samples
+ reader.reader_ready,reader.reading_paused,reader.isSuspended=nil,nil,nil
+end
+print("PASS: battery samples record reading, awake, asleep and charging, and stop when switched off")
+
+-- No KOReader screen between Vayana pages: a dialog closing over a page does not resume reading,
+-- and Library with no saved library yet syncs over the open page instead of closing it first.
+do
+ local saved={cachedLibrary=reader.cachedLibrary,refresh=reader.refresh,startReadingTimer=reader.startReadingTimer}
+ local orig_resumed=plugin.onReadingResumed
+ reader.onReadingResumed=orig_resumed
+ reader.startReadingTimer=function()end
+ reader.reading_paused=true;reader.live_panel={}
+ reader:onReadingResumed();assert(reader.reading_paused==true,"A dialog over a Vayana page resumed reading")
+ reader.live_panel=nil;reader:onReadingResumed();assert(reader.reading_paused==false)
+ local desk_closed,refreshed=false,false
+ reader.close_desk=function()desk_closed=true end
+ reader.cachedLibrary=function()return nil end
+ reader.refresh=function()refreshed=true end
+ plugin.browse(reader)
+ assert(refreshed and not desk_closed,"Library closed Desk before its first sync")
+ reader.close_desk=nil;reader.vayana_page=nil
+ for k,v in pairs(saved)do reader[k]=v end
+ reader.onReadingResumed=function()resumed=resumed+1 end
+end
+print("PASS: dialogs over Vayana pages keep reading paused, and a first Library sync keeps the page")
 
 -- Sync now outside a Vayana book refreshes the library.
 calls={}

@@ -28,6 +28,7 @@ assert(panel.buttons[#panel.buttons][1].enabled==false and panel.buttons[#panel.
 panel.buttons[5][3].callback();assert(controller.library_view.layout=="list")
 controller.library_view.query="missing";home.show(controller,books,Library);panel=shown[#shown]
 assert(panel.buttons[5][1].text=="No matching books. Tap to clear search.")
+assert(panel.buttons[4][2].text=="✕ Clear","Classic Library has no clear-search button while searching")
 panel.buttons[5][1].callback();assert(controller.library_view.query=="" and controller.library_view.filter=="all")
 local resumed=0
 controller.onReadingResumed=function()resumed=resumed+1 end

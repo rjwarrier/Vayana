@@ -13,6 +13,7 @@ dofile=function(path)
  if path:match("/connection.lua$")then return memory_connection end
  if path:match("/readingtime.lua$")then return actual.ReadingTime end
  if path:match("/deskhistory.lua$")then return DeskHistory end
+ if path:match("/battery.lua$")then return Battery end
  if path:match("/highlights.lua$")then return Highlights end
  if path:match("/placement.lua$")then return Placement end
  if path:match("/home.lua$")then return {}end
@@ -470,6 +471,44 @@ assert(added[1].model.rows[4][2]=="Connected")
 prompt.buttons[2][2].callback()
 assert(not fresh.reading_paused,"Closing the laid-out About left reading paused")
 print("PASS: about panel status, reading pause, QR links and Vayana icon")
+
+-- Sync from Desk/Library runs in the background: the page stays, its Sync tab shows progress,
+-- the result comes back through a file, and tapping Sync again stops it.
+do
+ local syncer=setmetatable({ui={menu={registerToMainMenu=function()end}}},{__index=plugin})
+ syncer:init()
+ local saved_state,applied,percent={},nil,0
+ FakeClient.snapshot=function()return {library={{syncId="book"}}}end
+ local tabs,lines={},{}
+ syncer.cachedLibrary=function()return {{syncId="book"}}end
+ syncer.saveSyncResult=function(_,_,state)saved_state=state end
+ syncer.loadSyncResult=function()return saved_state end
+ syncer.syncPercent=function()return percent end
+ syncer.applyLibraryState=function(_,state,redraw)applied={state=state,redraw=redraw}end
+ syncer.live_panel={setSyncStatus=function(_,tab,line)tabs[#tabs+1]=tab;lines[#lines+1]=line end}
+ local shown_before=pid_counter
+ syncer:syncLibrary()
+ local worker=pid_counter
+ assert(worker==shown_before+1 and syncer:librarySyncRunning(),"Sync did not start in the background")
+ assert(tabs[#tabs]=="Syncing 0%" and lines[#lines]:find("Syncing library",1,true))
+ syncer:syncLibrary()
+ assert(pid_counter==worker,"A second tap started another sync instead of stopping")
+ assert(not syncer:librarySyncRunning() and tabs[#tabs]=="Sync","Stopping did not reset the Sync tab")
+ runDelay(1)
+ syncer:syncLibrary();worker=pid_counter
+ percent=70;runDelay(1);assert(tabs[#tabs]=="Syncing 70%","Progress did not reach the Sync tab")
+ processes[worker].fn(worker,worker);processes[worker].done=true;runDelay(1)
+ assert(applied and applied.state.library[1].syncId=="book" and applied.redraw==true,"The synced library was not applied to the open page")
+ assert(not syncer:librarySyncRunning())
+ -- With the page closed meanwhile, the result is kept without opening a page.
+ syncer:syncLibrary();worker=pid_counter;syncer.live_panel=nil
+ processes[worker].fn(worker,worker);processes[worker].done=true;runDelay(1)
+ assert(applied.redraw==false,"A finished sync reopened a closed page")
+ -- No saved library yet: the usual progress dialog.
+ local refreshed;syncer.cachedLibrary=function()end;syncer.refresh=function()refreshed=true end
+ syncer:syncLibrary();assert(refreshed)
+ print("PASS: Desk/Library Sync runs in the background with progress on the page and stops on a second tap")
+end
 
 dofile=old_dofile
 os.time=original_time

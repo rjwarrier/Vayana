@@ -56,7 +56,8 @@ function B.model(book, info)
     local percent = math.floor(math.max(0, math.min(1, tonumber(book.readingPercent) or 0)) * 100 + .5)
     local finished = (tonumber(book.finishedReadingAt) or 0) > 0 or percent >= 100
     local started = percent > 0 or (tonumber(book.lastReadAt) or 0) > 0
-    local m = { title = text(book.title), author = text(book.author), percent = percent }
+    local m = { title = text(book.title), author = text(book.author), percent = percent,
+        queued = (tonumber(book.readNextAddedAt) or 0) > 0 }
 
     local series = text(book.series)
     local number = text(tostring(book.seriesNumber or ""))
@@ -116,6 +117,61 @@ function B.model(book, info)
     return m
 end
 
+-- The redesigned page's content (pure, tested): the hero's badges, the three stats and the labels.
+-- info: downloaded, next, cover, next_cover, from ("library" | "desk").
+function B.view(book, info)
+    info = info or {}
+    local m = B.model(book, info)
+    local percent = m.percent
+    local finished = (tonumber(book.finishedReadingAt) or 0) > 0 or percent >= 100
+    local started = percent > 0 or (tonumber(book.lastReadAt) or 0) > 0
+    local v = { title = m.title ~= "" and m.title or "Untitled", author = m.author, description = m.description,
+        has_description = B.plainText(book.description) ~= "", queued = m.queued, finished = finished,
+        downloaded = info.downloaded == true, cover = info.cover, percent = percent }
+    v.subtitle = (info.from == "desk" and "Desk" or "Library") .. " · " .. (v.downloaded and "On this Kindle" or "In cloud")
+    local series, number = text(book.series), text(tostring(book.seriesNumber or ""))
+    if series ~= "" then v.series = series:upper() .. (number ~= "" and (" · BOOK " .. number) or "") end
+    v.badges = {}
+    if finished then v.badges[#v.badges + 1] = { text = "Finished", icon = "check", filled = true }
+    elseif started then v.badges[#v.badges + 1] = { text = percent .. "% read", filled = true }
+    else v.badges[#v.badges + 1] = { text = "Not started" } end
+    if text(book.format) ~= "" then v.badges[#v.badges + 1] = { text = book.format } end
+    local time = B.duration(book.totalReadingSeconds)
+    if time then v.badges[#v.badges + 1] = { text = time } end
+    v.badges[#v.badges + 1] = v.downloaded and { text = "On this Kindle", icon = "kindle" }
+        or { text = "In cloud only", icon = "cloud", dashed = true }
+    local meta = {}
+    if m.tags then meta[#meta + 1] = m.tags end
+    local year = tonumber(book.originalPublicationYear)
+    if year and year > 0 then meta[#meta + 1] = "First published " .. math.floor(year) end
+    v.meta = meta
+    local rating = tonumber(book.rating) or 0
+    v.rating = rating > 0 and rating or nil
+    v.rating_text = rating > 0 and string.format("%.1f / 5", rating) or "Not rated"
+    local goodreads = tonumber(book.goodreadsRating)
+    if goodreads and goodreads > 0 then
+        v.goodreads = string.format("%.2f", goodreads)
+        local count = tonumber(book.goodreadsRatingsCount)
+        v.goodreads_count = count and count > 0 and (grouped(count) .. (count == 1 and " rating" or " ratings")) or "Goodreads"
+    end
+    local function when(label, ms)
+        ms = tonumber(ms)
+        if not ms or ms <= 0 then return nil end
+        local t = math.floor(ms / 1000)
+        return { label = label, day = os.date("%d %b", t), year = os.date("%Y", t) }
+    end
+    v.date = (finished and when("FINISHED", book.finishedReadingAt)) or when("STARTED", book.startedReadingAt)
+        or when("LAST READ", book.lastReadAt)
+    v.primary = m.primary:gsub("  ·  ", " · ")
+    local next_book = info.next
+    if type(next_book) == "table" and text(next_book.title) ~= "" then
+        local n = text(tostring(next_book.seriesNumber or ""))
+        v.next = { title = text(next_book.title), label = "NEXT IN SERIES" .. (n ~= "" and (" · #" .. n) or ""),
+            cover = info.next_cover }
+    end
+    return v
+end
+
 -- The lines under the title, in order, for the page and for the plain fallback dialog.
 function B.lines(m)
     local lines = {}
@@ -167,6 +223,9 @@ function B.show(book, info, actions)
         end, font_size = 22, font_bold = true,
             height = Screen:scaleBySize(58) } } }
         if m.next and actions.next then rows[#rows + 1] = { { text = m.next, callback = act(actions.next) } } end
+        if actions.queue then
+            rows[#rows + 1] = { { text = m.queued and "✓ In Read next · Remove" or "+ Add to Read next", callback = act(actions.queue) } }
+        end
         local last = { { text = "Back to library", callback = act(actions.back) } }
         if actions.rate then table.insert(last, 1, { text = m.rating and "Change rating" or "Rate", callback = act(actions.rate) }) end
         if actions.remove then table.insert(last, 1, { text = "Remove download", callback = act(actions.remove) }) end

@@ -161,4 +161,23 @@ test("kindle ratings go into the progress slice and never undo a newer one", fun
  Protocol.overlay({books={c}},doc);assert(c.rating==3)
  c.ratingUpdatedAt=100;Protocol.overlay({books={c}},doc);assert(c.rating==4 and c.ratingUpdatedAt==200)
 end)
+test("kindle Read next changes go into the progress slice in Android's fields", function()
+ local b=book();local hash=b.fileHash
+ local other=string.rep("c",64)
+ local previous={books={{fileHash=hash,syncId="book",lastLocator="x",readNextAddedAt=50,readNextUpdatedAt=50,rating=3}},kept=true}
+ -- Already queued in the cloud: keeps its place; a new book is added; an unknown removal is recorded.
+ local doc,sent=Protocol.readNextDocument(previous,{{syncId="book",fileHash=hash,queued=true,at=200},
+  {syncId="new",fileHash=other,queued=true,at=300}},400)
+ assert(doc and doc.kept and doc.exportedAt==400 and #sent==2)
+ assert(doc.books[1].readNextAddedAt==50 and doc.books[1].readNextUpdatedAt==200 and doc.books[1].rating==3)
+ assert(doc.books[2].readNextAddedAt==300 and doc.books[2].readNextUpdatedAt==300 and doc.books[2].readNextPinned==false)
+ assert(previous.books[1].readNextUpdatedAt==50,"changed the previous document")
+ local removed=Protocol.readNextDocument(doc,{{syncId="book",fileHash=hash,queued=false,at=500}},600)
+ assert(removed.books[1].readNextAddedAt==nil and removed.books[1].readNextUpdatedAt==500)
+ -- Older than the cloud's change: nothing to commit, but it still leaves the queue.
+ local none,old=Protocol.readNextDocument(removed,{{syncId="book",fileHash=hash,queued=true,at=450}},700)
+ assert(none==nil and #old==1)
+ rejects(function()Protocol.readNextDocument(nil,{},0)end)
+ assert(Protocol.readNextDocument(nil,{{syncId="book",fileHash="",queued=true,at=5}},800)==nil)
+end)
 print("PASS: " .. count .. " companion protocol/CFI tests")

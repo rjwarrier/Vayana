@@ -10,6 +10,8 @@ local function minutes(seconds)
 end
 
 function D.show(controller, books, library, memo)
+    -- A redraw of the open Desk keeps where it was scrolled to; opening it afresh starts at the top.
+    if not controller.close_desk then controller.desk_scroll_y=0 end
     if controller.close_desk then controller.close_desk() end
     local Page=controller.panel_class
     if not Page then
@@ -54,6 +56,116 @@ function D.show(controller, books, library, memo)
         memo.stats=controller:deskReadingStats(os.time())
     end
     local all,current,queued,stats=memo.all,memo.current,memo.queued,memo.stats
+    local function resume()
+        panel=nil
+        if controller.close_desk==close_handle then controller.close_desk=nil end
+        if controller.onReadingResumed then controller:onReadingResumed()end
+    end
+    local function ready(book)
+        local path=pathFor(book)
+        if downloaded[path]==nil then downloaded[path]=controller:isDownloaded(path)end
+        return downloaded[path]
+    end
+    local function showCovers(shown_books)
+        close_handle=function()close(false)end
+        controller.close_desk=close_handle
+        UIManager:show(panel)
+        if controller.loadCovers and #shown_books>0 then
+            UIManager:nextTick(function()
+                if panel then controller:loadCovers(shown_books,function()
+                    if panel and not opening then close(false);D.show(controller,books,library,memo)end
+                end,nil,function()return panel~=nil end)end
+            end)
+        end
+    end
+    -- The redesigned page; the button-table page below stays as the fallback (and for Classic layout).
+    local Redesign=controller.redesign_class
+    if Redesign==nil and not controller.panel_class and directory
+        and not (controller.classicLayout and controller:classicLayout()) then
+        if controller.redesignModule then Redesign=controller:redesignModule()
+        else
+            local ok,value=pcall(dofile,directory.."/redesign.lua")
+            Redesign=ok and value or nil
+        end
+    end
+    if Redesign then
+        local week,known=0,0
+        for _,day in ipairs(stats.days)do if day.seconds~=nil then week=week+day.seconds;known=known+1 end end
+        local hero
+        if current then
+            hero={book=current,title=current.title,author=current.author,percent=library.percent(current),
+                format=current.format,ready=ready(current),
+                cover=(controller.largeCoverPath and controller:largeCoverPath(current)) or (controller.coverPath and controller:coverPath(current)),
+                on_open=function()
+                    opening=true
+                    controller:openBook(current,pathFor(current),function()close(false)end)
+                end,
+                on_details=controller.bookDetails and action(function()controller:bookDetails(current)end,true) or nil}
+        else
+            hero={empty_title=#all>0 and "YOUR NEXT READ" or "WELCOME TO VAYANA",
+                empty_text=#all>0 and "Choose a book from your library" or "Open Library to connect and get your books",
+                on_library=action(function()openLibrary()end)}
+        end
+        local items={}
+        for i=1,math.min(2,#queued)do
+            local book=queued[i]
+            items[i]={book=book,title=book.title,author=book.author,
+                cover=controller.coverPath and controller:coverPath(book),
+                on_tap=action(function()controller:bookDetails(book)end,true)}
+        end
+        local pending=controller:statusSync()
+        local sync_text=(pending and pending~="") and pending or (controller:lastSyncText():gsub("^Last sync","Synced"))
+        -- Sync keeps Desk on screen; its tab shows progress and stops the sync when tapped again.
+        local syncLabel=controller.librarySyncLabel and controller:librarySyncLabel() or "Sync"
+        local function syncTab()
+            if controller.syncLibrary then controller:syncLibrary() else controller:refresh() end
+        end
+        local model={subtitle="Desk · on this Kindle",sync_text=sync_text,
+            -- The sync menu opens over Desk: closing Desk first would leave KOReader's file browser behind it.
+            on_sync_status=function()controller:quickPanel()end,
+            on_close=function()close(true)end,close_callback=resume,hero=hero,
+            today=stats.today,session=stats.session,week=known>0 and week or nil,
+            average=known>0 and week/known or nil,days=stats.days,
+            scroll_y=controller.desk_scroll_y,on_scroll=function(y)controller.desk_scroll_y=y end,
+            chart_style=controller.deskChartStyle and controller:deskChartStyle() or "bars",
+            on_chart_style=controller.setDeskChartStyle and function(style)
+                controller:setDeskChartStyle(style)
+                close(false);D.show(controller,books,library,memo)
+            end or nil,
+            queue={count=#queued,items=items,on_all=action(function()openLibrary("readnext")end),
+                on_browse=action(function()openLibrary()end)},
+            tabs={{id="desk",label="Desk",icon="desk",current=true},
+                {id="library",label="Library",icon="library",callback=action(function()openLibrary()end)},
+                {id="sync",label=syncLabel,icon="sync",busy=syncLabel~="Sync",callback=syncTab},
+                {id="settings",label="Settings",icon="settings",callback=action(function()
+                    if controller.settingsPage then controller:settingsPage() else controller:connectionMenu() end end)}}}
+        local page_ref
+        model.on_closed=function()if controller.live_panel==page_ref then controller.live_panel=nil end end
+        local ok,page,shown=pcall(Redesign.desk,model)
+        if ok and page and controller.logError then
+            -- Written to KOReader's crash.log, to see on a real Kindle why Read next is missing.
+            if #queued>0 and not (shown and shown.queue) then
+                controller:logError("Desk: Read next did not fit the screen; "..#queued.." queued")
+            end
+            local pending=controller.readNextQueue and controller:readNextQueue()
+            if #queued==0 and type(pending)=="table" and next(pending)~=nil then
+                local n=0;for _ in pairs(pending)do n=n+1 end
+                controller:logError("Desk: no queued books shown, but "..n.." Read next change(s) are saved on this Kindle")
+            end
+        end
+        if ok and page then
+            panel=page;page_ref=page
+            controller.live_panel=page
+            local shown_books={}
+            if current then shown_books[1]=current end
+            if shown and shown.queue then for _,item in ipairs(items)do shown_books[#shown_books+1]=item.book end end
+            local seen,unique={},{}
+            for _,book in ipairs(shown_books)do if not seen[book.syncId]then seen[book.syncId]=true;unique[#unique+1]=book end end
+            showCovers(unique)
+            return
+        end
+        if controller.logError then controller:logError("Desk redesign failed: "..tostring(page))end
+    end
     local visible,cards={},{}
     local function bookCard(book,id,hero)
         visible[#visible+1]=book
@@ -92,7 +204,7 @@ function D.show(controller, books, library, memo)
     local syncText=controller:lastSyncText()
     local pending=controller:statusSync()
     if pending and pending~="" then syncText=syncText.." · "..pending end
-    local sync={button(syncText,action(function()controller:quickPanel()end),{text_font_size=14,text_font_bold=false}),
+    local sync={button(syncText,function()controller:quickPanel()end,{text_font_size=14,text_font_bold=false}),
         button("Sync library",function()controller:refresh()end)}
     local rows={hero,totals,graph,queueTitle,queue,sync,nav}
     -- Retain the primary actions on short/landscape displays. The graph and queue are optional.
