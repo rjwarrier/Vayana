@@ -211,6 +211,53 @@ function P.ratingDocument(previous, ratings, timestamp)
     return changed and result or nil, sent
 end
 
+-- Read next changes made on this Kindle, written into the progress slice with their time. Android
+-- applies a newer change (readNextUpdatedAt); a removal has no readNextAddedAt. Each entry is
+-- {syncId, fileHash, queued, at, pinned}. Returns the document (nil when nothing changed) and the
+-- entries that left the queue: sent, or already beaten by a newer change in the cloud.
+function P.readNextDocument(previous, changes, timestamp)
+    check(type(timestamp) == "number" and timestamp > 0, "Invalid Read next time")
+    local entries, by_hash = {}, {}
+    for _, entry in ipairs(previous and previous.books or {}) do
+        if type(entry) == "table" then
+            local copy = {}
+            for key, value in pairs(entry) do copy[key] = value end
+            entries[#entries + 1] = copy
+            if type(copy.fileHash) == "string" and not by_hash[copy.fileHash] then by_hash[copy.fileHash] = copy end
+        end
+    end
+    local sent, changed = {}, false
+    for _, change in ipairs(changes) do
+        local at = tonumber(change.at)
+        if type(change.fileHash) == "string" and #change.fileHash > 0 and type(change.syncId) == "string"
+            and at and at > 0 then
+            local entry = by_hash[change.fileHash]
+            if not entry then
+                entry = { syncId = change.syncId, fileHash = change.fileHash }
+                entries[#entries + 1] = entry
+                by_hash[change.fileHash] = entry
+            end
+            local current = tonumber(entry.readNextUpdatedAt) or tonumber(entry.readNextAddedAt) or 0
+            if current < at then
+                if change.queued then
+                    -- Keep the original place in the queue when it is already queued.
+                    local added = tonumber(entry.readNextAddedAt) or 0
+                    entry.readNextAddedAt = added > 0 and added or at
+                else
+                    entry.readNextAddedAt = nil
+                end
+                entry.readNextUpdatedAt, entry.readNextPinned = at, change.queued and change.pinned == true or false
+                changed = true
+            end
+            sent[#sent + 1] = change
+        end
+    end
+    local result = {}
+    for key, value in pairs(previous or {}) do result[key] = value end
+    result.exportedAt, result.books = timestamp, entries
+    return changed and result or nil, sent
+end
+
 -- finished_at: when KOReader's book status became Finished on this Kindle. Android keeps the earliest
 -- finish it has seen, so a finish already in the cloud (an earlier read) is kept as it is.
 function P.progressDocument(previous, book, locator, fraction, timestamp, finished_at)

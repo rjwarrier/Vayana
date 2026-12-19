@@ -64,6 +64,131 @@ function H.show(controller, books, library, memo)
         return item
     end
 
+    local function clearSearch()state.query="";state.page=1;redraw()end
+    local function search()
+        local input
+        local row={{text="Cancel",id="close",callback=function()UIManager:close(input)end}}
+        if state.query~="" then
+            -- Back to the whole library in one tap.
+            row[#row+1]={text="Clear search",callback=function()UIManager:close(input);clearSearch()end}
+        end
+        row[#row+1]={text="Search",is_enter_default=true,callback=function()state.query=input:getInputText() or "";state.page=1;UIManager:close(input);redraw()end}
+        input=InputDialog:new{title="Search title or author",input=state.query,buttons={row}}
+        UIManager:show(input);input:onShowKeyboard()
+    end
+    local function nextSort()
+        state.sort=library.nextSort and library.nextSort(state.sort) or (state.sort=="recent" and "title" or "recent")
+        state.page=1;redraw()
+    end
+
+    -- The redesigned page; the button-table page below stays as the fallback (and for Classic layout).
+    local Redesign=controller.redesign_class
+    if Redesign==nil and not controller.panel_class and directory
+        and not (controller.classicLayout and controller:classicLayout()) then
+        if controller.redesignModule then Redesign=controller:redesignModule()
+        else
+            local ok,value=pcall(dofile,directory.."/redesign.lua")
+            Redesign=ok and value or nil
+        end
+    end
+    if Redesign then
+        local all=selected("all")
+        local current=library.continueBook(all)
+        local chips={}
+        for _,tab in ipairs({{"all","All"},{"reading","Reading"},{"downloaded","Downloaded"},
+                {"readnext","Read next"},{"finished","Finished"}}) do
+            local key,label=tab[1],tab[2]
+            if key=="all" then label=label.." · "..#all end
+            chips[#chips+1]={id=key,label=label,selected=state.filter==key,
+                callback=function()state.filter=key;state.page=1;redraw()end}
+        end
+        local cont
+        if current then
+            cont={title=current.title,percent=library.percent(current),
+                cover=controller.coverPath and controller:coverPath(current),
+                on_open=function()
+                    opening=true
+                    controller:openBook(current,controller:bookPath(current),function()close(true)end)
+                end}
+            if controller:currentBinding() then
+                cont.positions={on_pull=action(function()controller:pullPosition()end,true),
+                    on_send=action(function()controller:sendPosition(false)end,true)}
+            end
+        end
+        local status=controller.lastSyncText and controller:lastSyncText() or ""
+        local pending=controller.statusSync and controller:statusSync() or ""
+        if pending~="" then status=pending.." · "..status end
+        local syncLabel=controller.librarySyncLabel and controller:librarySyncLabel() or "Sync"
+        local short_sort={recent="Recent",title="Title A-Z",rating="Top rated",series="By series"}
+        local shown_page
+        local model={subtitle=subtitle,query=state.query,layout=state.layout,on_clear_search=clearSearch,
+            sort_label=short_sort[state.sort] or (library.SORT_LABELS and library.SORT_LABELS[state.sort]) or "Recent",
+            on_search=search,on_sort=nextSort,
+            on_layout=function(layout)state.layout=layout;state.page=1;redraw()end,
+            -- About opens over Library, which stays underneath.
+            on_about=controller.about and function()controller:about()end or nil,
+            on_close=function()close()end,close_callback=function()
+                panel=nil
+                if controller.onReadingResumed then controller:onReadingResumed()end
+            end,
+            chips=chips,continue=cont,status_line=status,
+            empty_text=state.query~="" and "No matching books. Tap to clear search." or "No books in this view.",
+            on_empty=function()state.query="";state.filter="all";state.page=1;redraw()end,
+            paginate=function(size)
+                local items,page,pages=library.page(filtered,state.page,size)
+                state.page=page;shown_page=items
+                return items,page,pages
+            end,
+            book_info=function(book)
+                local percent=library.percent(book)
+                local finished=library.finished and library.finished(book)
+                local status=finished and "Finished ✓" or (percent>0 and ("Reading · "..percent.."%")) or book.format
+                if downloaded[controller:bookPath(book)] then status=status.." · On Kindle" end
+                return {title=book.title,author=type(book.author)=="string" and book.author or "",status=status,
+                    fraction=(finished or percent>0) and (finished and 1 or percent/100) or nil,
+                    cover=controller.coverPath and controller:coverPath(book)}
+            end,
+            on_book=function(book)close(true);controller:bookDetails(book)end,
+            on_page=function(page)state.page=page;redraw()end,
+            tabs={{id="desk",label="Desk",icon="desk",callback=controller.showDesk and action(function()controller:showDesk()end)},
+                {id="library",label="Library",icon="library",current=true},
+                {id="sync",label=syncLabel,icon="sync",busy=syncLabel~="Sync",callback=function()
+                    -- Sync keeps the Library on screen; its tab shows progress and stops the sync when tapped again.
+                    if controller.syncLibrary then controller:syncLibrary() else close();controller:refresh() end
+                end},
+                {id="settings",label="Settings",icon="settings",callback=action(function()
+                    if controller.settingsPage then controller:settingsPage() else controller:connectionMenu() end end)}}}
+        local page_ref
+        model.on_closed=function()
+            if controller.live_panel==page_ref then controller.live_panel=nil end
+            if controller.close_library==page_ref.close_handle then controller.close_library=nil end
+        end
+        local ok,page=pcall(Redesign.library,model)
+        if ok and page then
+            panel=page;page_ref=page
+            page.close_handle=function()close(true)end
+            controller.close_library=page.close_handle
+            controller.live_panel=page
+            UIManager:show(panel)
+            local visible=shown_page or {}
+            if current then
+                local listed=false
+                for _,book in ipairs(visible)do if book==current then listed=true end end
+                if not listed then
+                    local list={current};for _,book in ipairs(visible)do list[#list+1]=book end;visible=list
+                end
+            end
+            if controller.loadCovers then
+                UIManager:nextTick(function()
+                    if panel then controller:loadCovers(visible,function()if panel and not opening then redraw()end end,books,
+                        function()return panel~=nil end)end
+                end)
+            end
+            return
+        end
+        if controller.logError then controller:logError("Library redesign failed: "..tostring(page))end
+    end
+
     -- Rows above the books: actions, the open book's position, Continue Reading, filters and search.
     local header={}
     if controller.showDesk then
@@ -95,18 +220,14 @@ function H.show(controller, books, library, memo)
             {text_font_bold=state.filter==key,bordersize=state.filter==key and Screen:scaleBySize(2) or 0})
     end
     header[#header+1]=tabs
-    header[#header+1]={button(state.query=="" and "Search books" or ("Search: "..state.query),function()
-        local input
-        input=InputDialog:new{title="Search title or author",input=state.query,
-            buttons={{{text="Cancel",id="close",callback=function()UIManager:close(input)end},
-                {text="Search",callback=function()state.query=input:getInputText() or "";state.page=1;UIManager:close(input);redraw()end}}}}
-        UIManager:show(input);input:onShowKeyboard()
-    end),button(library.SORT_LABELS and library.SORT_LABELS[state.sort] or "Recent first",function()
-        state.sort=library.nextSort and library.nextSort(state.sort) or (state.sort=="recent" and "title" or "recent")
-        state.page=1;redraw()
-    end),button(state.layout=="grid" and "List view" or "Grid view",function()
+    local search_row={button(state.query=="" and "Search books" or ("Search: "..state.query),search)}
+    -- While searching, ✕ sits beside the search, in the same row.
+    if state.query~="" then search_row[#search_row+1]=button("✕ Clear",clearSearch) end
+    search_row[#search_row+1]=button(library.SORT_LABELS and library.SORT_LABELS[state.sort] or "Recent first",nextSort)
+    search_row[#search_row+1]=button(state.layout=="grid" and "List view" or "Grid view",function()
         state.layout=state.layout=="grid" and "list" or "grid";state.page=1;redraw()
-    end)}
+    end)
+    header[#header+1]=search_row
 
     local cards={}
     local columns=state.layout=="grid" and 2 or 1

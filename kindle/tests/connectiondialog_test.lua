@@ -15,5 +15,32 @@ local dialog=shown;shown.buttons[1][1].callback()
 assert(closed==dialog and events.desk and not events.resumed)
 events={};c.vayana_page="library";c:connectionMenu();shown.buttons[1][1].callback();assert(events.library)
 events={};c.vayana_page=nil;c:connectionMenu();shown.buttons[1][1].callback();assert(events.resumed)
+-- Every option of the Connection dialog is on the Settings page (Close and Back to library are the
+-- page's close button and tab bar).
+c.storageUsage=function()return "78 MB on Kindle"end;c.gestureManager=function()return nil end
+c.aboutInfo=function()return {connection="connected"}end;c.selfTestPassed=function()return true end
+c.wifiOffEnabled=function()return false end;c.cornerShortcutOn=function()return false end
+c.classicLayout=function()return false end;c.readingLightLabel=function()return "Reading light: 6"end
+c.bulkKind=function()return nil end
+local labels={}
+for _,section in ipairs({"connection","sync","downloads","display","about"})do
+ for _,row in ipairs(c:settingsRows(section))do
+  labels[row.label]=row
+  if row.value then assert(type(row.value())=="string","Settings value is not text: "..row.label)end
+ end
+end
+for _,label in ipairs({"Automatic reading sync","Upload interval","Highlight sync","Goodreads popular highlights",
+  "Download books I'm reading","Download all covers","Download all books","Remove finished downloads","Sync status",
+  "Device name","Import Android sync setup","Check companion","Lock connection for this session","Forget saved connection",
+  "About Vayana for Kindle","Wi-Fi off after closing a book","Reading light","Status bar","Customization",
+  "Hold top-right corner opens Vayana","Classic Desk and Library layout","All Vayana settings"})do
+ assert(labels[label],"Settings is missing "..label)
+end
+assert(labels["Hold top-right corner opens Vayana"].enabled==false,"Corner shortcut offered without the gesture manager")
+assert(labels["Download all books"].value()=="Start" and labels["Reading light"].value()=="6")
+-- Forget asks first.
+local asked;ui.show=function(_,p)asked=p end;c.forgetConnection=function()error("forgot without asking")end
+labels["Forget saved connection"].action();assert(asked and asked.ok_text=="Forget")
 ui.show,ui.close=saved_show,saved_close
 print("PASS: Connection Close is visible immediately and returns to Desk, Library or the reader")
+print("PASS: Settings sections hold every Connection option and the main Vayana switches; Forget asks first")

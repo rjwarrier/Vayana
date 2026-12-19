@@ -24,6 +24,12 @@ local Desk
 local AutoSync = dofile(directory .. "/autosync.lua")
 local ReadingTime = dofile(directory .. "/readingtime.lua")
 local DeskHistory = dofile(directory .. "/deskhistory.lua")
+local Battery = dofile(directory .. "/battery.lua")
+-- The page layouts (redesign.lua), loaded once: parsing it on every page open is slow on a Kindle.
+local redesign_module
+-- Battery samples, shared by the plugin instances; kept in their own settings file.
+local battery_store, battery_samples, battery_task, battery_flushed
+local BATTERY_EVERY = 15 * 60
 local Connection = dofile(directory .. "/connection.lua")
 local Covers = dofile(directory .. "/covers.lua")
 local SliceCache = dofile(directory .. "/slicecache.lua")
@@ -115,6 +121,8 @@ function Vayana:init()
     self.book_dir = "/mnt/us/documents/Vayana"
     self.ui.menu:registerToMainMenu(self)
     self:onDispatcherRegisterActions()
+    pcall(self.recordBattery,self)
+    if not battery_task then pcall(self.scheduleBattery,self) end
     -- Before the companion check prompt, so the prompt shows on top of the library.
     if self:takeLaunchFlag() then UIManager:nextTick(function() self:showDesk() end) end
     if not self.ui.document then
@@ -124,6 +132,181 @@ function Vayana:init()
         if self:bulkKind() then UIManager:scheduleIn(10, function() self:runBulk() end) end
     end
 end
+
+------------------------------------------------------------------------------- Battery analytics
+
+function Vayana:redesignModule()
+    if self.redesign_class then return self.redesign_class end
+    if redesign_module==nil then
+        local ok,value=pcall(dofile,directory.."/redesign.lua")
+        redesign_module=ok and value or false
+        if not ok then self:logError("Page layouts failed to load: "..tostring(value)) end
+    end
+    return redesign_module or nil
+end
+
+function Vayana:batterySamples()
+    if not battery_samples then
+        local ok=pcall(function()
+            battery_store=battery_store or LuaSettings:open(DataStorage:getSettingsDir().."/vayana-battery.lua")
+            battery_samples=battery_store:readSetting("samples",{})
+        end)
+        if not ok or type(battery_samples)~="table" then battery_samples={} end
+    end
+    return battery_samples
+end
+
+-- The level now: {p, c, l}, or nil when KOReader cannot read the battery.
+function Vayana:batteryNow()
+    local loaded,Device=pcall(require,"device")
+    if not loaded or type(Device)~="table" or not Device.getPowerDevice then return nil end
+    local got,powerd=pcall(Device.getPowerDevice,Device)
+    if not got or type(powerd)~="table" then return nil end
+    local ok,level=pcall(function()
+        if powerd.getCapacityHW then return powerd:getCapacityHW() end
+        return powerd:getCapacity()
+    end)
+    level=ok and tonumber(level) or nil
+    if not level or level<0 or level>100 then return nil end
+    local charging=false
+    pcall(function() charging=powerd:isCharging()==true end)
+    local light
+    pcall(function() if powerd:isFrontlightOn() then light=powerd:frontlightIntensity() end end)
+    return {p=math.floor(level+0.5),c=charging,l=light}
+end
+
+function Vayana:isSuspended() return suspended end
+function Vayana:batteryState()
+    if self:isSuspended() then return "asleep" end
+    if self.ui and self.ui.document and self.reader_ready and not self.reading_paused then return "reading" end
+    return "awake"
+end
+
+-- Takes a sample (state: what the Kindle does from now on; defaults to the current state).
+function Vayana:recordBattery(state)
+    if not self:batteryEnabled() then return end
+    local now=self:batteryNow()
+    if not now then return end
+    local samples=self:batterySamples()
+    local sample={t=os.time(),p=now.p,c=now.c or nil,s=state or self:batteryState(),l=now.l}
+    if Battery.record(samples,sample,sample.t) and battery_store then
+        battery_store:saveSetting("samples",samples)
+        -- Writing the file rewrites the whole history: only on sleep, on closing a book, or every
+        -- 30 minutes. A crash loses at most that much.
+        if sample.s=="asleep" or state=="awake" or os.time()-(battery_flushed or 0)>=1800 then
+            battery_flushed=os.time()
+            pcall(function() battery_store:flush() end)
+        end
+    end
+end
+
+-- Every 15 minutes while awake, so long reading or idle stretches are measured too.
+function Vayana:scheduleBattery()
+    if battery_task then UIManager:unschedule(battery_task) end
+    battery_task=function()
+        battery_task=nil
+        if suspended then return end
+        self:recordBattery()
+        self:scheduleBattery()
+    end
+    UIManager:scheduleIn(BATTERY_EVERY,battery_task)
+end
+
+function Vayana:batteryEnabled()
+    return self.settings==nil or self.settings:readSetting("battery_analytics",true)~=false
+end
+
+function Vayana:batteryAnalysis()
+    return Battery.analyze(self:batterySamples(),os.time(),self:batteryNow())
+end
+
+-- The Battery page: level, what is left, drain rates and the last seven days.
+function Vayana:batteryPage()
+    local Redesign=self:redesignModule()
+    local ok=Redesign~=nil
+    local a=self:batteryAnalysis()
+    local function rate(value,unit) return value and Battery.rateText(value,"") or "–",unit end
+    local since=a.since_charge
+    local since_value,since_foot="–","No charge seen yet"
+    if since and since.charging then since_value,since_foot="Now","Charging"
+    elseif since and since.at then
+        since_value=Battery.duration(since.seconds)
+        local parts={}
+        if since.used then parts[#parts+1]=since.used.."% used" end
+        if since.reading and since.reading>=60 then parts[#parts+1]=Battery.duration(since.reading).." reading" end
+        since_foot=#parts>0 and table.concat(parts," · ") or ("From "..since.from.."%")
+    end
+    local reading_value=rate(a.reading_rate)
+    local asleep_value=rate(a.asleep_rate)
+    local days={}
+    for i,day in ipairs(a.days)do days[i]={label=day.label,used=day.used,today=i==#a.days}end
+    if not ok or not Redesign or self:classicLayout() then
+        -- A plain summary where the page cannot be drawn.
+        local lines={"Battery "..(a.level and (a.level.."%") or "unknown"),Battery.estimate(a),
+            "Reading: "..reading_value.." an hour","Asleep: "..asleep_value.." a day","Since charge: "..since_value.." ("..since_foot..")"}
+        local light=Battery.lightText(a)
+        if light then lines[#lines+1]=light end
+        self:message(table.concat(lines,"\n"))
+        return
+    end
+    if self.vayana_page~="battery" then self.battery_return=self.vayana_page end
+    if self.close_settings then self.close_settings() end
+    self.vayana_page="battery"
+    self:onReadingPaused()
+    local panel
+    local function close() if panel then UIManager:close(panel);panel=nil end end
+    local function goBack()
+        -- Back to Settings, which still returns to where it was opened from.
+        self.vayana_page="settings"
+        self:settingsPage("display",1)
+    end
+    local sync_label=self:librarySyncLabel()
+    local function leave(run) return function() close();self.vayana_page=nil;self.battery_return=nil;run() end end
+    local model={
+        subtitle=self:deviceName().." · "..(a.charging and "Charging" or "On battery"),
+        level=a.level,charging=a.charging,estimate=Battery.estimate(a),
+        stats={
+            {label="READING",value=reading_value,foot=a.reading_rate and "an hour, reading" or "Needs 30 min of reading"},
+            {label="ASLEEP",value=asleep_value,foot=a.asleep_rate and "a day, asleep" or "Needs a night asleep"},
+            {label="SINCE CHARGE",value=since_value,foot=since_foot},
+        },
+        days=days,light=Battery.lightText(a),
+        note="Vayana notes the battery level when you open or close a book, when the Kindle sleeps or wakes, "
+            .."when charging starts or stops, and every 15 minutes while it is awake. It keeps 14 days on this Kindle and never uploads them.",
+        on_close=function() close();goBack() end,
+        close_callback=function() panel=nil;goBack() end,
+        on_clear=function()
+            UIManager:show(ConfirmBox:new{text="Clear the battery history on this Kindle? Vayana starts learning again from now.",
+                ok_text="Clear",ok_callback=function() self:clearBatteryHistory();close();self.vayana_page=nil;self:batteryPage() end})
+        end,
+        tabs={
+            {id="desk",label="Desk",icon="desk",callback=leave(function()self:showDesk()end)},
+            {id="library",label="Library",icon="library",callback=leave(function()self:browse()end)},
+            {id="sync",label=sync_label,icon="sync",busy=sync_label~="Sync",callback=function()self:syncLibrary()end},
+            {id="settings",label="Settings",icon="settings",current=true,callback=function() close();goBack() end},
+        },
+    }
+    local page_ref
+    model.on_closed=function() if self.live_panel==page_ref then self.live_panel=nil end end
+    local built_ok,built=pcall(Redesign.battery,model)
+    if not built_ok then
+        self:logError("Battery page failed: "..tostring(built))
+        self.vayana_page=nil
+        return
+    end
+    panel,page_ref=built,built
+    self.close_battery=function() close() end
+    self.live_panel=built
+    UIManager:show(built)
+end
+
+function Vayana:clearBatteryHistory()
+    battery_samples={}
+    if battery_store then battery_store:saveSetting("samples",battery_samples);pcall(function() battery_store:flush() end) end
+end
+
+function Vayana:onCharging() self:recordBattery() end
+function Vayana:onNotCharging() self:recordBattery() end
 
 -- "Open Vayana library" as a KOReader action, for gestures and other Dispatcher shortcuts.
 function Vayana:onDispatcherRegisterActions()
@@ -262,8 +445,10 @@ function Vayana:quickPanel()
     local binding = self.ui.document and self:currentBinding()
     local panel
     local reading = self.ui.document ~= nil
+    -- Opened over a Vayana page (Desk's sync button): that page stays, and reading stays paused under it.
+    local over_page = self.live_panel ~= nil
     if reading then self:onReadingPaused() end
-    local function resume() if reading then self:onReadingResumed() end end
+    local function resume() if reading and not over_page then self:onReadingResumed() end end
     local function action(run) return function() UIManager:close(panel); resume(); run() end end
     local lines = { "Vayana" }
     if binding then
@@ -290,7 +475,8 @@ function Vayana:quickPanel()
             { text = "Sync status", callback = action(function() self:syncStatus() end) },
         }
     else
-        buttons[#buttons + 1] = { { text = "Sync library", callback = action(function() self:refresh() end) } }
+        -- In the background: the page underneath (Desk) stays, and its Sync tab shows the progress.
+        buttons[#buttons + 1] = { { text = "Sync library", callback = action(function() self:syncLibrary() end) } }
     end
     buttons[#buttons + 1] = {
         { text = "Vayana settings", callback = action(function() self:showSettingsMenu() end) },
@@ -305,9 +491,78 @@ function Vayana:quickPanel()
         { text = "Close", callback = function() UIManager:close(panel); resume() end },
     }
     buttons=self:customizeQuickButtons(buttons)
+    local card=self:inBookMenu(binding,reading,buttons,resume,function(p) panel=p end)
+    if card then return end
     panel = ButtonDialog:new{ title = table.concat(lines, "\n"), title_align = "center",
         tap_close_callback = resume, buttons = buttons }
     UIManager:show(panel)
+end
+
+local function quickKey(text)return (text=="Light on" or text=="Light off") and "Light" or text end
+
+local MENU_ICONS={["Sync now"]="sync",["Sync library"]="sync",["Resume cloud position"]="download",
+    ["Sync status"]="clock",["Vayana library"]="library",["Vayana settings"]="settings",
+    Screenshot="screenshot",["Light off"]="light",["Light on"]="light",["Exit KOReader"]="exit"}
+local DEVICE_KEYS={Screenshot=true,["Light off"]=true,["Light on"]=true,["Exit KOReader"]=true}
+
+-- The redesigned in-book menu: the quick panel's buttons, in the order (and with the hidden ones)
+-- chosen in Customization, as a card over the book. Returns nil to keep the classic dialog.
+function Vayana:inBookMenu(binding,reading,rows,resume,remember)
+    if self:classicLayout() then return nil end
+    local Redesign=self.redesign_class
+    if Redesign==nil then
+        if not directory then return nil end
+        Redesign=self:redesignModule()
+    end
+    if not Redesign or not Redesign.inBookMenu then return nil end
+    local dialog
+    local function close() if dialog then UIManager:close(dialog);dialog=nil end end
+    local model={title="Vayana",grid={},device={},on_close=function() close();resume() end,close_callback=resume}
+    local book
+    if binding then
+        for _,entry in ipairs(self:cachedLibrary() or {})do
+            if entry.syncId==binding.syncId then book=entry;break end
+        end
+    end
+    if book and type(book.title)=="string" then model.subtitle=book.title
+    elseif reading and not binding then model.subtitle="Not opened from the Vayana library" end
+    if reading then
+        local current,synced=self:quickPanelPages(binding)
+        local last=self:lastSyncText()
+        model.stats={{label="CURRENT PAGE",value=current and string.format("%.0f",current) or "–"}}
+        if binding then
+            model.stats[2]={label="SYNCED PAGE",value=synced and string.format("%.0f",synced)
+                or (binding.last_synced_cfi and "Unavailable" or "Not synced yet")}
+        end
+        model.stats[#model.stats+1]={label="LAST SYNC",value=last:gsub("^Last sync ","")}
+    end
+    local state=self:statusSync()
+    if state and state~="" then model.note=state end
+    local used={}
+    for _,row in ipairs(rows)do
+        for _,b in ipairs(row)do
+            local key=quickKey(b.text)
+            if key~="Close" and b.callback and not used[key] then
+                used[key]=true
+                local item={id="menu-"..key:lower():gsub("[^%w]+","-"),text=b.text,icon=MENU_ICONS[b.text] or MENU_ICONS[key],
+                    -- b.callback closes the panel (this card) and resumes reading before it runs.
+                    callback=function() dialog=nil; b.callback() end}
+                -- Settings is the full-screen page now; closing it returns to the book.
+                if key=="Vayana settings" and self.settingsPage then
+                    item.callback=function() close(); resume(); self.vayana_page=nil; self:settingsPage("connection",1) end
+                end
+                if (key=="Sync now" or key=="Sync library") and not model.primary then model.primary=item
+                elseif DEVICE_KEYS[b.text] or DEVICE_KEYS[key] then model.device[#model.device+1]=item
+                else model.grid[#model.grid+1]=item end
+            end
+        end
+    end
+    local ok,built=pcall(Redesign.inBookMenu,model)
+    if not ok then self:logError("In-book menu failed: "..tostring(built));return nil end
+    dialog=built
+    remember(built)
+    UIManager:show(built)
+    return built
 end
 
 -- KOReader's own screenshot, once the panel has gone from the screen; saved where KOReader saves them.
@@ -346,7 +601,7 @@ end
 -- Outside a Vayana book it refreshes the library instead.
 function Vayana:syncNow()
     local binding = self.ui.document and self:currentBinding()
-    if not binding then self:refresh(); return end
+    if not binding then self:syncLibrary(); return end
     if auto_worker or position_prompt then self:message("A Vayana sync is already running. Try again in a moment."); return end
     if not self:selfTestPassed() then
         self:message("Run Vayana → Connection and checks → Check companion before your first sync."); return
@@ -475,29 +730,212 @@ function Vayana:settingsItems()
         { text = "Hold top-right corner opens Vayana", keep_menu_open = true,
             enabled_func = function() return self:gestureManager() ~= nil end,
             checked_func = function() return self:cornerShortcutOn() end,
-            callback = function()
-                local gestures = self:gestureManager()
-                local taken = gestures and gestures.gestures[CORNER_GESTURE] ~= nil and not self:cornerShortcutOn()
-                if taken then
-                    UIManager:show(ConfirmBox:new{
-                        text = "Holding the top-right corner already does something else. Replace it with the Vayana quick panel?",
-                        ok_text = "Replace", ok_callback = function() self:setCornerShortcut(true) end,
-                    })
-                else
-                    self:setCornerShortcut(not self:cornerShortcutOn())
-                end
-            end },
+            callback = function() self:toggleCornerShortcut() end },
         { text = "Remove finished downloads", callback = function() self:removeFinishedDownloads() end },
         { text = "Wi-Fi off after closing a book", checked_func = function() return self:wifiOffEnabled() end,
             callback = function() self:toggleWifiOff() end },
         { text = "Sync status / pending positions", callback=function()self:syncStatus()end },
         { text = "Device name", callback = function() self:editDeviceName() end },
-        { text = "Connection and checks", callback = function() self:connectionMenu() end },
+        { text = "Settings (connection and checks)", callback = function() self:connectionMenu() end },
         { text = "About Vayana for Kindle", callback = function() self:about() end },
     }
 end
 
-function Vayana:connectionMenu()
+function Vayana:toggleCornerShortcut(after)
+    local gestures = self:gestureManager()
+    local taken = gestures and gestures.gestures[CORNER_GESTURE] ~= nil and not self:cornerShortcutOn()
+    if taken then
+        UIManager:show(ConfirmBox:new{
+            text = "Holding the top-right corner already does something else. Replace it with the Vayana quick panel?",
+            ok_text = "Replace", ok_callback = function() self:setCornerShortcut(true); if after then after() end end,
+        })
+    else
+        self:setCornerShortcut(not self:cornerShortcutOn())
+    end
+end
+
+-- A KOReader touch menu for a group of Vayana items (reading light, status bar, customization).
+function Vayana:showTouchMenu(items, icon_name)
+    local CenterContainer = require("ui/widget/container/centercontainer")
+    local TouchMenu = require("ui/widget/touchmenu")
+    local Screen = require("device").screen
+    items.icon = icon_name or "appbar.settings"
+    local container = CenterContainer:new{ covers_header = true, ignore = "height", dimen = Screen:getSize() }
+    container[1] = TouchMenu:new{ width = Screen:getWidth(), tab_item_table = { items }, show_parent = container,
+        close_callback = function() UIManager:close(container) end }
+    UIManager:show(container)
+end
+
+local SETTINGS_SECTIONS = {
+    { "connection", "Connection" }, { "sync", "Sync" }, { "downloads", "Downloads" },
+    { "display", "Display" }, { "about", "About" },
+}
+
+-- The rows of each Settings section: every option of the old Connection dialog, and the main
+-- switches of Tools → Vayana. value() is read again whenever the page repaints.
+function Vayana:settingsRows(section)
+    local function onOff(get) return function() return get() and "On" or "Off" end end
+    if section == "connection" then
+        local function status()
+            return ({ connected = "Connected", locked = "Locked" })[self:connectionStatus()] or "Not set up"
+        end
+        return {
+            { label = "Device name", detail = "Names this Kindle's reading sessions and positions.",
+                value = function() return self:deviceName() end, action = function() self:editDeviceName() end },
+            { label = "Import Android sync setup", detail = "Unlock the encrypted export from Android Vayana.",
+                value = status, action = function() self:chooseSetup(function() end) end },
+            { label = "Check companion", detail = "Checks crypto on this Kindle. Uploads wait until it passes.",
+                value = function() return self:selfTestPassed() and "Passed" or "Not run" end,
+                action = function() self:selfTest() end },
+            { label = "Lock connection for this session", detail = "Stops sync until you unlock or restart KOReader.",
+                action = function() self:lockConnection() end, enabled = session ~= nil },
+            { label = "Forget saved connection", detail = "Removes the saved password and token. Books are kept.",
+                action = function()
+                    UIManager:show(ConfirmBox:new{
+                        text = "Forget the saved Vayana connection? You will need the sync password again. Downloaded books are kept.",
+                        ok_text = "Forget", ok_callback = function() self:forgetConnection() end })
+                end },
+        }
+    elseif section == "sync" then
+        return {
+            { label = "Automatic reading sync", detail = "Sends position, reading time and highlights in the background.",
+                kind = "toggle", value = onOff(function() return self:autoEnabled() end), action = function() self:toggleAutoSync() end },
+            { label = "Upload interval", detail = "How often automatic sync uploads. Tap to change.",
+                value = function() return self:autoMinutes() .. " min" end, action = function() self:cycleAutoMinutes() end },
+            { label = "Highlight sync", detail = "Highlights, notes and bookmarks, both ways.",
+                kind = "toggle", value = onOff(function() return self:highlightsEnabled() end), action = function() self:toggleHighlights() end },
+            { label = "Goodreads popular highlights", detail = "Underlines quotes imported on Android.",
+                kind = "toggle", value = onOff(function() return self:goodreadsEnabled() end), action = function() self:toggleGoodreads() end },
+            { label = "Queue next in series", detail = "Starting a series book adds the next one to Read next.",
+                kind = "toggle", value = onOff(function() return self:seriesQueueEnabled() end), action = function() self:toggleSeriesQueue() end },
+            { label = "Wi-Fi off after closing a book", detail = "Sends your changes first, then turns Wi-Fi off.",
+                kind = "toggle", value = onOff(function() return self:wifiOffEnabled() end), action = function() self:toggleWifiOff() end },
+            { label = "Sync status", detail = "Pending positions, reading time and highlight changes.",
+                action = function() self:syncStatus() end },
+        }
+    elseif section == "downloads" then
+        local storage = self:storageUsage()
+        local function bulk(kind)
+            return function()
+                if self:bulkKind() ~= kind then return "Start" end
+                return background.bulk and "Running · stop" or "Waiting · stop"
+            end
+        end
+        return {
+            { label = "Download books I'm reading", detail = "After Sync, fetches your three latest unfinished books.",
+                kind = "toggle", value = onOff(function() return self:prefetchEnabled() end), action = function() self:togglePrefetch() end },
+            { label = "Download all covers", detail = "Fetches every missing cover in the background.",
+                value = bulk("covers"), action = function() self:bulkAction("covers") end },
+            { label = "Download all books", detail = "Everything for offline reading. Asks before starting.",
+                value = bulk("books"), action = function() self:bulkAction("books") end },
+            { label = "Remove finished downloads", detail = "Frees space. Progress and highlights are kept.",
+                action = function() self:removeFinishedDownloads() end },
+            { label = "Storage", detail = "Vayana's books and cache on this Kindle.", value = function() return storage end },
+        }
+    elseif section == "display" then
+        return {
+            { label = "Reading light", detail = "Level on opening a book or waking, and daytime hours.",
+                value = function() return (self:readingLightLabel():gsub("^Reading light: ", "")) end,
+                action = function() self:showTouchMenu(self:readingLightMenu()) end },
+            { label = "Status bar", detail = "Vayana and KOReader items in the top and bottom bars.",
+                action = function() self:showTouchMenu(self:statusMenu()) end },
+            { label = "Customization", detail = "Labels, separators, sleep buffer, quick panel and presets.",
+                action = function() self:showTouchMenu(self:customizationMenu()) end },
+            { label = "Hold top-right corner opens Vayana", detail = "The Vayana quick panel while reading.",
+                kind = "toggle", value = onOff(function() return self:cornerShortcutOn() end),
+                action = function() self:toggleCornerShortcut() end, enabled = self:gestureManager() ~= nil },
+            { label = "Battery usage", detail = "Battery left, drain while reading and asleep, the last 7 days.",
+                value = function()
+                    local now = self:batteryNow()
+                    return now and (now.p .. "%" .. (now.c and " · charging" or "")) or "Unknown"
+                end, action = function() self:batteryPage() end },
+            { label = "Record battery use", detail = "Samples the level on this Kindle for Battery usage.",
+                kind = "toggle", value = function() return self:batteryEnabled() and "On" or "Off" end,
+                action = function()
+                    self.settings:saveSetting("battery_analytics", not self:batteryEnabled())
+                    self.settings:flush()
+                end },
+            { label = "Classic Desk and Library layout", detail = "The 0.9 pages. Applies when you next open Desk or Library.",
+                kind = "toggle", value = onOff(function() return self:classicLayout() end), action = function() self:toggleClassicLayout() end },
+        }
+    end
+    return {
+        { label = "About Vayana for Kindle", detail = "Status, source code, guide and support.", action = function() self:about() end },
+        { label = "Version", value = function() return VERSION end },
+        { label = "All Vayana settings", detail = "Every item of Tools → Vayana in KOReader's menu.",
+            action = function() self:showSettingsMenu() end },
+    }
+end
+
+-- Full-screen Settings, opened from the tab bar (or Connection and checks). Closing it returns to
+-- the page it was opened from: Desk, Library or the book.
+function Vayana:settingsPage(section, page)
+    local Redesign
+    if not self:classicLayout() then
+        Redesign = self:redesignModule()
+    end
+    if not Redesign then return self:connectionMenu(true) end
+    if self.vayana_page ~= "settings" then self.settings_return = self.vayana_page end
+    if self.close_desk then self.close_desk() end
+    if self.close_library then self.close_library() end
+    if self.close_settings then self.close_settings() end
+    if self.close_details then self.close_details() end
+    self.vayana_page = "settings"
+    self:keepWifi()
+    self:onReadingPaused()
+    section = section or self.settings_section or "connection"
+    self.settings_section = section
+    local panel
+    local function close() if panel then UIManager:close(panel); panel = nil end end
+    local function goBack()
+        local back = self.settings_return
+        self.settings_return, self.vayana_page = nil, nil
+        if back == "desk" then self:showDesk() elseif back == "library" then self:browse() else self:onReadingResumed() end
+    end
+    local function leave(run) return function() close(); self.settings_return, self.vayana_page = nil, nil; run() end end
+    local sections = {}
+    for _, entry in ipairs(SETTINGS_SECTIONS) do
+        local id = entry[1]
+        sections[#sections + 1] = { id = id, label = entry[2], selected = id == section,
+            callback = function() close(); self:settingsPage(id, 1) end,
+            rows = id == section and self:settingsRows(id) or {} }
+    end
+    local sync_label = self:librarySyncLabel()
+    local model = {
+        subtitle = self:deviceName() .. " · " .. (({ connected = "Connected", locked = "Locked" })[self:connectionStatus()] or "Not set up"),
+        sections = sections, page = page,
+        on_page = function(n) close(); self:settingsPage(section, n) end,
+        on_close = function() close(); goBack() end,
+        close_callback = function() panel = nil; goBack() end,
+        tabs = {
+            { id = "desk", label = "Desk", icon = "desk", callback = leave(function() self:showDesk() end) },
+            { id = "library", label = "Library", icon = "library", callback = leave(function() self:browse() end) },
+            { id = "sync", label = sync_label, icon = "sync", busy = sync_label ~= "Sync", callback = function() self:syncLibrary() end },
+            { id = "settings", label = "Settings", icon = "settings", current = true },
+        },
+    }
+    local page_ref
+    model.on_closed = function()
+        if self.live_panel == page_ref then self.live_panel = nil end
+        if self.close_settings == page_ref.close_handle then self.close_settings = nil end
+    end
+    local ok, built = pcall(Redesign.settings, model)
+    if not ok then
+        self:logError("Settings page failed: " .. tostring(built))
+        self.vayana_page = self.settings_return
+        return self:connectionMenu(true)
+    end
+    panel, page_ref = built, built
+    built.close_handle = function() close() end
+    self.close_settings = built.close_handle
+    self.live_panel = built
+    UIManager:show(built)
+end
+
+function Vayana:connectionMenu(classic)
+    if not classic and not self:classicLayout() and directory and lfs.attributes(directory .. "/redesign.lua", "mode") == "file" then
+        return self:settingsPage("connection", 1)
+    end
     self:onReadingPaused()
     local ButtonDialog = require("ui/widget/buttondialog")
     local panel
@@ -532,6 +970,11 @@ function Vayana:connectionMenu()
     UIManager:show(panel)
 end
 
+-- "connected", "locked" (saved but not unlocked) or "none": cheap, for values read on every repaint.
+function Vayana:connectionStatus()
+    if session then return "connected" end
+    return (self.connection_path and lfs.attributes(self.connection_path,"mode")=="file") and "locked" or "none"
+end
 function Vayana:aboutInfo()
     local koreader, cfi = "unknown", false
     pcall(function() koreader = require("version"):getShortVersion() end)
@@ -665,6 +1108,37 @@ end
 function Vayana:coverPath(book)
     local path=Covers.path(self.cover_dir,book,Protocol)
     if path and lfs.attributes(path,"mode")=="file" then return path end
+end
+
+-- The sharper copy from a book's page, when one is already on the Kindle (Desk's large cover).
+function Vayana:largeCoverPath(book)
+    local path=Covers.largePath(self.cover_dir,book,Protocol)
+    if path and lfs.attributes(path,"mode")=="file" then return path end
+end
+
+-- Desk's 7-day chart: "bars" or "line", switched from the chart and remembered.
+function Vayana:deskChartStyle()
+    local style=self.settings and self.settings:readSetting("desk_chart_style")
+    return style=="line" and "line" or "bars"
+end
+function Vayana:setDeskChartStyle(style)
+    self.settings:saveSetting("desk_chart_style",style=="line" and "line" or "bars")
+    self.settings:flush()
+end
+
+-- The button-table Desk and Library from 0.9.x, kept for screens where the redesign does not suit.
+function Vayana:classicLayout()
+    return self.settings~=nil and self.settings:readSetting("classic_layout",false)==true
+end
+
+function Vayana:toggleClassicLayout()
+    self.settings:saveSetting("classic_layout",not self:classicLayout())
+    self:save()
+end
+
+function Vayana:logError(text)
+    local ok,logger=pcall(require,"logger")
+    if ok and logger then logger.warn("Vayana:",text)end
 end
 
 -- Up to limit books from list[first..] with a missing cover not recently failed; and where it stopped.
@@ -873,6 +1347,14 @@ function Vayana:bookDetails(book)
     local actions
     actions={
         rate=function()self:onReadingResumed();self:rateBook(book)end,
+        queue=not Library.finished(book) and function()
+            local queued=not self:isQueued(book)
+            local changed=self:setReadNext(book,queued)
+            self:bookDetails(book)
+            if changed then
+                UIManager:show(InfoMessage:new{text=queued and "Added to Read next." or "Removed from Read next.",timeout=2})
+            end
+        end or nil,
         primary=function(close_page)self:openBook(book,path,close_page)end,
         remove=downloaded and function()self:onReadingResumed();self:removeDownload(book,path)end or nil,
         back=function()self:onReadingResumed();self:browse()end,
@@ -880,8 +1362,12 @@ function Vayana:bookDetails(book)
         failed=function()self:bookDetailsDialog(book,info,actions)end,
     }
     BookPage=BookPage or dofile(directory.."/bookpage.lua")
-    local ok,page=pcall(BookPage.show,book,info,actions)
-    if not ok then self:bookDetailsDialog(book,info,actions);return end
+    local page=self:bookDetailsPage(book,info,actions,path,next_book)
+    if not page then
+        local ok
+        ok,page=pcall(BookPage.show,book,info,actions)
+        if not ok then self:bookDetailsDialog(book,info,actions);return end
+    end
     -- Covers are cached small for the library grid; fetch a sharper one for this page, then redraw it.
     if large and not has_large then
         self:loadLargeCover(book,function()
@@ -893,6 +1379,122 @@ end
 -- Your rating -----------------------------------------------------------------------------------
 -- Set on a book's page and queued until the background sync sends it in the progress slice, where Android
 -- applies it when newer than the phone's own. Until then the queued rating is the one shown here.
+
+-- Read next changes made on this Kindle, keyed by syncId, until the cloud has them.
+-- Entry: {syncId, fileHash, queued, at, pinned, repository, auto}.
+function Vayana:readNextQueue()
+    local queue=self.settings and self.settings:readSetting("read_next_queue")
+    if type(queue)~="table" then queue={};if self.settings then self.settings:saveSetting("read_next_queue",queue)end end
+    return queue
+end
+
+-- Shows this Kindle's unsent Read next changes in the cached library, so Desk and Library agree
+-- with the book page before the next upload.
+function Vayana:applyReadNext(books)
+    if type(books)~="table" then return books end
+    local queue=self:readNextQueue()
+    if next(queue)==nil then return books end
+    for _,book in ipairs(books)do
+        local entry=type(book)=="table" and book.syncId and queue[book.syncId]
+        if type(entry)=="table" and (tonumber(entry.at) or 0)>(tonumber(book.readNextUpdatedAt) or tonumber(book.readNextAddedAt) or 0) then
+            if entry.queued then
+                if (tonumber(book.readNextAddedAt) or 0)<=0 then book.readNextAddedAt=entry.at end
+            else
+                book.readNextAddedAt=nil
+            end
+            book.readNextUpdatedAt,book.readNextPinned=entry.at,entry.queued and entry.pinned==true or false
+        end
+    end
+    return books
+end
+
+-- A fresh library from the cloud: sent changes it already has (or that a newer change replaced)
+-- no longer need keeping on the Kindle.
+function Vayana:settleReadNext(books)
+    local queue=self:readNextQueue()
+    if next(queue)==nil or type(books)~="table" then return end
+    local changed=false
+    for _,book in ipairs(books)do
+        local entry=type(book)=="table" and book.syncId and queue[book.syncId]
+        if type(entry)=="table" and entry.sent
+            and (tonumber(book.readNextUpdatedAt) or tonumber(book.readNextAddedAt) or 0)>=(tonumber(entry.at) or 0) then
+            queue[book.syncId]=nil;changed=true
+        end
+    end
+    if changed then self.settings:saveSetting("read_next_queue",queue) end
+end
+
+function Vayana:isQueued(book)
+    return type(book)=="table" and (tonumber(book.readNextAddedAt) or 0)>0
+end
+
+-- Adds a book to Read next, or takes it off. auto: queued by the series rule, not by hand.
+function Vayana:setReadNext(book,queued,auto)
+    if type(book)~="table" or type(book.syncId)~="string" or type(book.fileHash)~="string" then return false end
+    local repository=self.settings:readSetting("repository_key")
+    if type(repository)~="string" or repository=="" then
+        if not auto then self:message("Connect to Vayana sync to queue books.") end
+        return false
+    end
+    local queue=self:readNextQueue()
+    local previous=queue[book.syncId]
+    local at=math.max(os.time()*1000,(previous and tonumber(previous.at) or 0)+1,
+        (tonumber(book.readNextUpdatedAt) or tonumber(book.readNextAddedAt) or 0)+1)
+    queue[book.syncId]={syncId=book.syncId,fileHash=book.fileHash,queued=queued==true,at=at,repository=repository,
+        auto=auto==true or nil}
+    self.settings:saveSetting("read_next_queue",queue)
+    self:applyReadNext(self:cachedLibrary() or {})
+    -- The book object on screen may be a copy from the book page.
+    self:applyReadNext({book})
+    self:save()
+    if self:autoEnabled() then self:scheduleAutoSync(true) end
+    return true
+end
+
+function Vayana:seriesQueueEnabled()
+    return self.settings==nil or self.settings:readSetting("queue_next_in_series",true)~=false
+end
+function Vayana:toggleSeriesQueue()
+    local enabled=not self:seriesQueueEnabled()
+    self.settings:saveSetting("queue_next_in_series",enabled)
+    self.settings:flush()
+    self:message(enabled and "When you start a book in a series, Vayana adds the next book in the series to Read next."
+        or "Vayana no longer queues the next book in a series.")
+end
+
+-- Starting a book in a series queues the next one, unless it is finished, already queued, or was
+-- ever taken off Read next (here or on Android): a removal is never undone automatically.
+function Vayana:queueNextInSeries(book)
+    if not self:seriesQueueEnabled() or type(book)~="table" then return nil end
+    local books=self:cachedLibrary() or {}
+    local next_book=Library.nextInSeries(books,book)
+    if not next_book or Library.finished(next_book) or self:isQueued(next_book) then return nil end
+    if (tonumber(next_book.readNextUpdatedAt) or 0)>0 then return nil end
+    local entry=self:readNextQueue()[next_book.syncId]
+    if type(entry)=="table" and not entry.queued then return nil end
+    if self:setReadNext(next_book,true,true) then return next_book end
+end
+
+-- Queued changes for a repository, at most 50 per upload.
+function Vayana:pendingReadNext(repository)
+    local pending={}
+    for _,entry in pairs(self:readNextQueue())do
+        if type(entry)=="table" and entry.repository==repository and not entry.sent and #pending<50 then pending[#pending+1]=entry end
+    end
+    return pending
+end
+
+-- Sent changes stay, marked sent, until a library sync brings them back from the cloud: until then
+-- the saved library still has the old Read next state (after a restart, or in the other KOReader
+-- screen), and the change would seem lost.
+function Vayana:ackReadNext(sent)
+    local queue=self:readNextQueue()
+    for _,change in ipairs(sent or {})do
+        local queued=type(change)=="table" and queue[change.syncId]
+        if queued and tonumber(queued.at)==tonumber(change.at) then queued.sent=true end
+    end
+    self.settings:saveSetting("read_next_queue",queue)
+end
 
 function Vayana:ratingQueue()
     local queue=self.settings:readSetting("rating_queue")
@@ -960,6 +1562,162 @@ function Vayana:ackRatings(sent)
     self.settings:saveSetting("rating_queue",queue)
 end
 
+-- The redesigned Book details page. Back returns to where it was opened from (Desk or Library);
+-- close returns to the book being read. Returns nil when the classic page should be used instead.
+function Vayana:bookDetailsPage(book,info,actions,path,next_book)
+    if self:classicLayout() or not directory then return nil end
+    local Redesign=self:redesignModule()
+    if not Redesign then return nil end
+    local from=self.vayana_page=="desk" and "desk" or (self.vayana_page=="settings" and "library" or (self.vayana_page or "library"))
+    if self.details_from and self.vayana_page=="details" then from=self.details_from end
+    self.details_from=from
+    if self.close_details then self.close_details() end
+    if self.close_desk then self.close_desk() end
+    if self.close_library then self.close_library() end
+    if self.close_settings then self.close_settings() end
+    self.vayana_page="details"
+    local panel,page_ref
+    -- Marked closed however it closes, so a sharper cover arriving later does not reopen it.
+    local function close() if page_ref then page_ref.closed=true end; if panel then UIManager:close(panel);panel=nil end end
+    local function leave(run) return function() close(); self.details_from=nil; self.vayana_page=nil; run() end end
+    local function goBack()
+        self.details_from,self.vayana_page=nil,nil
+        if from=="desk" then self:showDesk() else self:browse() end
+    end
+    local view=BookPage.view(book,{downloaded=info.downloaded,next=next_book,cover=info.cover,from=from,
+        next_cover=next_book and self.coverPath and self:coverPath(next_book)})
+    local model=view
+    model.on_back=function() close(); goBack() end
+    model.on_close=function() close(); self.details_from,self.vayana_page=nil,nil; self:onReadingResumed() end
+    model.close_callback=function() panel=nil; goBack() end
+    model.on_open=function()
+        -- Not on the Kindle yet: download here, with progress on the page, then open it.
+        if not info.downloaded and type(book.fileAsset)=="table" then self:downloadInBackground(book,path,true);return end
+        if panel then panel.opening=true end
+        actions.primary(function() close() end)
+    end
+    -- These open their dialog over this page, which stays until the next page replaces it: closing
+    -- first would show KOReader's own screen behind the dialog.
+    model.on_queue=actions.queue
+    model.on_next=actions.next
+    model.on_rate=actions.rate
+    model.on_remove=actions.remove
+    if not info.downloaded and type(book.fileAsset)=="table" then
+        -- Downloads in the background: the page stays, and this button shows the progress.
+        model.on_download=function() self:downloadInBackground(book,path,false) end
+        local running=self.details_download
+        if running and running.syncId==book.syncId then model.download_text=running.text end
+    end
+    model.on_about=function()
+        local TextViewer=require("ui/widget/textviewer")
+        UIManager:show(TextViewer:new{title=view.title,text=view.description})
+    end
+    local sync_label=self:librarySyncLabel()
+    model.tabs={
+        { id = "desk", label = "Desk", icon = "desk", current = from=="desk", callback = from~="desk" and leave(function() self:showDesk() end) or nil },
+        { id = "library", label = "Library", icon = "library", current = from~="desk", callback = from=="desk" and leave(function() self:browse() end) or nil },
+        { id = "sync", label = sync_label, icon = "sync", busy = sync_label ~= "Sync", callback = function() self:syncLibrary() end },
+        { id = "settings", label = "Settings", icon = "settings", callback = leave(function() self.vayana_page=from; self:settingsPage() end) },
+    }
+    model.on_closed=function()
+        page_ref.closed=true
+        if self.details_book==book.syncId and self.live_panel==page_ref then self.details_book=nil end
+        if self.live_panel==page_ref then self.live_panel=nil end
+        if self.close_details==page_ref.close_handle then self.close_details=nil end
+    end
+    local built_ok,built=pcall(Redesign.bookDetails,model)
+    if not built_ok then
+        self:logError("Book details page failed: "..tostring(built))
+        self.vayana_page,self.details_from=nil,nil
+        return nil
+    end
+    panel,page_ref=built,built
+    self.details_book=book.syncId
+    built.close_handle=function() close() end
+    built.close=function() close() end
+    self.close_details=built.close_handle
+    self.live_panel=built
+    UIManager:show(built)
+    return built
+end
+
+-- Downloads a book from its details page without leaving it: progress shows on the page's download
+-- button, a second tap stops it, and when it is done the page shows the book on this Kindle (or the
+-- book opens, for Download and read).
+function Vayana:downloadInBackground(book,path,open_after)
+    local running=self.details_download
+    if background.download then
+        if running and running.syncId==book.syncId then self:stopBackground("download") return end
+        self:message("Another book is downloading. Wait for it to finish, or stop it from its page.")
+        return
+    end
+    path=path or self:bookPath(book)
+    local function show(text)
+        if self.details_download then self.details_download.text=text end
+        if self.live_panel and self.live_panel.setDownloadText and self.details_book==book.syncId then
+            pcall(self.live_panel.setDownloadText,self.live_panel,text)
+        end
+    end
+    self:connected(function()
+        if background.download then return end
+        local encrypted,partial=self:partPaths(book,"")
+        local size=tonumber(book.fileAsset.sizeBytes) or 0
+        local sha256=book.fileAsset.sha256
+        local function cleanup() os.remove(encrypted);os.remove(partial) end
+        self.details_download={syncId=book.syncId,text="Downloading… · Tap to stop",open=open_after}
+        show(self.details_download.text)
+        local last
+        local started=self:background("download",function()
+            modules()
+            mkdir(self.cache_dir);mkdir(self.book_dir)
+            local client=self:client()
+            local state=client:snapshot()
+            local fresh
+            for _,entry in ipairs(state.library)do if entry.syncId==book.syncId then fresh=entry;break end end
+            assert(fresh and fresh.fileAsset.sha256==sha256 and fresh.format==book.format,
+                "This book changed. Refresh the library before downloading it.")
+            self:downloadVerified(client,fresh,state.commit,path,"")
+            return {ok=true}
+        end,function(result,ok,reason)
+            local wanted=self.details_download
+            self.details_download=nil
+            if ok and type(result)=="table" and result.ok then
+                self:rememberVerified(path,sha256,fileStamp(path))
+                local here=self.live_panel and self.details_book==book.syncId
+                if wanted and wanted.open then
+                    local page=self.live_panel
+                    self:openBook(book,path,function() if page then UIManager:close(page) end end)
+                elseif here then
+                    UIManager:close(self.live_panel)
+                    self:bookDetails(book)
+                else
+                    UIManager:show(InfoMessage:new{text="Downloaded to this Kindle:\n"..tostring(book.title),timeout=3})
+                end
+            else
+                cleanup()
+                show("Download to Kindle")
+                self:message(self:friendlyError(reason or "Download failed. Please retry."))
+            end
+        end,1800,function()
+            cleanup()
+            self.details_download=nil
+            show("Download to Kindle")
+        end,function()
+            local plain=lfs.attributes(partial,"size")
+            local received=lfs.attributes(encrypted,"size")
+            local text
+            if plain and size>0 then text="Verifying "..math.min(99,math.floor(plain/size*100)).."% · Tap to stop"
+            elseif received and size>0 then text="Downloading "..math.min(99,math.floor(received/(size+53)*100)).."% · Tap to stop" end
+            if text and text~=last then last=text;show(text) end
+        end)
+        if not started then
+            self.details_download=nil
+            show("Download to Kindle")
+            self:message("Could not start the download. Please retry.")
+        end
+    end)
+end
+
 -- The same details as a plain dialog: for a KOReader whose widgets differ, or a page that failed to draw.
 function Vayana:bookDetailsDialog(book,info,actions)
     BookPage=BookPage or dofile(directory.."/bookpage.lua")
@@ -972,6 +1730,7 @@ function Vayana:bookDetailsDialog(book,info,actions)
     local buttons={{{text=m.primary,callback=function()actions.primary(function()UIManager:close(panel)end)end}}}
     if m.next and actions.next then buttons[#buttons+1]={{text=m.next,callback=action(actions.next)}} end
     if actions.rate then buttons[#buttons+1]={{text=m.rating and "Change your rating" or "Rate this book",callback=action(actions.rate)}} end
+    if actions.queue then buttons[#buttons+1]={{text=m.queued and "Remove from Read next" or "Add to Read next",callback=action(actions.queue)}} end
     buttons[#buttons+1]={{text="Remove download",enabled=info.downloaded==true,callback=action(actions.remove or function()end)}}
     buttons[#buttons+1]={{text="Back to library",callback=action(actions.back)}}
     panel=ButtonDialog:new{tap_close_callback=function()self:onReadingResumed()end,title=table.concat(lines,"\n"),buttons=buttons}
@@ -991,7 +1750,8 @@ function Vayana:removeDownload(book,path)
         ok_text="Remove",
         ok_callback=function()
             local removed=os.remove(path)
-            self:browse()
+            -- From the redesigned page: stay on the book, now shown in the cloud.
+            if self.vayana_page=="details" then self:bookDetails(book) else self:browse() end
             self:message(removed and "Download removed." or "Could not remove the download. Check Kindle storage.")
         end,
         cancel_callback=function()self:bookDetails(book)end,
@@ -1174,33 +1934,148 @@ function Vayana:client()
     return GitHub.new(session, Protocol, unzip.unpack, SliceCache.new(self.cache_dir .. "/slices", Protocol.encode))
 end
 
+-- Fetch the library snapshot and this Kindle's reading history. Runs in a subprocess; stage() reports
+-- completed stages for the page's progress.
+function Vayana:libraryTask(device,repository,stage)
+    local client=self:client()
+    if stage then stage(10) end
+    local state=client:snapshot()
+    if stage then stage(70) end
+    local ok,history=pcall(function()
+        local records,tombstones=client:readingHistory(state)
+        if records then return DeskHistory.collect(records,tombstones,device,os.time())end
+    end)
+    if ok and history then history.repository=repository;state.desk_history=history
+    elseif not ok then state.desk_history_error=true end
+    if stage then stage(90) end
+    return state
+end
+
+-- Keep a refreshed library and redraw the Vayana page that is open, if any.
+function Vayana:applyLibraryState(state,redraw)
+    -- Before anything overlays this Kindle's own Read next changes on the fresh library.
+    pcall(self.settleReadNext,self,state.library)
+    self.state = state
+    mkdir(self.cache_dir)
+    library_cache = nil
+    local file = assert(io.open(self.cache_dir .. "/library.json", "wb"))
+    file:write(json.encode(state.library)); file:close()
+    self.settings:saveSetting("last_library_sync",os.time())
+    if state.desk_history then self.settings:saveSetting("desk_synced_history",state.desk_history)end
+    self:save()
+    if redraw~=false then
+        if self.vayana_page == "desk" then self:showDesk()
+        elseif self.vayana_page == "settings" or self.vayana_page == "details" then self:librarySyncChanged()
+        else self:browse() end
+    end
+    self:offerOrphanCleanup(state.library)
+    self:prefetchReading(state)
+    if state.desk_history_error then self:message("Library synced, but reading history could not refresh. Try Sync library again.")end
+end
+
 function Vayana:refresh()
     self:connected(function()
         local device,repository=self:deviceName(),self.settings:readSetting("repository_key")
         self:job("Refreshing Vayana library…\nTap to cancel.", function()
-            local client=self:client()
-            local state=client:snapshot()
-            local ok,history=pcall(function()
-                local records,tombstones=client:readingHistory(state)
-                if records then return DeskHistory.collect(records,tombstones,device,os.time())end
-            end)
-            if ok and history then history.repository=repository;state.desk_history=history
-            elseif not ok then state.desk_history_error=true end
-            return state
-        end, function(state)
-            self.state = state
-            mkdir(self.cache_dir)
-            library_cache = nil
-            local file = assert(io.open(self.cache_dir .. "/library.json", "wb"))
-            file:write(json.encode(state.library)); file:close()
-            self.settings:saveSetting("last_library_sync",os.time())
-            if state.desk_history then self.settings:saveSetting("desk_synced_history",state.desk_history)end
-            self:save()
-            if self.vayana_page == "desk" then self:showDesk() else self:browse() end
-            self:offerOrphanCleanup(state.library)
-            self:prefetchReading(state)
-            if state.desk_history_error then self:message("Library synced, but reading history could not refresh. Try Sync library again.")end
+            return self:libraryTask(device,repository)
+        end, function(state) self:applyLibraryState(state) end)
+    end)
+end
+
+-- Sync library from the Desk and Library tab bar: the page stays on screen and its Sync tab shows
+-- progress. Tapping Sync again while it runs stops it.
+function Vayana:librarySyncRunning()
+    return background.library~=nil
+end
+
+function Vayana:librarySyncLabel()
+    if background.library then return "Syncing "..(self.library_sync_percent or 0).."%" end
+    return "Sync"
+end
+
+function Vayana:librarySyncChanged()
+    local panel=self.live_panel
+    if panel and panel.setSyncStatus then
+        local status=self:lastSyncText()
+        local pending=self:statusSync()
+        if pending~="" then status=pending.." · "..status end
+        pcall(panel.setSyncStatus,panel,self:librarySyncLabel(),status)
+    end
+end
+
+function Vayana:saveSyncResult(path,state)
+    local handle=assert(io.open(path..".tmp","wb"),"Could not save the library")
+    handle:write(json.encode(state));handle:close()
+    assert(os.rename(path..".tmp",path),"Could not save the library")
+end
+
+function Vayana:loadSyncResult(path)
+    return json.decode(read(path,Protocol.MAX_JSON*4))
+end
+
+function Vayana:syncLibrary()
+    if background.library then
+        self:stopBackground("library")
+        self.library_sync_percent=nil
+        self:librarySyncChanged()
+        return
+    end
+    -- Without a saved library there is no page to keep: use the usual progress dialog.
+    if not self:cachedLibrary() then self:refresh(); return end
+    self:connected(function()
+        if background.library then return end
+        local device,repository=self:deviceName(),self.settings:readSetting("repository_key")
+        local result_path=self.cache_dir.."/library-sync.json"
+        pcall(mkdir,self.cache_dir)
+        os.remove(result_path)
+        self.library_sync_percent=0
+        self:writeSyncPercent("library",0)
+        local shown=0
+        local started=self:background("library",function()
+            local state=self:libraryTask(device,repository,function(percent)self:writeSyncPercent("library",percent)end)
+            -- The state can be far larger than the pipe holds; hand it over through a file.
+            self:saveSyncResult(result_path,state)
+            return {ok=true}
+        end,function(result,ok,reason)
+            self.library_sync_percent=nil
+            local state
+            if ok and type(result)=="table" and result.ok then
+                local loaded,value=pcall(self.loadSyncResult,self,result_path)
+                if loaded and type(value)=="table" and type(value.library)=="table" then state=value
+                else reason="The library sync did not return a valid result. Please retry." end
+            end
+            os.remove(result_path)
+            if state then
+                -- Redraw only a Vayana page that is still open; otherwise keep the result and say so.
+                local open=self.live_panel~=nil
+                self:applyLibraryState(state,open)
+                if not open then
+                    self:librarySyncChanged()
+                    UIManager:show(InfoMessage:new{text="Vayana library synced.",timeout=2})
+                end
+            else
+                self:librarySyncChanged()
+                self:message(self:friendlyError(reason or "Sync failed. Please retry."))
+            end
+        end,600,function()
+            self.library_sync_percent=nil
+            os.remove(result_path);os.remove(result_path..".tmp")
+            self:librarySyncChanged()
+        end,function()
+            local percent=self:syncPercent("library")
+            if percent~=shown then
+                shown=percent;self.library_sync_percent=percent
+                self:librarySyncChanged()
+            end
         end)
+        if not started then
+            self.library_sync_percent=nil
+            self:message("Could not start sync. Please retry.")
+        elseif not self.live_panel then
+            -- No Vayana page shows the progress: say that it runs, without blocking the book.
+            UIManager:show(InfoMessage:new{text="Syncing the Vayana library in the background…",timeout=2})
+        end
+        self:librarySyncChanged()
     end)
 end
 
@@ -1208,30 +2083,39 @@ end
 -- The saved copy is decoded once and reused (same table) until it changes on disk, so reopening the
 -- library after a restart does not re-read it and the screen's sort and download checks carry over.
 function Vayana:cachedLibrary()
-    if self.state and self.state.library then return self.state.library end
+    if self.state and self.state.library then return self:applyReadNext(self.state.library) end
+    if not self.cache_dir then return end
     local path = self.cache_dir .. "/library.json"
     local attributes = lfs.attributes(path)
     if type(attributes) ~= "table" or attributes.mode ~= "file" then return end
     if library_cache and library_cache.path == path and library_cache.modified == attributes.modification
-        and library_cache.size == attributes.size then return library_cache.books end
+        and library_cache.size == attributes.size then return self:applyReadNext(library_cache.books) end
     local ok, cached = pcall(function() return json.decode(read(path, Protocol.MAX_JSON)) end)
     if not ok or type(cached) ~= "table" then return end
     library_cache = { path = path, modified = attributes.modification, size = attributes.size, books = cached }
-    return cached
+    return self:applyReadNext(cached)
 end
 
 function Vayana:browse()
+    -- No library yet: sync first, over whatever page is open, so KOReader's screen never shows.
+    local books = self:cachedLibrary()
+    if not books then self.vayana_page = self.vayana_page or "library"; self:refresh(); return end
+    if self.close_battery then self.close_battery();self.close_battery=nil end
+    if self.close_details then self.close_details()end
     if self.close_desk then self.close_desk()end
+    if self.close_settings then self.close_settings()end
+    if self.close_library then self.close_library()end
     self.vayana_page = "library"
     self:keepWifi()
     self:onReadingPaused()
-    local books = self:cachedLibrary()
-    if not books then self:refresh(); return end
     self.cover_fill = nil
     Home.show(self, books, Library)
 end
 
 function Vayana:showDesk()
+    if self.close_battery then self.close_battery();self.close_battery=nil end
+    if self.close_details then self.close_details()end
+    if self.close_settings then self.close_settings()end
     self.vayana_page = "desk"
     self:keepWifi()
     self:onReadingPaused()
@@ -1261,6 +2145,7 @@ function Vayana:openBook(book, path, close_page)
             local_fraction = old and old.local_fraction, local_read_at = old and old.local_read_at,
             repository = repository, verified = old and old.verified }
         self:save()
+        pcall(self.queueNextInSeries,self,local_book)
         pending_open = { path = path, book = local_book,
             offer = not old or Protocol.progressStamp(local_book) > (old.baseline or 0) }
         local ReaderUI = require("apps/reader/readerui")
@@ -1300,6 +2185,12 @@ function Vayana:openBook(book, path, close_page)
         end)
         return
     end
+    self:downloadBook(book, path, show)
+end
+
+-- Downloads and verifies a book without opening it; done(fresh) gets the cloud's current record.
+function Vayana:downloadBook(book, path, done)
+    path = path or self:bookPath(book)
     self:connected(function()
         local encrypted, partial = self:partPaths(book, "")
         local size = book.fileAsset.sizeBytes
@@ -1314,7 +2205,7 @@ function Vayana:openBook(book, path, close_page)
             self:downloadVerified(client, fresh, state.commit, path, "")
             return fresh
         end, function(fresh)
-            show(fresh)
+            done(fresh)
             -- Decryption checked the checksum as it wrote the file: no need to read it again on the next open.
             self:rememberVerified(path, fresh.fileAsset.sha256, fileStamp(path))
         end, function() os.remove(encrypted); os.remove(partial) end, function()
@@ -1776,6 +2667,7 @@ end
 -- Nothing while all is well; a short word when something needs attention or waits to upload.
 function Vayana:statusSync()
     if not session then return "" end
+    if background.library then return "Syncing library… "..(self.library_sync_percent or 0).."%" end
     if background.highlights then return "Syncing highlights… "..self:syncPercent("highlights").."%" end
     if background["highlight-push"] then return "Sending highlights… "..self:syncPercent("highlight-push").."%" end
     if background.position then return "Syncing to Vayana… "..self:syncPercent("position").."%" end
@@ -1872,7 +2764,6 @@ end
 
 local QUICK_BUTTONS={"Sync now","Resume cloud position","Sync status","Sync library","Vayana settings",
     "Screenshot","Light","Exit KOReader","Vayana library"}
-local function quickKey(text)return (text=="Light on" or text=="Light off") and "Light" or text end
 
 function Vayana:customizeQuickButtons(rows)
     local order=self.settings:readSetting("quick_button_order")
@@ -1992,6 +2883,8 @@ function Vayana:customizationMenu()
         presets[#presets+1]={text="Save current as "..label,callback=function()self:saveCustomizationPreset(key)end}
     end
     items[#items+1]={text="Presets",sub_item_table=presets}
+    items[#items+1]={text="Classic Desk and Library layout",checked_func=function()return self:classicLayout()end,
+        callback=function()self:toggleClassicLayout()end}
     return items
 end
 
@@ -2910,7 +3803,8 @@ function Vayana:flushAutoSync()
     local sessions=ReadingTime.pending(time_queue,repository)
     local marks=self:pendingHighlights(repository)
     local ratings=self:pendingRatings(repository)
-    if not entry and #sessions==0 and #marks==0 and #ratings==0 then return end
+    local read_next=self:pendingReadNext(repository)
+    if not entry and #sessions==0 and #marks==0 and #ratings==0 and #read_next==0 then return end
     local ok=pcall(modules)
     if not ok then return end
     local ffiutil=require("ffi/util")
@@ -2970,14 +3864,14 @@ function Vayana:flushAutoSync()
                 state=nil
             end
             self:writeSyncPercent("upload",85)
-            if #ratings>0 then
-                -- Ratings too go in their own commit; a failure leaves them queued for the next sync.
+            if #ratings>0 or #read_next>0 then
+                -- Ratings and Read next go in their own commit; a failure leaves them queued for the next sync.
                 local sent,acked=pcall(function()
                     return client:retrying(state or client:snapshot(),function(current)
-                        return client:publishRatings(current,ratings,name)
+                        return client:publishBookChanges(current,ratings,read_next,name)
                     end)
                 end)
-                if sent then result.ratings=acked else result.rating_failed=true end
+                if sent then result.ratings,result.read_next=acked.ratings,acked.readNext else result.rating_failed=true end
             end
             return result
         end)
@@ -3031,11 +3925,12 @@ function Vayana:flushAutoSync()
                 end
             end
             if type(result.ratings)=="table" then self:ackRatings(result.ratings) end
+            if type(result.read_next)=="table" then self:ackReadNext(result.read_next) end
             if result.blocked then
                 if path and position_queue[path] then position_queue[path].blocked=result.blocked end
                 self.settings:saveSetting("auto_sync_error",result.blocked=="conflict" and
                     "A newer cloud position needs your review; it was not overwritten." or "The synced book changed; refresh its download before sending progress.")
-            elseif result.timestamp or result.time_sent or result.highlights or result.highlight_failed or result.ratings then
+            elseif result.timestamp or result.time_sent or result.highlights or result.highlight_failed or result.ratings or result.read_next then
                 self.settings:saveSetting("auto_sync_error",nil)
             else
                 self.settings:saveSetting("auto_sync_error","Reading state queued: sync failed. It will retry while online.")
@@ -3104,6 +3999,7 @@ function Vayana:onPageUpdate(page)
 end
 
 function Vayana:onCloseDocument()
+    pcall(self.recordBattery,self,"awake")
     position_prompt=false;self.awaiting_resume=false
     self:restoreSyncFooter()
     self:cancelReadingLight()
@@ -3138,6 +4034,8 @@ end
 function Vayana:onNetworkConnected()self:scheduleAutoSync(true);self:runBulk()end
 function Vayana:onResume()
     suspended=false
+    pcall(self.recordBattery,self)
+    pcall(self.scheduleBattery,self)
     -- A brief lid close keeps the displayed session, without crediting sleep time.
     local buffer=self.settings:readSetting("reading_sleep_buffer",120)
     if type(buffer)~="number" or buffer<0 then buffer=120 end
@@ -3154,12 +4052,17 @@ function Vayana:onResume()
     if self.reader_ready and not self.reading_paused and not self.awaiting_resume then self:startReadingTimer() end
     self:scheduleAutoSync(false)
 end
-function Vayana:onReadingPaused()self.reading_paused=true;self:checkpointReadingTime(false,true);self.reading_timer=nil;self:savePending()end
+function Vayana:onReadingPaused()self.reading_paused=true;pcall(self.recordBattery,self,"awake");self:checkpointReadingTime(false,true);self.reading_timer=nil;self:savePending()end
 function Vayana:onReadingResumed()
+    -- A dialog closing over a Vayana page (Desk, Library, Settings…) is not a return to the book.
+    if self.live_panel then return end
     self.reading_paused=false
+    pcall(self.recordBattery,self)
     if self.reader_ready then self:startReadingTimer() end
 end
 function Vayana:onSuspend()
+    pcall(self.recordBattery,self,"asleep")
+    if battery_task then UIManager:unschedule(battery_task);battery_task=nil end
     suspended=true
     wifi_off_pending=false
     self:cancelReadingLight()

@@ -1,0 +1,484 @@
+-- Redesigned Desk and Library: layout fits the screen, sections drop on short screens, and every
+-- tap reaches the same controller action as the button-table pages. Widgets are sized stand-ins.
+local saved={}
+local function stub(name,value)saved[name]=package.loaded[name];package.loaded[name]=value end
+local W,H=1072,1448
+local function class(parent)
+ local C=setmetatable({},{__index=parent})
+ C.__index=C
+ function C:extend(o)o=o or {};o.__index=o;return setmetatable(o,{__index=self})end
+ function C:new(o)o=setmetatable(o or {},self);if o._init then o:_init()end;if o.init then o:init()end;return o end
+ function C:free()self.freed=true end
+ return C
+end
+local Widget=class()
+function Widget:getSize()return self.dimen end
+local Container=class(Widget)
+function Container:getSize()return self.dimen or (self[1] and self[1]:getSize()) or {w=0,h=0}end
+local Input=class(Container)
+function Input:_init()self.key_events=self.key_events or {};self.ges_events=self.ges_events or {}end
+local Frame=class(Container)
+function Frame:getSize()local s=self[1]:getSize();local b=self.bordersize or 0;local p=self.padding or 0
+ return {w=s.w+2*(b+p),h=s.h+2*(b+p)}end
+-- Like KOReader's groups, the size and child offsets are computed once and kept: a child added
+-- after the first measurement has no offset, and painting it crashes on the device.
+local function group(vertical)
+ local G=class(Container)
+ function G:getSize()
+  if not self._size then
+   local w,h=0,0
+   for _,child in ipairs(self)do local s=child:getSize()
+    if vertical then w=math.max(w,s.w);h=h+s.h else w=w+s.w;h=math.max(h,s.h)end end
+   self._size={w=w,h=h};self._count=#self
+  end
+  return self._size
+ end
+ return G
+end
+-- Walk a page as KOReader paints it: every group must have been measured with all its children.
+local function checkPaintable(widget,path)
+ path=path or "page"
+ if type(widget)~="table" then return end
+ if widget._count and widget._count~=#widget then
+  error(path..": group measured with "..widget._count.." children, painted with "..#widget)
+ end
+ for i,child in ipairs(widget)do checkPaintable(child,path.."/"..i)end
+end
+local HSpan=class(Widget);function HSpan:getSize()return {w=self.width,h=0}end
+local VSpan=class(Widget);function VSpan:getSize()return {w=0,h=self.width}end
+local Text=class(Widget)
+function Text:getSize()
+ local w=math.floor(#self.text*self.face.size*0.55)
+ if self.max_width then w=math.min(w,self.max_width)end
+ return {w=w,h=math.floor(self.face.size*1.35)}
+end
+local TextBox=class(Widget)
+function TextBox:init()self.line_height_px=math.floor(self.face.size*(1+self.line_height))end
+function TextBox:getSize()
+ local lines=math.max(1,math.ceil(#self.text*self.face.size*0.55/self.width))
+ return {w=self.width,h=self.height or lines*self.line_height_px}
+end
+local Image=class(Widget);function Image:getSize()return {w=self.width,h=self.height}end
+local shown,closed,ticks={},{},{}
+stub("ffi/blitbuffer",{COLOR_BLACK=0,COLOR_WHITE=255,COLOR_GRAY_5=85,COLOR_GRAY_D=221,COLOR_GRAY=170,COLOR_GRAY_E=238,
+ COLOR_DARK_GRAY=136,COLOR_GRAY_7=119})
+local screen={getWidth=function()return W end,getHeight=function()return H end,scaleBySize=function(_,n)return n end}
+stub("device",{screen=screen,hasKeys=function()return true end,isTouchDevice=function()return true end,input={group={Back="Back"}}})
+stub("ui/font",{getFace=function(_,name,size)return {name=name,size=size}end})
+stub("ui/geometry",{new=function(_,o)return o end})
+stub("ui/gesturerange",{new=function(_,o)return o end})
+stub("ui/widget/container/inputcontainer",Input)
+-- KOReader's ScrollableContainer, reduced to what Desk relies on.
+local Scroll=class(Input)
+Scroll.scroll_bar_width=6
+function Scroll:getSize()return self.dimen end
+function Scroll:setScrolledOffset(p)self._scroll_offset_y=p.y end
+function Scroll:_scrollBy(_,dy)self._scroll_offset_y=math.max(0,math.min(self._max_scroll_offset_y or 0,(self._scroll_offset_y or 0)+dy))end
+function Scroll:onScrollableSwipe(_,ges)self.swiped=ges.direction;return true end
+stub("ui/widget/container/scrollablecontainer",Scroll)
+stub("ui/widget/container/widgetcontainer",Container)
+stub("ui/widget/container/framecontainer",Frame)
+stub("ui/widget/container/centercontainer",class(Container))
+stub("ui/widget/container/leftcontainer",class(Container))
+stub("ui/widget/horizontalgroup",group(false))
+stub("ui/widget/verticalgroup",group(true))
+stub("ui/widget/horizontalspan",HSpan)
+stub("ui/widget/verticalspan",VSpan)
+stub("ui/widget/textwidget",Text)
+stub("ui/widget/textboxwidget",TextBox)
+stub("ui/widget/imagewidget",Image)
+stub("ui/widget/widget",Widget)
+stub("ui/widget/buttondialog",{new=function(_,o)return o end})
+local inputs={}
+stub("ui/widget/inputdialog",{new=function(_,o)o.onShowKeyboard=function()end;o.getInputText=function()return "second"end;inputs[#inputs+1]=o;return o end})
+stub("ui/uimanager",{show=function(_,w)shown[#shown+1]=w end,close=function(_,w)closed[#closed+1]=w end,
+ nextTick=function(_,fn)ticks[#ticks+1]=fn end,setDirty=function()end})
+local R=LoadRedesign()
+
+-- Every widget inside the page fits the screen width, and the stacked page is exactly one screen tall.
+local function checkFits(page,label)
+ page[1]:getSize();checkPaintable(page)
+ local content=page[1][1]
+ local s=content:getSize()
+ assert(s.w<=W,label..": content is "..s.w.." wide on a "..W.." screen")
+ assert(s.h==H,label..": content is "..s.h.." tall on a "..H.." screen")
+end
+local function ids(page)local list={};for id in pairs(page.taps)do list[#list+1]=id end;table.sort(list);return table.concat(list,",")end
+
+local events={}
+local function model(over)
+ local m={subtitle="Desk · on this Kindle",sync_text="Synced 17:02",on_sync_status=function()events.status=true end,
+  on_close=function()events.close=true end,
+  hero={book={},title="The Blacktongue Thief",author="Christopher Buehlman",percent=63,format="EPUB",ready=true,
+   on_open=function()events.open=true end},
+  today=7260,session=0,week=38520,average=5503,
+  days={{label="Sun",seconds=3660},{label="Mon",seconds=1380},{label="Tue"},{label="Wed",seconds=4740},
+   {label="Thu",seconds=10320},{label="Fri",seconds=7080},{label="Sat",seconds=7260}},
+  queue={count=3,items={{title="Blindsight",author="Peter Watts",on_tap=function()events.next=1 end},
+   {title="The Daughters' War",author="Christopher Buehlman",on_tap=function()events.next=2 end}},
+   on_all=function()events.all=true end,on_browse=function()events.browse=true end},
+  tabs={{id="desk",label="Desk",icon="desk",current=true},{id="library",label="Library",icon="library",callback=function()events.library=true end},
+   {id="sync",label="Sync",icon="sync",callback=function()events.sync=true end},
+   {id="settings",label="Settings",icon="settings",callback=function()events.connection=true end}}}
+ for k,v in pairs(over or {})do m[k]=v end
+ return m
+end
+local page,shown_sections=R.desk(model())
+checkFits(page,"Desk portrait")
+assert(shown_sections.stats and shown_sections.chart and shown_sections.queue,"Desk dropped a section on the Paperwhite screen")
+assert(ids(page)=="chart-bars,chart-line,desk-close,desk-current,desk-next-1,desk-next-2,desk-queue,desk-resume,desk-sync,tab-library,tab-settings,tab-sync",ids(page))
+page.taps["desk-resume"]();page.taps["desk-next-2"]();page.taps["tab-sync"]();page.taps["desk-sync"]();page.taps["desk-close"]()
+assert(events.open and events.next==2 and events.sync and events.status and events.close)
+assert(page.key_events.Close and page.ges_events.Swipe and page.covers_fullscreen)
+page:setSyncStatus("Syncing 40%","ignored on Desk")
+assert(page.live_tab[1].text=="Syncing 40%" and not page.live_status,"Sync progress did not reach the Desk tab")
+-- Landscape: nothing is dropped; the middle of Desk scrolls between the fixed header and tab bar.
+W,H=1448,1072
+page,shown_sections=R.desk(model())
+checkFits(page,"Desk landscape")
+assert(shown_sections.queue and shown_sections.chart and page.taps["desk-next-1"] and page.taps["chart-bars"],"Landscape dropped a section")
+assert(page.taps["tab-library"] and page.taps["desk-current"],"Landscape lost navigation or Continue Reading")
+do
+ local sc=page.scroller
+ local body=sc[1]:getSize()
+ assert(body.h>sc.dimen.h,"Landscape Desk should be taller than its scrolling area")
+ assert(body.w<=W-3*sc.scroll_bar_width,"Desk content would scroll sideways under the scroll bar")
+ assert(page[1][1][1]==page[1][1][1] and page.cropping_widget==sc and sc.show_parent==page)
+ -- Rows line up on sections and cover the content without gaps.
+ local grid=sc.step_scroll_grid
+ assert(#grid==4 and grid[1].top==0,"Desk scroll rows: "..#grid)
+ for i=2,#grid do assert(grid[i].top==grid[i-1].bottom+1,"Gap between Desk scroll rows") end
+ -- A downward swipe at the top closes Desk; elsewhere swipes scroll.
+ sc._max_scroll_offset_y=body.h-sc.dimen.h
+ assert(sc:onScrollableSwipe(nil,{direction="south"})==false,"Swipe down at the top no longer closes Desk")
+ assert(sc:onScrollableSwipe(nil,{direction="west"})==false,"Desk took a sideways swipe")
+ assert(sc:onScrollableSwipe(nil,{direction="north"})==true and sc.swiped=="north")
+ local remembered
+ sc.on_scroll=function(y)remembered=y end
+ sc:_scrollBy(0,200);assert(remembered==200,"Desk did not report its scroll position")
+ assert(sc:onScrollableSwipe(nil,{direction="south"})==true,"Could not scroll back up")
+ sc._scroll_offset_y=sc._max_scroll_offset_y
+ assert(sc:onScrollableSwipe(nil,{direction="north"})==false,"Swipe up at the bottom should be left to the page")
+ local again=R.desk(model{scroll_y=180})
+ assert(again.scroller._scroll_offset_y==180,"A redrawn Desk lost its scroll position")
+end
+W,H=1072,1448
+-- Real Kindle fonts can run taller than these stubs: with text 25% taller, Desk still shows Read next.
+do
+ local text_size,box_size=Text.getSize,TextBox.getSize
+ Text.getSize=function(self)local s=text_size(self);return {w=s.w,h=math.floor(s.h*1.25)}end
+ TextBox.getSize=function(self)local s=box_size(self);return {w=s.w,h=self.height or math.floor(s.h*1.25)}end
+ local tall,tall_shown=R.desk(model())
+ checkFits(tall,"Desk with taller fonts")
+ assert(tall_shown.queue and tall.taps["desk-next-1"],"Taller fonts pushed Read next off Desk")
+ Text.getSize,TextBox.getSize=text_size,box_size
+end
+-- Empty library and empty queue.
+events={}
+page=R.desk(model{hero={empty_title="WELCOME TO VAYANA",empty_text="Open Library to connect and get your books",
+ on_library=function()events.library=true end},queue={count=0,items={},on_all=function()end,on_browse=function()events.browse=true end}})
+checkFits(page,"Desk empty")
+page.taps["desk-current"]();page.taps["desk-queue"]()
+assert(events.library and events.browse and not page.taps["desk-next-1"])
+-- The chart switches between bars and a line from its own title row, or a tap on the chart.
+local styles={}
+local over={chart_style="bars",on_chart_style=function(style)styles[#styles+1]=style end,
+ hero={book={},title="The Blacktongue Thief",author="Christopher Buehlman",percent=63,format="EPUB",ready=true,
+  on_open=function()end,on_details=function()events.details=true end}}
+page,shown_sections=R.desk(model(over));checkFits(page,"Desk bars with details")
+assert(shown_sections.chart and page.taps["desk-details"] and page.taps["chart-flip"])
+page.taps["chart-bars"]();assert(#styles==0,"Tapping the current style changed it")
+page.taps["chart-line"]();page.taps["chart-flip"]();page.taps["desk-details"]()
+assert(styles[1]=="line" and styles[2]=="line" and events.details)
+over.chart_style="line";page,shown_sections=R.desk(model(over));checkFits(page,"Desk line chart")
+assert(shown_sections.chart and shown_sections.queue,"The line chart pushed out a section")
+-- The line's points: one per known day, none for the day with no data, today highest at the right.
+local function find(widget,depth)
+ if depth>40 or type(widget)~="table" then return nil end
+ if widget.points then return widget end
+ for _,child in ipairs(widget)do local hit=find(child,depth+1);if hit then return hit end end
+end
+local chart=find(page,0);assert(chart and #chart.points==7 and chart.points[3]==false and chart.points[5][2]<chart.points[7][2])
+local painted=0
+chart:paintTo({paintRect=function()painted=painted+1 end},0,0);assert(painted>50,"The line was not drawn")
+page.taps["chart-bars"]();assert(styles[3]=="bars")
+print("PASS: redesigned Desk fits portrait and landscape, keeps Read next over the chart, and routes every tap")
+print("PASS: Desk chart switches between bars and a line in place; Details sits beside Resume")
+
+-- Desk through desk.lua: the model carries the controller's own actions.
+local desk=LoadDesk()
+local calls={}
+local controller={bindings={},redesign_class=R,bookPath=function(_,b)return b.syncId end,
+ isDownloaded=function(_,p)return p=="reading" end,
+ deskReadingStats=function()return {today=1200,session=300,days={{label="Mon",seconds=1200},{label="Tue"},{label="Wed",seconds=600}}}end,
+ lastSyncText=function()return "Last sync 12:30" end,statusSync=function()return "" end,
+ browse=function(self)calls.library=self.library_view and self.library_view.filter or "all" end,
+ connectionMenu=function()calls.connection=true end,refresh=function()calls.refresh=true end,
+ openBook=function(_,b,_,ready)calls.open=b.syncId;calls.ready=ready end,bookDetails=function(_,b)calls.details=b.syncId end,
+ quickPanel=function()calls.status=true end,onReadingResumed=function()calls.resumed=(calls.resumed or 0)+1 end,
+ coverPath=function(_,b)return b.syncId=="reading" and "cover.png" or nil end,
+ loadCovers=function(_,visible)calls.covers=#visible end}
+local books={{syncId="reading",title="Current book",author="Writer",format="EPUB",lastReadAt=10,readingPercent=.52},
+ {syncId="q",title="Next book",format="EPUB",readNextAddedAt=30,readingPercent=0}}
+desk.show(controller,books,Library);page=shown[#shown]
+assert(page.taps and page.taps["desk-resume"],"desk.lua did not use the redesign")
+local sync_button_text
+page.taps["desk-resume"]();assert(calls.open=="reading" and calls.ready)
+local before=#closed;calls.ready();assert(#closed==before+1,"Desk did not close once the reader was ready")
+desk.show(controller,books,Library);page=shown[#shown];page.taps["desk-queue"]();assert(calls.library=="readnext")
+desk.show(controller,books,Library);page=shown[#shown];page.taps["desk-next-1"]();assert(calls.details=="q")
+desk.show(controller,books,Library);page=shown[#shown];page.taps["tab-settings"]();assert(calls.connection)
+desk.show(controller,books,Library);page=shown[#shown]
+local before_status=#closed;page.taps["desk-sync"]()
+assert(calls.status and #closed==before_status,"Desk closed before its sync menu opened")
+desk.show(controller,books,Library);page=shown[#shown];calls.details=nil;page.taps["desk-details"]();assert(calls.details=="reading")
+local style="bars";controller.deskChartStyle=function()return style end
+controller.setDeskChartStyle=function(_,v)style=v end
+desk.show(controller,books,Library);page=shown[#shown];local n=#shown
+page.taps["chart-line"]();assert(style=="line" and #shown==n+1 and shown[#shown].taps["chart-bars"],"Desk did not redraw with the line")
+controller.deskChartStyle,controller.setDeskChartStyle=nil,nil
+desk.show(controller,books,Library);page=shown[#shown]
+before=#closed;page.taps["tab-sync"]();assert(calls.refresh and #closed==before,"Sync hid Desk before the refresh")
+ticks[#ticks]();assert(calls.covers==2,"Desk asked covers for hidden or missing cards")
+page.close_callback();assert(calls.resumed and calls.resumed>=1)
+controller.classicLayout=function()return true end;controller.redesign_class=nil
+controller.panel_class={availableHeight=function()return 2000 end,measure=function()return 0 end,new=function(_,p)return p end}
+desk.show(controller,books,Library);assert(not shown[#shown].taps and shown[#shown].buttons,"Classic layout did not use the button page")
+print("PASS: desk.lua routes the redesigned Desk to the controller and keeps the classic page as a fallback")
+
+-- Library through home.lua.
+package.loaded["home_for_test"]=nil
+local home=LoadHome()
+local many={}
+for i=1,30 do many[i]={syncId="s"..i,title="Book "..i,author="Author",format=i%2==0 and "PDF" or "EPUB",
+ readingPercent=i==1 and .63 or (i==2 and 1 or 0),lastReadAt=i==1 and 100 or (i==2 and 50 or 0)}end
+calls={}
+local lib={bindings={},redesign_class=R,bookPath=function(_,b)return b.syncId end,isDownloaded=function(_,p)return p=="s1" end,
+ currentBinding=function()return {}end,storageUsage=function()return "78.2 MB on Kindle" end,
+ lastSyncText=function()return "Last sync 17:02" end,statusSync=function()return "Highlights synced · 100%" end,
+ refresh=function()calls.refresh=true end,connectionMenu=function()calls.connection=true end,showDesk=function()calls.desk=true end,
+ about=function()calls.about=true end,pullPosition=function()calls.pull=true end,sendPosition=function()calls.send=true end,
+ openBook=function(_,b)calls.open=b.syncId end,bookDetails=function(_,b)calls.details=b.syncId end,
+ onReadingResumed=function()calls.resumed=(calls.resumed or 0)+1 end,coverPath=function()return nil end,
+ loadCovers=function(_,visible)calls.covers=#visible end}
+home.show(lib,many,Library);page=shown[#shown]
+checkFits(page,"Library portrait")
+page:setSyncStatus("Syncing 70%","Syncing library… 70% · Last sync 17:02")
+assert(page.live_tab[1].text=="Syncing 70%" and page.live_status[1].text:find("70%%"),"Sync progress did not reach the Library")
+for _,id in ipairs({"library-search","library-sort","layout-list","chip-reading","chip-downloaded","chip-readnext","chip-finished",
+  "library-resume","library-pull","library-send","page-next","tab-desk","tab-sync","tab-settings","library-about","library-close","book-1"})do
+ assert(page.taps[id],"Library is missing "..id)
+end
+assert(not page.taps["page-previous"] and not page.taps["chip-all"] and not page.taps["tab-library"],"Current or disabled items were tappable")
+local per_page=0;for id in pairs(page.taps)do if id:match("^book%-")then per_page=per_page+1 end end
+assert(per_page>=4 and per_page%2==0,"Grid shows "..per_page.." books")
+page.taps["page-next"]();page=shown[#shown];assert(lib.library_view.page==2 and page.taps["page-previous"])
+page.next_page();assert(lib.library_view.page==3);page=shown[#shown];page.previous_page();assert(lib.library_view.page==2)
+page=shown[#shown];page.taps["chip-downloaded"]();page=shown[#shown]
+assert(lib.library_view.filter=="downloaded" and lib.library_view.page==1)
+local count=0;for id in pairs(page.taps)do if id:match("^book%-")then count=count+1 end end;assert(count==1)
+page.taps["chip-all"]();page=shown[#shown];page.taps["layout-list"]();page=shown[#shown]
+assert(lib.library_view.layout=="list" and page.taps["layout-grid"] and not page.taps["layout-list"])
+checkFits(page,"Library list")
+page.taps["library-sort"]();assert(lib.library_view.sort=="title")
+page=shown[#shown];page.taps["library-search"]();inputs[#inputs].buttons[1][2].callback()
+assert(lib.library_view.query=="second");page=shown[#shown]
+-- While searching, the field has an ✕ and the dialog a Clear search button: one tap back to everything.
+assert(page.taps["library-search-clear"] and page.taps["library-search"],"No clear button on an active search")
+checkFits(page,"Library while searching")
+page.taps["library-search"]();assert(inputs[#inputs].buttons[1][2].text=="Clear search","No Clear search in the dialog")
+inputs[#inputs].buttons[1][2].callback();assert(lib.library_view.query=="","Clear search in the dialog kept the query")
+page=shown[#shown];assert(not page.taps["library-search-clear"],"The ✕ stayed after clearing")
+page.taps["library-search"]();inputs[#inputs].buttons[1][2].callback();assert(lib.library_view.query=="second")
+page=shown[#shown];page.taps["library-search-clear"]();assert(lib.library_view.query=="","The ✕ did not clear the search")
+page=shown[#shown];page.taps["library-search"]();inputs[#inputs].buttons[1][2].callback();page=shown[#shown]
+assert(page.taps["library-empty"]);page.taps["library-empty"]();assert(lib.library_view.query=="" and lib.library_view.filter=="all")
+page=shown[#shown];page.taps["library-pull"]();assert(calls.pull and calls.resumed==1,"Resume cloud position left reading paused")
+home.show(lib,many,Library);page=shown[#shown];page.taps["library-send"]();assert(calls.send)
+home.show(lib,many,Library);page=shown[#shown];page.taps["book-1"]();assert(calls.details)
+home.show(lib,many,Library);page=shown[#shown];page.taps["library-resume"]();assert(calls.open=="s1")
+home.show(lib,many,Library);page=shown[#shown];page.taps["tab-desk"]();assert(calls.desk)
+home.show(lib,many,Library);page=shown[#shown];page.taps["tab-sync"]();assert(calls.refresh)
+home.show(lib,many,Library);page=shown[#shown];page.taps["library-about"]();assert(calls.about)
+lib.currentBinding=function()return nil end
+home.show(lib,many,Library);page=shown[#shown]
+assert(page.taps["library-resume"] and not page.taps["library-pull"],"Position actions shown without an open Vayana book")
+ticks[#ticks]();assert(calls.covers and calls.covers>0)
+W,H=1448,1072;lib.library_view.layout="grid";home.show(lib,many,Library);checkFits(shown[#shown],"Library landscape");W,H=1072,1448
+print("PASS: redesigned Library keeps search, sort, layout, filters, Continue, positions, paging, tabs and book actions")
+
+-- Settings: sections as chips, rows with live values, paging when rows do not fit.
+do
+ local state={auto=true,minutes=10}
+ local hits={}
+ local function rows(n)
+  local list={}
+  for i=1,n or 6 do
+   list[i]={label="Setting "..i,detail="What setting "..i.." does on this Kindle.",action=function()hits[#hits+1]=i end}
+  end
+  list[1].kind="toggle";list[1].value=function()return state.auto and "On" or "Off"end
+  list[1].action=function()state.auto=not state.auto end
+  list[2].value=function()return state.minutes.." min"end
+  list[6].action=nil;list[6].value=function()return "0.10.0-preview"end
+  list[5].enabled=false
+  return list
+ end
+ local opened
+ local function settingsModel(page,n)
+  local sections={}
+  for _,id in ipairs({"connection","sync","downloads","display","about"})do
+   sections[#sections+1]={id=id,label=id,selected=id=="sync",callback=function()opened=id end,rows=id=="sync" and rows(n) or {}}
+  end
+  return {subtitle="Paperwhite · Connected",sections=sections,page=page,on_page=function(n)opened=n end,
+   on_close=function()opened="closed"end,
+   tabs={{id="desk",label="Desk",icon="desk",callback=function()opened="desk"end},
+    {id="library",label="Library",icon="library",callback=function()opened="library"end},
+    {id="sync",label="Sync",icon="sync",callback=function()end},{id="settings",label="Settings",icon="settings",current=true}}}
+ end
+ local page=R.settings(settingsModel(1))
+ checkFits(page,"Settings portrait")
+ assert(page.pages==1 and page.taps["setting-sync-1"] and page.taps["setting-sync-4"],"Settings rows missing")
+ assert(not page.taps["setting-sync-5"] and not page.taps["setting-sync-6"],"Disabled or value-only rows were tappable")
+ assert(page.taps["chip-connection"] and not page.taps["chip-sync"] and page.taps["tab-desk"] and not page.taps["tab-settings"])
+ page.taps["chip-about"]();assert(opened=="about")
+ page.taps["settings-close"]();assert(opened=="closed")
+ -- A toggle redraws its own value on the next repaint, without rebuilding the page.
+ local toggle=page.values[1];assert(toggle.text=="On")
+ page.taps["setting-sync-1"]();toggle:render();assert(toggle.text=="Off" and toggle[1][1][1].text=="Off")
+ state.minutes=30;page.values[2]:render();assert(page.values[2].text=="30 min")
+ W,H=1448,1072
+ -- Six rows fit in landscape; a longer section pages.
+ page=R.settings(settingsModel(1));checkFits(page,"Settings landscape");assert(page.pages==1)
+ page=R.settings(settingsModel(1,9));checkFits(page,"Settings landscape page 1")
+ assert(page.pages==2 and page.taps["settings-next"] and not page.taps["settings-previous"],"Landscape did not page the rows")
+ page.taps["settings-next"]();assert(opened==2)
+ page=R.settings(settingsModel(2,9));checkFits(page,"Settings landscape page 2")
+ assert(page.taps["settings-previous"] and not page.taps["setting-sync-1"])
+ W,H=1072,1448
+ print("PASS: Settings page fits, pages in landscape, keeps live values and routes chips, rows and tabs")
+end
+
+-- Book details: B.view's content in the redesigned page; it fits and routes every action.
+do
+ local book={syncId="d",title="The Daughters' War",author="Christopher Buehlman",series="Blacktongue",seriesNumber=0,
+  format="EPUB",readingPercent=1,finishedReadingAt=1765000000000,startedReadingAt=1765238400000,totalReadingSeconds=38400,
+  rating=5,goodreadsRating=4.22,goodreadsRatingsCount=17545,originalPublicationYear=2024,
+  tagsCsv="Fantasy,Fiction,Horror",description="<p>A prequel set in the goblin wars.</p>",fileAsset={sha256="x"}}
+ local v=BookPage.view(book,{downloaded=true,next={title="The Blacktongue Thief",seriesNumber=1},from="library"})
+ assert(v.subtitle=="Library · On this Kindle" and v.series=="BLACKTONGUE · BOOK 0" and v.finished)
+ assert(v.badges[1].text=="Finished" and v.badges[1].filled and v.badges[2].text=="EPUB" and v.badges[3].text=="10 h 40 min"
+  and v.badges[4].text=="On this Kindle")
+ assert(v.goodreads=="4.22" and v.goodreads_count=="17,545 ratings" and v.rating_text=="5.0 / 5")
+ assert(v.date.label=="FINISHED" and v.next.label=="NEXT IN SERIES · #1" and v.primary=="Open book")
+ assert(v.meta[1]=="Fantasy  ·  Fiction  ·  Horror" and v.meta[2]=="First published 2024")
+ local cloud=BookPage.view({title="Blindsight",readingPercent=.4,lastReadAt=1765238400000},{downloaded=false,from="desk"})
+ assert(cloud.subtitle=="Desk · In cloud" and cloud.badges[1].text=="40% read" and cloud.badges[#cloud.badges].dashed)
+ assert(cloud.date.label=="LAST READ" and cloud.rating==nil and cloud.rating_text=="Not rated" and not cloud.goodreads)
+ assert(cloud.primary:find("Download and resume",1,true) and not cloud.has_description)
+ local hits={}
+ local function hit(name)return function()hits[#hits+1]=name end end
+ local function details(view,extra)
+  for k,f in pairs({on_back=hit("back"),on_close=hit("close"),on_open=hit("open"),on_next=hit("next"),on_rate=hit("rate"),
+    on_about=hit("about")})do view[k]=f end
+  view.tabs={{id="desk",label="Desk",icon="desk",callback=hit("desk")},{id="library",label="Library",icon="library",current=true},
+   {id="sync",label="Sync",icon="sync",callback=hit("sync")},{id="settings",label="Settings",icon="settings",callback=hit("settings")}}
+  for k,f in pairs(extra or {})do view[k]=f end
+  return view
+ end
+ -- Finished and on the Kindle: no queue button; remove download and change rating at the foot.
+ local page,shown=R.bookDetails(details(v,{on_remove=hit("remove")}))
+ checkFits(page,"Book details portrait")
+ assert(shown.stats and shown.about==3 and shown.next and not shown.compact,"Book details dropped a section on the Paperwhite")
+ assert(not page.taps["details-queue"] and not page.taps["details-download"] and not page.taps["tab-library"])
+ for _,id in ipairs({"details-back","details-close","details-open","details-next","details-rate","details-remove","details-about",
+   "tab-desk","tab-sync","tab-settings"})do page.taps[id]() end
+ assert(table.concat(hits,",")=="back,close,open,next,rate,remove,about,desk,sync,settings",table.concat(hits,","))
+ -- Unread, in the cloud, queued: queue button and Download to Kindle; no About tap without a description.
+ hits={}
+ local c=details(cloud,{on_queue=hit("queue"),on_download=hit("download")});c.queued=true
+ page,shown=R.bookDetails(c);checkFits(page,"Book details cloud")
+ assert(page.taps["details-queue"] and page.taps["details-download"] and not page.taps["details-remove"] and not page.taps["details-about"])
+ assert(not page.taps["details-next"] and not shown.next)
+ page.taps["details-queue"]();page.taps["details-download"]();assert(hits[1]=="queue" and hits[2]=="download")
+ -- Download progress replaces the button's text in place; the button still stops the download.
+ page:setDownloadText("Downloading 40% · Tap to stop")
+ local function texts(w,out)
+  out=out or {}
+  if type(w)~="table" then return out end
+  if w.text then out[#out+1]=w.text end
+  for _,child in ipairs(w)do texts(child,out)end
+  return out
+ end
+ local found=false
+ for _,t in ipairs(texts(page.live_download.slot))do if t=="Downloading 40% · Tap to stop" then found=true end end
+ assert(found,"The download button did not show its progress")
+ checkPaintable(page)
+ page.taps["details-download"]();assert(hits[3]=="download")
+ c.download_text="Downloading 70% · Tap to stop";page=R.bookDetails(c)
+ local again=false
+ for _,t in ipairs(texts(page.live_download.slot))do if t:find("70%%")then again=true end end
+ assert(again,"A reopened page lost the download progress")
+ -- Landscape keeps the actions and drops the optional parts.
+ W,H=1448,1072
+ page,shown=R.bookDetails(details(BookPage.view(book,{downloaded=true,next={title="The Blacktongue Thief",seriesNumber=1}}),
+  {on_remove=hit("remove")}))
+ checkFits(page,"Book details landscape")
+ assert(page.taps["details-open"] and page.taps["details-back"] and page.taps["details-rate"],"Landscape lost an action")
+ W,H=1072,1448
+ print("PASS: Book details page fits portrait and landscape, shows the design's badges and stats, and routes every action")
+end
+
+-- In-book menu: a card centred over the book; taps inside go to its buttons, outside close it.
+do
+ local hits={}
+ local function hit(name)return function()hits[#hits+1]=name end end
+ local m={title="Vayana",subtitle="The Blacktongue Thief",note="2 unsent",
+  stats={{label="CURRENT PAGE",value="666"},{label="SYNCED PAGE",value="Not synced yet"},{label="LAST SYNC",value="18:01"}},
+  primary={id="menu-sync-now",text="Sync now",icon="sync",callback=hit("sync")},
+  grid={{id="menu-resume",text="Resume cloud position",icon="download",callback=hit("resume")},
+   {id="menu-status",text="Sync status",icon="clock",callback=hit("status")},
+   {id="menu-library",text="Vayana library",icon="library",callback=hit("library")}},
+  device={{id="menu-shot",text="Screenshot",icon="screenshot",callback=hit("shot")},
+   {id="menu-light",text="Light off",icon="light",callback=hit("light")},{id="menu-exit",text="Exit KOReader",icon="exit",callback=hit("exit")}},
+  on_close=hit("x"),close_callback=hit("outside")}
+ local menu=R.inBookMenu(m)
+ checkPaintable(menu)
+ local r=menu.card_rect
+ assert(r.w<=W and r.h<H*0.7 and r.x>0 and r.y>0,"In-book menu card does not sit inside the screen")
+ for _,id in ipairs({"menu-sync-now","menu-resume","menu-status","menu-library","menu-shot","menu-light","menu-exit","menu-close"})do
+  menu.taps[id]()
+ end
+ assert(table.concat(hits,",")=="sync,resume,status,library,shot,light,exit,x",table.concat(hits,","))
+ hits={}
+ assert(menu:onTapOutside(nil,{pos={x=r.x+10,y=r.y+10}})==true and #hits==0,"A tap inside the card closed it")
+ menu:onTapOutside(nil,{pos={x=2,y=2}});assert(hits[1]=="outside")
+ W,H=1448,1072
+ menu=R.inBookMenu(m);assert(menu.card_rect.h<H and menu.card_rect.y>=0,"In-book menu overflows in landscape")
+ W,H=1072,1448
+ print("PASS: in-book menu card fits portrait and landscape, routes every button, and closes on a tap outside")
+end
+
+-- Battery page: level, estimate, three rates, the 7-day chart and notes; fits portrait and landscape.
+do
+ local hits={}
+ local function hit(n)return function()hits[#hits+1]=n end end
+ local function batteryModel()
+  return {subtitle="Paperwhite · On battery",level=62,estimate="About 18 h of reading left, about 9 days at your usual pace",
+   stats={{label="READING",value="3.4%",foot="an hour, reading"},{label="ASLEEP",value="1.1%",foot="a day, asleep"},
+    {label="SINCE CHARGE",value="3 days",foot="38% used · 6 h reading"}},
+   days={{label="Sun",used=8},{label="Mon",used=12},{label="Tue"},{label="Wed",used=4},{label="Thu",used=9},{label="Fri",used=15},
+    {label="Sat",used=6,today=true}},
+   light="Reading with the light on uses 4.1% an hour, with it off 2.6% an hour.",note="Kept on this Kindle for 14 days.",
+   on_close=hit("close"),on_clear=hit("clear"),
+   tabs={{id="desk",label="Desk",icon="desk",callback=hit("desk")},{id="library",label="Library",icon="library",callback=hit("library")},
+    {id="sync",label="Sync",icon="sync",callback=hit("sync")},{id="settings",label="Settings",icon="settings",current=true}}}
+ end
+ local page=R.battery(batteryModel());checkFits(page,"Battery portrait")
+ for _,id in ipairs({"battery-close","battery-clear","tab-desk","tab-library","tab-sync"})do page.taps[id]()end
+ assert(table.concat(hits,",")=="close,clear,desk,library,sync" and not page.taps["tab-settings"])
+ local m=batteryModel();m.level=nil;m.light=nil;m.days={};page=R.battery(m);checkFits(page,"Battery with no data")
+ W,H=1448,1072;page=R.battery(batteryModel());checkFits(page,"Battery landscape");W,H=1072,1448
+ print("PASS: Battery page fits portrait and landscape, with or without data, and routes its taps")
+end
+
+for name,value in pairs(saved)do package.loaded[name]=value end

@@ -1,4 +1,4 @@
-# Vayana Kindle companion 0.9.5-preview
+# Vayana Kindle companion 0.95-preview
 
 This archive contains a KOReader plugin for compatible jailbroken Kindles. It is not an Android APK or a replacement for KOReader.
 
@@ -24,13 +24,11 @@ For an existing compatible KOReader Scriptlets setup, copy `launcher/Vayana.sh` 
 
 ## Desk and Library
 
-Desk opens with Continue Reading, today's reading time, the current session, a seven-day reading chart, Read Next and sync status. Tap **Library** for the full book grid; **Home · Desk** returns to Desk. Both pages are also available under Tools → Vayana and as KOReader gesture actions.
+Desk opens with Continue Reading, today's, this session's and this week's reading time, a seven-day chart with the daily average, Read Next and a sync pill. Library has search, sort, grid/list, filter chips, a Continue strip and two-column book cards. A tab bar at the bottom of both pages switches between **Desk**, **Library**, **Sync** (refreshes the library in the background while the page stays) and **Settings** (connection, sync, downloads, display and about). Both pages are also available under Tools → Vayana and as KOReader gesture actions.
 
-The times and chart are **on this Kindle**, not combined Android/Kindle totals. Tap **Sync library** to backfill earlier days from synced reading sessions matching this Kindle's device name. Deleted sessions and reading resets are respected, and local and synced copies of a session are counted once. Active intervals place reading time on the right dates; older sessions without them are spread proportionally across their recorded span. Renamed devices' earlier names are not automatically matched. A dash means there is no saved total for that day. Short or landscape screens omit the queue and then the chart to keep the main controls visible. No animation or periodic screen refresh is used.
+The times and chart are **on this Kindle**, not combined Android/Kindle totals. Tap **Sync** to backfill earlier days from synced reading sessions matching this Kindle's device name. Deleted sessions and reading resets are respected, and local and synced copies of a session are counted once. Renamed devices' earlier names are not automatically matched. A dash means there is no saved total for that day. Short or landscape screens omit Read next and then the chart to keep the main controls visible. No animation or periodic screen refresh is used.
 
-The Connection dialog has a **Close** button in its first row. It returns to the page it was opened from.
-
-Desk's **Library** and **Connection** buttons are fixed at the bottom of the screen, below the reading cards and sync row.
+To go back to the 0.9.x pages, turn on **Vayana → Customization → Classic Desk and Library layout**.
 
 ## More information
 

@@ -303,22 +303,41 @@ end
 -- Ratings set on this Kindle, in their own commit of the progress slice. Returns the ratings now in the cloud
 -- (sent, or already there), for the queue to forget.
 function Client:publishRatings(state, ratings, device_name)
+    return self:publishBookChanges(state, ratings, {}, device_name).ratings
+end
+
+-- Ratings and Read next changes from this Kindle, in one progress-slice commit.
+-- Returns {ratings = sent, readNext = sent}: what can leave the Kindle's queues.
+function Client:publishBookChanges(state, ratings, read_next, device_name)
     if state.manifest.sliceVersion ~= 2 or type(state.manifest.slices) ~= "table" or not state.manifest.slices.books then
-        error("Run a full sync with current Android Vayana before sending a rating", 0)
+        error("Run a full sync with current Android Vayana before sending ratings or Read next", 0)
     end
     device_name = self.protocol.deviceName(device_name)
     local timestamp = os.time() * 1000
-    local progress, sent = self.protocol.ratingDocument(state.progress, ratings, timestamp)
-    if not progress then return sent end
+    local progress, sent = state.progress, { ratings = {}, readNext = {} }
+    local changed = false
+    if #(ratings or {}) > 0 then
+        local document
+        document, sent.ratings = self.protocol.ratingDocument(progress, ratings, timestamp)
+        if document then progress, changed = document, true end
+    end
+    if #(read_next or {}) > 0 then
+        local document
+        document, sent.readNext = self.protocol.readNextDocument(progress, read_next, timestamp)
+        if document then progress, changed = document, true end
+    end
+    if not changed then return sent end
     local path = "vayana/snapshot-slices/" .. string.format("%.0f", timestamp) .. "/reading-progress.json"
     local manifest = state.manifest
     manifest.slices.readingProgress, manifest.exportedAt = path, math.max(tonumber(manifest.exportedAt) or 0, timestamp)
     manifest.deviceLabel, manifest.appBuild = device_name, nil
     progress.deviceLabel = device_name
+    local message = #(read_next or {}) > 0 and (#(ratings or {}) > 0 and "Sync Kindle ratings and Read next" or "Sync Kindle Read next")
+        or "Sync Kindle book ratings"
     self:commitDocuments(state, {
         { path = path, content = json.encode(progress) },
         { path = "vayana/snapshot-latest.json", content = json.encode(manifest) },
-    }, "Sync Kindle book ratings")
+    }, message)
     return sent
 end
 

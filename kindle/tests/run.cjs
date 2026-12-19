@@ -46,6 +46,8 @@ execute(path.join(__dirname, 'selftest_contract_test.lua'));
 execute(path.join(plugin, 'readingtime.lua'), 'ReadingTime');
 execute(path.join(plugin, 'deskhistory.lua'), 'DeskHistory');
 execute(path.join(__dirname, 'deskhistory_test.lua'));
+execute(path.join(plugin, 'battery.lua'), 'Battery');
+execute(path.join(__dirname, 'battery_test.lua'));
 execute(path.join(plugin, 'highlights.lua'), 'Highlights');
 execute(path.join(plugin, 'placement.lua'), 'Placement');
 execute(path.join(__dirname, 'highlights_test.lua'));
@@ -78,6 +80,8 @@ code("function LoadDesk()\n" + fs.readFileSync(path.join(plugin, 'desk.lua'), 'u
 execute(path.join(__dirname, 'desk_test.lua'));
 code("function LoadDeskChart()\n" + fs.readFileSync(path.join(plugin, 'deskchart.lua'), 'utf8') + "\nend");
 execute(path.join(__dirname, 'deskchart_test.lua'));
+code("function LoadRedesign()\n" + fs.readFileSync(path.join(plugin, 'redesign.lua'), 'utf8') + "\nend");
+execute(path.join(__dirname, 'redesign_test.lua'));
 code("function LoadFullScreen()" + String.fromCharCode(10) + fs.readFileSync(path.join(plugin, 'fullscreen.lua'), 'utf8') + String.fromCharCode(10) + "end");
 execute(path.join(__dirname, 'fullscreen_test.lua'));
 code("function LoadCoverCard()\n" + fs.readFileSync(path.join(plugin, 'covercard.lua'), 'utf8') + "\nend");
