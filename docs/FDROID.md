@@ -14,6 +14,11 @@ The seams are `PhotoTextRecognizer` (feature:notes), `QuoteLanguageIdentifier` (
 (core:wear) and `@ReleaseChecksAvailable` (core:common). Each flavor binds them in `app/src/play` or `app/src/foss`.
 The Play services half of the watch link lives in `core:wear-gms`, which only the play flavor and the watch app use.
 
+The F-Droid recipe removes `core/wear-gms`, `wear` and `app/src/play` from its build checkout before scanning.
+Its `prebuild` commands remove the corresponding project includes and Play-only dependency declarations. This
+keeps the source scanner free of the unused Google dependency without ignoring scanner findings. These changes
+apply only to F-Droid's checkout; normal GitHub builds keep their watch support.
+
 ## Building
 
 ```
@@ -37,7 +42,7 @@ Add `changelogs/<versionCode>.txt` for each release (500 characters at most).
 ## Submitting
 
 1. Tag a release that contains the foss flavor (for example `v0.97.2`, version code 10), and make sure
-   `fdroid/com.vayana.app.yml` names that tag, version and version code.
+   `fdroid/com.vayana.app.yml` names that tag's full commit hash, version and version code.
 2. Fork https://gitlab.com/fdroid/fdroiddata, copy `fdroid/com.vayana.app.yml` to `metadata/com.vayana.app.yml`, and
    check it with `fdroid lint com.vayana.app` and `fdroid build -v -l com.vayana.app` (fdroidserver).
 3. Open a merge request with the "App inclusion" template.

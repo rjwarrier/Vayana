@@ -1,8 +1,10 @@
-# F-Droid build recipe for Vayana. Submit it as metadata/com.vayana.app.yml in a merge request to
-# https://gitlab.com/fdroid/fdroiddata (see docs/FDROID.md). Builds the foss flavor: free software only.
+AntiFeatures:
+  NonFreeNet:
+    en-US: Optional Goodreads lookups and sync through GitHub.
 Categories:
-  - Reading
+  - Ebook Reader
 License: GPL-3.0-or-later
+AuthorName: Ranjith Jayadevan
 WebSite: https://ranjithj.in/vayana/
 SourceCode: https://github.com/rjwarrier/Vayana
 IssueTracker: https://github.com/rjwarrier/Vayana/issues
@@ -11,20 +13,23 @@ Donate: https://www.buymeacoffee.com/ranjithj
 
 AutoName: Vayana
 
-AntiFeatures:
-  NonFreeNet:
-    en-US: Optional Goodreads book details and quotes, and optional sync through a GitHub repository.
-
 RepoType: git
 Repo: https://github.com/rjwarrier/Vayana.git
 
 Builds:
   - versionName: 0.97.2
     versionCode: 10
-    commit: v0.97.2
+    commit: eb5a5e16d6f8eb0d86fc8cbe17e9dfafaf110989
     subdir: app
     gradle:
       - foss
+    rm:
+      - core/wear-gms
+      - wear
+      - app/src/play
+    prebuild:
+      - sed -i -e '/include(":core:wear-gms")/d' -e '/include(":wear")/d' ../settings.gradle.kts
+      - sed -i '/"playImplementation"/d' build.gradle.kts
     gradleprops:
       - vayana.abiSplits=false
 
