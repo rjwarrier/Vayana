@@ -1373,4 +1373,143 @@ function R.battery(model)
     return panel
 end
 
+-- About · Status: who Vayana is, whether all is well (details on demand), and one QR code to the guide,
+-- the source and support.
+-- model: version, tagline, description, status {ok, title, line}, rows {{label, value}}, details (bool),
+-- on_details, qr_url, qr_text, links {{id, label, callback}}, license, tabs, on_close, close_callback, on_closed.
+local function qrImage(url, side)
+    local ok, widget = pcall(function()
+        local QRWidget = require("ui/widget/qrwidget")
+        local w = QRWidget:new{ text = url, width = side, height = side }
+        w:getSize()
+        return w
+    end)
+    return ok and widget or nil
+end
+
+function R.about(model)
+    setup()
+    local ctx = { taps = {} }
+    local margin = px(56)
+    local inner = S.w - 2 * margin
+    local head = header(ctx, "Settings", "About · Status", {
+        button(ctx, "about-close", "", { icon = "close", icon_size = 36, height = 64, border = 0, pad = 14 }, model.on_close) })
+    local nav = tabBar(ctx, model.tabs)
+    -- Each layout attempt records its own taps; only the one shown keeps them.
+    local pctx = { taps = {} }
+
+    local function identity()
+        local mark = icon("vayana", px(70), { white = true }) or label("V", "serif", 56, WHITE)
+        local tile = box(mark, { width = px(112), height = px(112), bg = BLACK, radius = px(26) })
+        local text_w = inner - px(112) - px(28)
+        local name = label("Vayana", "serif", 48)
+        local pill = box(label("v" .. tostring(model.version or ""), "bold", 20), { border = px(2), radius = px(20),
+            height = px(40), pad = px(14) })
+        local title = HorizontalGroup:new{ align = "center", name, hspan(px(14)), pill }
+        local column = VerticalGroup:new{ align = "left", title, vspan(px(6)),
+            label(model.tagline or "", "sans", 24, MUTED, text_w) }
+        return HorizontalGroup:new{ align = "center", tile, hspan(px(28)), column }
+    end
+
+    local function statusCard()
+        local status = model.status or {}
+        local b = px(2)
+        local w = inner - 2 * b
+        local mark = icon(status.ok and "check" or "about", px(30))
+        local toggle = label(model.details and "Hide" or "Details", "bold", 22)
+        local text_w = w - 2 * px(24) - px(30) - 2 * px(14) - size(toggle).w
+        local texts = VerticalGroup:new{ align = "left", label(status.title or "", "bold", 26, BLACK, text_w),
+            label(status.line or "", "sans", 21, MUTED, text_w) }
+        local row = HorizontalGroup:new{ align = "center", hspan(px(24)), mark or hspan(px(30)), hspan(px(14)),
+            LeftContainer:new{ dimen = Geom:new{ w = text_w, h = px(84) }, texts }, hspan(px(14)), toggle }
+        local items = { tap(pctx, "about-details", LeftContainer:new{ dimen = Geom:new{ w = w, h = px(84) }, row }, model.on_details) }
+        if model.details then
+            items[#items + 1] = rect(w, 1)
+            for i, r in ipairs(model.rows or {}) do
+                if i > 1 then items[#items + 1] = HorizontalGroup:new{ hspan(px(24)), rect(w - 2 * px(24), 1, RULE) } end
+                local value = label(tostring(r[2] or r.value or ""), "bold", 22, BLACK, math.floor(w * 0.55))
+                local name = label(tostring(r[1] or r.label or ""), "sans", 22, MUTED, w - 2 * px(24) - size(value).w - px(16))
+                items[#items + 1] = HorizontalGroup:new{ align = "center", hspan(px(24)),
+                    LeftContainer:new{ dimen = Geom:new{ w = w - 2 * px(24) - size(value).w, h = px(58) }, name }, value }
+            end
+        end
+        return box(VerticalGroup:new(items), { border = b, radius = px(18) })
+    end
+
+    local function qrCard(side)
+        local pad = px(28)
+        local text_w = inner - 2 * pad - (side > 0 and side + px(32) or 0)
+        local column = VerticalGroup:new{ align = "left",
+            label(side > 0 and "SCAN WITH YOUR PHONE" or "ON THE WEB", "bold", 20, MUTED, text_w), vspan(px(10)),
+            para("Guide, source & support", "serif", 36, text_w, 2, { bg = PANEL }), vspan(px(10)),
+            para("Kindle setup guide, the source code, and ways to support Vayana.", "sans", 22, text_w, 2,
+                { color = MUTED, bg = PANEL }), vspan(px(10)),
+            label(model.qr_text or "", "bold", 24, BLACK, text_w) }
+        local row = HorizontalGroup:new{ align = "center" }
+        if side > 0 then
+            local code = qrImage(model.qr_url, side - 2 * px(12))
+            if code then
+                row[#row + 1] = box(code, { width = side, height = side, border = px(2), radius = px(12), bg = WHITE })
+                row[#row + 1] = hspan(px(32))
+            else
+                text_w = inner - 2 * pad
+            end
+        end
+        row[#row + 1] = column
+        return box(row, { width = inner, bg = PANEL, radius = px(20), pad = pad, pad_v = pad, align = "left" })
+    end
+
+    local function linksRow()
+        local links = model.links or {}
+        if #links == 0 then return nil end
+        local gap = px(14)
+        local w = math.floor((inner - (#links - 1) * gap) / #links)
+        local row = HorizontalGroup:new{ align = "center" }
+        for i, link in ipairs(links) do
+            if i > 1 then row[#row + 1] = hspan(gap) end
+            row[#row + 1] = button(pctx, link.id, link.label, { width = w, height = 64, radius = px(16), font = 22 }, link.callback)
+        end
+        return row
+    end
+
+    local foot = label(model.license or "", "sans", 21, MUTED, inner)
+    local gap, top = px(30), px(40)
+    local available = S.h - size(head).h - size(nav).h - top - size(foot).h - px(28) - gap
+    -- Short screens: a smaller code, then fewer description lines, then no links, then no code; with the
+    -- details open in landscape, the web card waits until they are hidden again.
+    local parts
+    for _, attempt in ipairs({ { 220, 3, true }, { 180, 2, true }, { 180, 2, false }, { 0, 1, false }, { -1, 0, false } }) do
+        pctx = { taps = {} }
+        parts = { identity() }
+        if attempt[2] > 0 and (model.description or "") ~= "" then
+            parts[#parts + 1] = para(model.description, "sans", 26, inner, attempt[2], { line_height = 0.3 })
+        end
+        parts[#parts + 1] = statusCard()
+        if attempt[1] >= 0 then parts[#parts + 1] = qrCard(px(attempt[1])) end
+        if attempt[3] then parts[#parts + 1] = linksRow() end
+        local total = (#parts - 1) * gap
+        for _, part in ipairs(parts) do total = total + size(part).h end
+        if total <= available or attempt[1] < 0 then break end
+        for _, part in ipairs(parts) do if part.free then part:free() end end
+    end
+    for id, callback in pairs(pctx.taps) do ctx.taps[id] = callback end
+    local filler = available
+    for i, part in ipairs(parts) do filler = filler - size(part).h - (i > 1 and gap or 0) end
+    local items = { head, vspan(top) }
+    for i, part in ipairs(parts) do
+        if i > 1 then items[#items + 1] = vspan(gap) end
+        items[#items + 1] = inset(part, margin)
+    end
+    items[#items + 1] = vspan(math.max(0, filler) + gap)
+    items[#items + 1] = CenterContainer:new{ dimen = Geom:new{ w = S.w, h = size(foot).h }, foot }
+    items[#items + 1] = vspan(px(28))
+    items[#items + 1] = nav
+    local body = VerticalGroup:new(items)
+    body.align = "left"
+    local page = R.Page:new{ content = body, close_callback = model.close_callback, on_closed = model.on_closed,
+        live_tab = ctx.live_tab, live_tab_width = ctx.live_tab_width }
+    page.taps = ctx.taps
+    return page
+end
+
 return R

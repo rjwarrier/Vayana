@@ -986,7 +986,77 @@ function Vayana:aboutInfo()
         auto = self:autoEnabled(), prefetch = self:prefetchEnabled() }
 end
 
+-- The redesigned About page. It opens over whatever is on screen (a Vayana page or the book) and
+-- closing it shows that again.
+function Vayana:aboutPage()
+    local Redesign=self:redesignModule()
+    if not Redesign or not Redesign.about or self:classicLayout() then return false end
+    if self.close_about then self.close_about() end
+    local info=self:aboutInfo()
+    local model_info=About.model(info)
+    local below_panel,below_page=self.live_panel,self.vayana_page
+    local panel,page_ref
+    local function close() if panel then UIManager:close(panel);panel=nil end end
+    local function qr(title,url)
+        return function()
+            local QRMessage=require("ui/widget/qrmessage")
+            UIManager:show(QRMessage:new{text=url})
+        end
+    end
+    -- Leaving for another Vayana page: close About first, then the page that opens closes the rest.
+    local function leave(run) return function() close();run() end end
+    local sync_label=self:librarySyncLabel()
+    local model={
+        version=info.version,
+        tagline="for Kindle · From the Labs of RJ",
+        description="Your Vayana library on Kindle, with reading position and time kept in step with the Android app.",
+        status=About.status(info),rows=model_info.rows,details=self.about_details==true,
+        on_details=function()
+            self.about_details=not self.about_details
+            close();self:aboutPage()
+        end,
+        qr_url=About.WEBSITE,qr_text=About.WEBSITE_TEXT,
+        links={{id="about-source",label="Source code",callback=qr("Source code",About.SOURCE)},
+            {id="about-guide",label="Kindle guide",callback=qr("Kindle guide",About.GUIDE)},
+            {id="about-support",label="Support",callback=qr("Support development",About.SUPPORT)}},
+        license="GNU GPL v3 or later · Vibe coded · Made in India",
+        on_close=function() close() end,
+        tabs={
+            {id="desk",label="Desk",icon="desk",callback=leave(function()self:showDesk()end)},
+            {id="library",label="Library",icon="library",callback=leave(function()self:browse()end)},
+            {id="sync",label=sync_label,icon="sync",busy=sync_label~="Sync",callback=function()self:syncLibrary()end},
+            {id="settings",label="Settings",icon="settings",current=true,callback=function()
+                -- Back to Settings: the page below, or a new one over the book.
+                close()
+                if below_page~="settings" then self:settingsPage("about",1) end
+            end},
+        },
+    }
+    model.on_closed=function()
+        if self.close_about==close then self.close_about=nil end
+        if self.live_panel==page_ref then
+            self.live_panel=below_panel
+            self.vayana_page=below_page
+            -- Closed over the book: reading starts again.
+            if not below_panel then self:onReadingResumed() end
+        end
+    end
+    local ok,page=pcall(Redesign.about,model)
+    if not ok or not page then
+        self:logError("About page failed: "..tostring(page))
+        return false
+    end
+    self:onReadingPaused()
+    panel,page_ref=page,page
+    self.close_about=close
+    self.live_panel=page
+    self.vayana_page="about"
+    UIManager:show(page)
+    return true
+end
+
 function Vayana:about()
+    if self:aboutPage() then return end
     self:onReadingPaused()
     local ButtonDialog = require("ui/widget/buttondialog")
     local panel
@@ -2097,6 +2167,7 @@ function Vayana:cachedLibrary()
 end
 
 function Vayana:browse()
+    if self.close_about then self.close_about() end
     -- No library yet: sync first, over whatever page is open, so KOReader's screen never shows.
     local books = self:cachedLibrary()
     if not books then self.vayana_page = self.vayana_page or "library"; self:refresh(); return end
@@ -2113,6 +2184,7 @@ function Vayana:browse()
 end
 
 function Vayana:showDesk()
+    if self.close_about then self.close_about() end
     if self.close_battery then self.close_battery();self.close_battery=nil end
     if self.close_details then self.close_details()end
     if self.close_settings then self.close_settings()end

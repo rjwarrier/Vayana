@@ -481,4 +481,46 @@ do
  print("PASS: Battery page fits portrait and landscape, with or without data, and routes its taps")
 end
 
+-- About · Status: the real Vayana mark on a black tile, status with details on demand, a QR code.
+do
+ local qr_made={}
+ stub("ui/widget/qrwidget",(function()local Q=class(Image);local new=Q.new
+  Q.new=function(c,o)qr_made[#qr_made+1]=o.text;return new(c,o)end;return Q end)())
+ local hits={}
+ local function hit(name)return function()hits[#hits+1]=name end end
+ local function aboutModel(details)
+  return {version="0.95-preview",tagline="for Kindle · From the Labs of RJ",
+   description="Your Vayana library on Kindle, with reading position and time kept in step with the Android app.",
+   status={ok=true,title="All good",line="Connected · syncing every 1 min"},details=details,on_details=hit("details"),
+   rows={{"KOReader","2026.07.2-362"},{"EPUB position sync","Supported"},{"Companion check","Passed"},{"Connection","Connected"},
+    {"Device name","SabreKindle"},{"Automatic sync","On, every 1 min"},{"Background downloads","On"}},
+   qr_url="https://ranjithj.in/vayana/",qr_text="ranjithj.in/vayana",
+   links={{id="about-source",label="Source code",callback=hit("source")},{id="about-guide",label="Kindle guide",callback=hit("guide")},
+    {id="about-support",label="Support",callback=hit("support")}},
+   license="GNU GPL v3 or later · Vibe coded · Made in India",on_close=hit("close"),
+   tabs={{id="desk",label="Desk",icon="desk",callback=hit("desk")},{id="library",label="Library",icon="library",callback=hit("library")},
+    {id="sync",label="Sync",icon="sync",callback=hit("sync")},{id="settings",label="Settings",icon="settings",current=true,callback=hit("settings")}}}
+ end
+ local page=R.about(aboutModel(false));checkFits(page,"About portrait")
+ assert(qr_made[#qr_made]=="https://ranjithj.in/vayana/","About has no QR code for the website")
+ -- The app mark sits on a black 112px tile (icons load only on the Kindle, from the plugin folder).
+ local found=false
+ local function walk(w)if type(w)~="table" or found then return end
+  if w.background==0 and w.width==112 and w.height==112 then found=true return end
+  for _,c in ipairs(w)do walk(c)end end
+ walk(page);assert(found,"About has no black tile for the Vayana mark")
+ for _,id in ipairs({"about-close","about-details","about-source","about-guide","about-support","tab-desk","tab-library","tab-sync"})do
+  assert(page.taps[id],"About lost "..id);page.taps[id]()end
+ assert(table.concat(hits,",")=="close,details,source,guide,support,desk,library,sync",table.concat(hits,","))
+ assert(not page.taps["tab-settings"])
+ page=R.about(aboutModel(true));checkFits(page,"About with details")
+ assert(page.taps["about-details"])
+ W,H=1448,1072
+ page=R.about(aboutModel(false));checkFits(page,"About landscape")
+ page=R.about(aboutModel(true));checkFits(page,"About landscape with details")
+ assert(page.taps["about-close"] and page.taps["about-details"] and page.taps["tab-desk"])
+ W,H=1072,1448
+ print("PASS: About page shows the Vayana mark, status and details, a QR code and links, and fits both ways")
+end
+
 for name,value in pairs(saved)do package.loaded[name]=value end

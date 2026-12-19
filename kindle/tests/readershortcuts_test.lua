@@ -382,6 +382,36 @@ do
 end
 print("PASS: dialogs over Vayana pages keep reading paused, and a first Library sync keeps the page")
 
+-- About opens over whatever is on screen; closing it gives that back (a page, or the book).
+do
+ local model
+ local fake={about=function(m)model=m;return {taps={}}end}
+ local saved_settings=reader.settings
+ reader.settings={readSetting=function(_,_,default)return default end,saveSetting=function()end,flush=function()end}
+ reader.redesign_class=fake
+ local saved_resumed=reader.onReadingResumed
+ local resumes=0
+ reader.onReadingResumed=function()resumes=resumes+1 end
+ -- Over the book.
+ reader.live_panel,reader.vayana_page=nil,nil
+ reader:about()
+ assert(model and model.status and model.qr_url:find("ranjithj.in/vayana",1,true) and #model.links==3,"About page model incomplete")
+ assert(reader.vayana_page=="about" and reader.live_panel~=nil)
+ model.on_close();model.on_closed()
+ assert(reader.live_panel==nil and reader.vayana_page==nil and resumes==1,"Closing About over the book did not resume reading")
+ -- Over Library: the page comes back and reading stays paused.
+ local library_page={}
+ reader.live_panel,reader.vayana_page=library_page,"library"
+ reader:about();model.on_close();model.on_closed()
+ assert(reader.live_panel==library_page and reader.vayana_page=="library" and resumes==1,"About did not give Library back")
+ -- Details toggle redraws About with the rows shown.
+ reader:about();assert(model.details==false);model.on_details();assert(model.details==true)
+ model.on_close();model.on_closed();reader.about_details=nil
+ reader.redesign_class,reader.settings,reader.onReadingResumed=nil,saved_settings,saved_resumed
+ reader.live_panel,reader.vayana_page=nil,nil
+end
+print("PASS: About opens over the page or book and gives it back when closed")
+
 -- Sync now outside a Vayana book refreshes the library.
 calls={}
 reader:syncNow()

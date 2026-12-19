@@ -3,7 +3,25 @@ local A = {
     SOURCE = "https://github.com/rjwarrier/Vayana",
     GUIDE = "https://github.com/rjwarrier/Vayana/blob/main/kindle/README.md",
     SUPPORT = "https://www.buymeacoffee.com/ranjithj",
+    -- One page with the guide, the source and support: the QR code on the About page.
+    WEBSITE = "https://ranjithj.in/vayana/",
+    WEBSITE_TEXT = "ranjithj.in/vayana",
 }
+
+-- The one-line summary on the About page: all good, or the first thing that needs attention.
+function A.status(info)
+    local sync = info.auto and ("syncing every " .. tostring(info.interval) .. " min") or "automatic sync off"
+    if info.connection == "none" then
+        return { ok = false, title = "Not set up yet", line = "Open Settings · Connection to connect your library" }
+    elseif info.connection == "locked" then
+        return { ok = false, title = "Connection locked", line = "Enter your password on the next sync · " .. sync }
+    elseif not info.cfi then
+        return { ok = false, title = "EPUB positions not synced", line = "This KOReader cannot place EPUB positions · " .. sync }
+    elseif not info.checked then
+        return { ok = false, title = "Companion check not run", line = "Connected · " .. sync }
+    end
+    return { ok = true, title = "All good", line = "Connected · " .. sync }
+end
 
 -- info: version, koreader, cfi (bool), checked (bool), connection ("connected"|"locked"|"none"),
 -- device, interval (minutes), auto (bool), prefetch (bool)

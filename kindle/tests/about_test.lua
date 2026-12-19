@@ -19,3 +19,16 @@ assert(model.title=="Vayana" and model.subtitle=="for Kindle  ·  v1.0" and #mod
 assert(model.rows[3][1]=="Companion check" and model.rows[3][2]=="Not run for this version")
 assert(model.rows[6][2]=="On, every 5 min" and model.rows[7][2]=="On" and model.license:find("GPL",1,true))
 print("PASS: about model sections and rows")
+-- The About page's one-line status: all good, or the first thing to fix.
+local function status(over)
+ local info={cfi=true,checked=true,connection="connected",interval=1,auto=true}
+ for k,v in pairs(over or {})do info[k]=v end
+ return About.status(info)
+end
+local st=status();assert(st.ok and st.title=="All good" and st.line=="Connected · syncing every 1 min",st.line)
+assert(status{auto=false}.line=="Connected · automatic sync off")
+assert(not status{connection="none"}.ok and status{connection="none"}.title=="Not set up yet")
+assert(status{connection="locked"}.title=="Connection locked")
+assert(status{cfi=false}.title=="EPUB positions not synced" and status{checked=false}.title=="Companion check not run")
+assert(About.WEBSITE:find("ranjithj.in/vayana",1,true) and About.WEBSITE_TEXT=="ranjithj.in/vayana")
+print("PASS: about status summary names the first problem, or all good")

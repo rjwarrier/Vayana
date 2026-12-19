@@ -2,6 +2,12 @@
 
 ## Book details, in-book menu, Read next queue and line chart, 0.95 preview
 
+- **About page, redesigned.**
+  - Opens from Settings · About, from Library, and from the in-book menu, over whatever is on screen; closing it gives that page (or the book) back.
+  - Vayana's own app mark, in white on a black tile, with the version.
+  - One status line: All good, or the first thing that needs attention (not set up, locked, no EPUB positions, check not run). Details shows the full list.
+  - A QR code to ranjithj.in/vayana for the guide, the source and support, plus Source code, Kindle guide and Support buttons that show their own QR codes.
+  - On short screens the code shrinks, then the links go; with Details open in landscape the web card waits until Details is hidden.
 - **Desk scrolls.**
   - The header and the tab bar stay put; the part between them scrolls.
   - Nothing is dropped for space any more: Continue reading, the totals, the chart and Read next always show, in landscape too.
