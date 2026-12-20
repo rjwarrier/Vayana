@@ -8,6 +8,40 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class DeskReadingWeekTest {
+    @Test fun sourceTotalsCombineVayanaReadingAndListeningAndKeepKelviSeparate() {
+        val start = midnight(today)
+        val reading = session(start, start + 60_000, 60).copy(syncId = "reader")
+        val listening = session(start + 60_000, start + 180_000, 120).copy(syncId = "reader-tts", listenedSeconds = 120)
+        val kelvi = session(start + 180_000, start + 420_000, 240).copy(syncId = "kelvi-source-session-1", listenedSeconds = 240)
+        val excluded = deskReadingWeek(listOf(reading, listening, kelvi), today, zone, includeKelvi = false).last()
+        val included = deskReadingWeek(listOf(reading, listening, kelvi), today, zone, includeKelvi = true).last()
+        assertEquals(3, excluded.vayanaMinutes)
+        assertEquals(4, excluded.kelviMinutes)
+        assertEquals(3, excluded.minutes)
+        assertEquals(7, included.minutes)
+        assertEquals(included.vayanaMinutes, excluded.vayanaMinutes)
+        assertEquals(included.kelviMinutes, excluded.kelviMinutes)
+    }
+    @Test fun kelviTimeCanBeExcludedWithoutRemovingSessionsOrOtherListening() {
+        val start = midnight(today)
+        val kelvi = session(start - 60_000, start + 120_000, 180).copy(syncId = "kelvi-other-device-session-7", listenedSeconds = 180)
+        val reader = session(start + 180_000, start + 240_000, 60).copy(syncId = "reader", listenedSeconds = 60)
+        val rows = listOf(kelvi, reader)
+        val included = deskReadingWeek(rows, today, zone)
+        val excluded = deskReadingWeek(rows, today, zone, includeKelvi = false)
+        assertEquals(180L, included.last().seconds)
+        assertEquals(60L, included[5].seconds)
+        assertEquals(60L, excluded.last().seconds)
+        assertEquals(0L, excluded[5].seconds)
+        // Source rows stay visible even when Kelvi does not contribute to the goal total.
+        assertEquals(60L, excluded.last().vayanaSeconds)
+        assertEquals(120L, excluded.last().kelviSeconds)
+        assertEquals(60L, excluded[5].kelviSeconds)
+        assertEquals(included.map { it.vayanaSeconds }, excluded.map { it.vayanaSeconds })
+        assertEquals(included.map { it.kelviSeconds }, excluded.map { it.kelviSeconds })
+        assertEquals(2, rows.size)
+        assertEquals(included, deskReadingWeek(rows, today, zone, includeKelvi = true))
+    }
     private val zone = ZoneId.of("Asia/Kolkata")
     private val today = LocalDate.of(2026, 11, 29)
     private fun midnight(date: LocalDate, zone: ZoneId = this.zone) = date.atStartOfDay(zone).toInstant().toEpochMilli()

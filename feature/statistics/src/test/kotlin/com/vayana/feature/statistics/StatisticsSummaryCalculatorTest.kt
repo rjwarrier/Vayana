@@ -15,6 +15,28 @@ import kotlin.test.assertEquals
 import kotlin.test.assertSame
 
 class StatisticsSummaryCalculatorTest {
+    @Test fun kelviPreferenceRecalculatesDailyTotalsWhilePreservingLifetimeHistory() {
+        val today = LocalDate.of(2026, 12, 15)
+        val zone = ZoneId.of("Asia/Kolkata")
+        val start = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val sessions = listOf(
+            ReadingSession(1, "reading", 1, start, start + 600_000, 600),
+            ReadingSession(2, "kelvi-source-session-2", 2, start + 600_000, start + 1_800_000, 1200, listenedSeconds = 1200),
+        )
+        val calculator = StatisticsSummaryCalculator()
+        fun summary(include: Boolean) = calculator.calculate(emptyList(), emptyList(), emptyList(), sessions,
+            emptyList(), 30, 12, .95f, DayOfWeek.MONDAY, zone, today, includeKelviInDailyTime = include)
+        val included = summary(true)
+        val excluded = summary(false)
+        assertEquals(30, included.todayReadingMinutes)
+        assertEquals(10, excluded.todayReadingMinutes)
+        assertEquals(0, excluded.todayListeningMinutes)
+        assertEquals(10, excluded.dailyReadingMinutes.single { it.date == today }.minutes)
+        assertEquals(10, excluded.recentWeekReadingMinutes)
+        assertEquals(1800L, excluded.totalReadingSeconds)
+        assertEquals(2, excluded.sessionCount)
+        assertEquals(included.todayReadingMinutes, summary(true).todayReadingMinutes)
+    }
     @Test fun listeningAndReadingShareTheDailyGoalWithoutCountingAudioTwice() {
         val today = LocalDate.of(2026, 12, 10)
         val zone = ZoneId.of("Asia/Kolkata")

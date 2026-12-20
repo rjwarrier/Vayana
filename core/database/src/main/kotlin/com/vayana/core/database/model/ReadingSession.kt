@@ -18,3 +18,8 @@ data class ReadingSession(
     val deviceName: String? = null,
     val listenedSeconds: Long = 0L,
 )
+
+/** Kelvi's importer reserves this prefix; it survives backups and cross-device sync. */
+val ReadingSession.isKelviSession: Boolean get() = syncId.startsWith("kelvi-")
+
+fun ReadingSession.countsTowardDailyTime(includeKelvi: Boolean): Boolean = includeKelvi || !isKelviSession

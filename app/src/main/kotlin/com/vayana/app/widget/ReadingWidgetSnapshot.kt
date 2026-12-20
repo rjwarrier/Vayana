@@ -2,6 +2,7 @@ package com.vayana.app.widget
 
 import com.vayana.core.database.model.Book
 import com.vayana.core.database.model.ReadingSession
+import com.vayana.core.database.model.countsTowardDailyTime
 import com.vayana.core.database.model.hasStartedReading
 import com.vayana.core.database.model.usesAutomaticCompletionThreshold
 import com.vayana.core.database.model.isActiveForReading
@@ -32,6 +33,7 @@ internal fun readingWidgetTime(
     zone: ZoneId,
     firstDay: DayOfWeek,
     installedOn: LocalDate,
+    includeKelvi: Boolean = true,
 ): ReadingWidgetTime {
     val start = today.minusDays(ReadingWidgetHistoryDays - 1)
     val boundaries = List(ReadingWidgetHistoryDays.toInt() + 1) { offset ->
@@ -39,7 +41,7 @@ internal fun readingWidgetTime(
     }
     val seconds = LongArray(boundaries.lastIndex)
     for (session in sessions) {
-        if (session.durationSeconds < MinCountedSessionSeconds ||
+        if (!session.countsTowardDailyTime(includeKelvi) || session.durationSeconds < MinCountedSessionSeconds ||
             session.endedAt <= boundaries.first() || session.startedAt >= boundaries.last()
         ) continue
 

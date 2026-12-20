@@ -94,4 +94,7 @@
     <string name="desk_show_read_next">Show Read next</string>
     <string name="desk_read_next_count">Read next recommendations</string>
     <string name="desk_read_next_count_summary">Number of books shown on the reading desk (1–5).</string>
+    <string name="desk_chart_split_heading">%1$s · Minutes</string>
+    <string name="desk_chart_split_description">Reading time in minutes. Solid line: Vayana reading and listening. Dashed line: Kelvi. Each point is labeled with its minutes.</string>
+    <string name="desk_goal_progress_vayana">Vayana goal: %1$d / %2$d min</string>
 </resources>

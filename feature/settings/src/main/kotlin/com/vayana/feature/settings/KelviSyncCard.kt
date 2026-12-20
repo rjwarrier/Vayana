@@ -31,9 +31,13 @@ import java.text.DateFormat
 import java.util.Date
 import javax.inject.Inject
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 
 @HiltViewModel
-internal class KelviSyncViewModel @Inject constructor(private val sync: KelviSync) : ViewModel() {
+internal class KelviSyncViewModel @Inject constructor(private val sync: KelviSync,
+    availability: com.vayana.core.kelvi.KelviAvailability) : ViewModel() {
+    val installed = availability.installed.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val status = sync.status
     val details = sync.details
     fun refresh() { viewModelScope.launch { sync.syncNow() } }
@@ -41,6 +45,8 @@ internal class KelviSyncViewModel @Inject constructor(private val sync: KelviSyn
 
 @Composable
 internal fun KelviSyncCard(viewModel: KelviSyncViewModel = hiltViewModel()) {
+    val installed by viewModel.installed.collectAsStateWithLifecycle()
+    if (!installed) return
     val status by viewModel.status.collectAsStateWithLifecycle()
     val details by viewModel.details.collectAsStateWithLifecycle()
     val context = LocalContext.current
