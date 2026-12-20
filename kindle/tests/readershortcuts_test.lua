@@ -88,7 +88,8 @@ do
  assert(model.note=="2 unsent" and model.primary.text=="Sync now" and model.primary.icon=="sync")
  local grid={};for _,item in ipairs(model.grid)do grid[#grid+1]=item.text end
  local device={};for _,item in ipairs(model.device)do device[#device+1]=item.text end
- assert(table.concat(grid,",")=="Vayana library,Resume cloud position,Vayana settings",table.concat(grid,","))
+ assert(table.concat(grid,",")=="Vayana library,Resume cloud position,Contents,Bookmarks,Go to page,Search,Vayana settings",table.concat(grid,","))
+ assert(model.grid[3].icon=="list" and model.grid[4].icon=="bookmark" and model.grid[5].icon=="goto" and model.grid[6].icon=="search")
  assert(table.concat(device,",")=="Exit KOReader,Screenshot,Light on" or table.concat(device,",")=="Exit KOReader,Screenshot,Light off",
   table.concat(device,","))
  -- A button closes the card, resumes reading, then acts.
@@ -98,8 +99,27 @@ do
  model.on_close();assert(resumed==2)
  local saved_page,opened=reader.settingsPage
  reader.settingsPage=function(_,section)opened=section end
- reader:quickPanel();model.grid[3].callback();assert(opened=="connection" and resumed==3,"Vayana settings did not open the Settings page")
+ reader:quickPanel();model.grid[7].callback();assert(opened=="connection" and resumed==3,"Vayana settings did not open the Settings page")
  reader.settingsPage=saved_page
+ -- Contents, Bookmarks, Go to page and Search send the reader's own events once the card has gone.
+ do
+  local saved_tick,saved_handle=UIManager.nextTick,reader.ui.handleEvent
+  local later,sent={},{}
+  UIManager.nextTick=function(_,fn)later[#later+1]=fn end
+  reader.ui.handleEvent=function(_,event)sent[#sent+1]=event.name or event[1] end
+  for i,expected in ipairs({"ShowToc","ShowBookmark","ShowGotoDialog","ShowFulltextSearchInput"})do
+   reader:quickPanel();local item=model.grid[i+2]
+   item.callback()
+   assert(#sent==i-1,"the view opened with the menu still showing")
+   later[#later]()
+   assert(sent[i]==expected,item.text.." sent "..tostring(sent[i]))
+  end
+  UIManager.nextTick,reader.ui.handleEvent=saved_tick,saved_handle
+ end
+ -- Over Desk the book's views are left out: they would open under the page.
+ reader.live_panel={};reader:quickPanel()
+ for _,item in ipairs(model.grid)do assert(item.text~="Contents" and item.text~="Bookmarks","book views offered over Desk")end
+ reader.live_panel=nil
  -- Not a Vayana book: Sync library is the main button and there is no synced page.
  binding=nil;reader:quickPanel()
  assert(model.primary.text=="Sync library" and #model.stats==2 and model.subtitle=="Not opened from the Vayana library")

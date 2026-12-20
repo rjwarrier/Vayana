@@ -395,7 +395,7 @@ function Vayana:offerCornerShortcut()
     self.settings:flush()
     UIManager:show(ConfirmBox:new{
         text = "Open Vayana while reading by holding the top-right corner of the page?\n\n"
-            .. "It shows Sync now, the Vayana library, Vayana settings, Screenshot and Exit KOReader. Vayana library and Sync with Vayana are also at the top "
+            .. "It shows Sync now, the book's contents and bookmarks, the Vayana library, Vayana settings, Screenshot and Exit KOReader. Vayana library and Sync with Vayana are also at the top "
             .. "of the reader's ☰ menu.\n\nChange this later under Vayana → Hold top-right corner opens Vayana.",
         ok_text = "Turn on", cancel_text = "Not now",
         ok_callback = function()
@@ -478,6 +478,17 @@ function Vayana:quickPanel()
         -- In the background: the page underneath (Desk) stays, and its Sync tab shows the progress.
         buttons[#buttons + 1] = { { text = "Sync library", callback = action(function() self:syncLibrary() end) } }
     end
+    if reading and not over_page then
+        -- KOReader's own book views, so the chapter list and bookmarks no longer need the ☰ menu.
+        buttons[#buttons + 1] = {
+            { text = "Contents", callback = action(function() self:openReaderView("ShowToc") end) },
+            { text = "Bookmarks", callback = action(function() self:openReaderView("ShowBookmark") end) },
+        }
+        buttons[#buttons + 1] = {
+            { text = "Go to page", callback = action(function() self:openReaderView("ShowGotoDialog") end) },
+            { text = "Search", callback = action(function() self:openReaderView("ShowFulltextSearchInput") end) },
+        }
+    end
     buttons[#buttons + 1] = {
         { text = "Vayana settings", callback = action(function() self:showSettingsMenu() end) },
         { text = "Screenshot", callback = action(function() self:takeScreenshot() end) },
@@ -502,7 +513,8 @@ local function quickKey(text)return (text=="Light on" or text=="Light off") and 
 
 local MENU_ICONS={["Sync now"]="sync",["Sync library"]="sync",["Resume cloud position"]="download",
     ["Sync status"]="clock",["Vayana library"]="library",["Vayana settings"]="settings",
-    Screenshot="screenshot",["Light off"]="light",["Light on"]="light",["Exit KOReader"]="exit"}
+    Screenshot="screenshot",["Light off"]="light",["Light on"]="light",["Exit KOReader"]="exit",
+    Contents="list",Bookmarks="bookmark",["Go to page"]="goto",Search="search"}
 local DEVICE_KEYS={Screenshot=true,["Light off"]=true,["Light on"]=true,["Exit KOReader"]=true}
 
 -- The redesigned in-book menu: the quick panel's buttons, in the order (and with the hidden ones)
@@ -563,6 +575,14 @@ function Vayana:inBookMenu(binding,reading,rows,resume,remember)
     remember(built)
     UIManager:show(built)
     return built
+end
+
+-- Opens one of the reader's own views (table of contents, bookmarks, go to page, search), the same
+-- event its ☰ menu sends, once the menu card has gone from the screen.
+function Vayana:openReaderView(name)
+    UIManager:nextTick(function()
+        if self.ui and self.ui.document then self.ui:handleEvent(Event:new(name)) end
+    end)
 end
 
 -- KOReader's own screenshot, once the panel has gone from the screen; saved where KOReader saves them.
@@ -2834,7 +2854,8 @@ function Vayana:idleSyncText()
     return "Synced"
 end
 
-local QUICK_BUTTONS={"Sync now","Resume cloud position","Sync status","Sync library","Vayana settings",
+local QUICK_BUTTONS={"Sync now","Resume cloud position","Sync status","Sync library",
+    "Contents","Bookmarks","Go to page","Search","Vayana settings",
     "Screenshot","Light","Exit KOReader","Vayana library"}
 
 function Vayana:customizeQuickButtons(rows)

@@ -38,6 +38,7 @@
   - **Page strip:** current page, last synced page and last sync time, with any pending sync work under it.
   - **Sync now:** one main button, or **Sync library** for a book not opened from Vayana.
   - **Buttons:** Resume cloud position, Sync status, Vayana library and Vayana settings. Vayana settings now opens the Settings page, which returns to the book.
+  - **Book views:** Contents (the chapter list), Bookmarks, Go to page and Search open KOReader's own views straight from the card, without going through the ☰ menu. Like the other buttons, each can be hidden or moved in Customization.
   - **Bottom row:** Screenshot, Light on/off and Exit KOReader.
   - **Your choices:** the order and hidden buttons from Customization still apply.
   - **Closing:** ✕, Back, or a tap outside the card returns to the book.
