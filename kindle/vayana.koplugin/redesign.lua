@@ -567,9 +567,16 @@ function R.desk(model)
     local ctx = { taps = {} }
     local margin = px(56)
     local inner = S.w - 2 * margin
-    local head = header(ctx, "Vayana", model.subtitle, {
-        button(ctx, "desk-sync", model.sync_text, { icon = "sync", height = 64, font = 24, max_text = px(300) }, model.on_sync_status),
-        button(ctx, "desk-close", "", { icon = "close", icon_size = 36, height = 64, border = 0, pad = 14 }, model.on_close) })
+    local tools = {}
+    if model.battery_text then
+        tools[#tools + 1] = button(ctx, "desk-battery", model.battery_text,
+            { filled = true, height = 64, font = 24 }, model.on_battery)
+    end
+    tools[#tools + 1] = button(ctx, "desk-sync", model.sync_text,
+        { icon = "sync", height = 64, font = 24, max_text = px(300) }, model.on_sync_status)
+    tools[#tools + 1] = button(ctx, "desk-close", "",
+        { icon = "close", icon_size = 36, height = 64, border = 0, pad = 14 }, model.on_close)
+    local head = header(ctx, "Vayana", model.subtitle, tools)
     local nav = tabBar(ctx, model.tabs)
     local gap, top = px(26), px(30)
     local available = S.h - size(head).h - size(nav).h - top - px(8)

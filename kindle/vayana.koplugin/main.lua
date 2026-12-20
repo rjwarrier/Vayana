@@ -250,12 +250,18 @@ function Vayana:batteryPage()
         return
     end
     if self.vayana_page~="battery" then self.battery_return=self.vayana_page end
+    if self.close_desk then self.close_desk() end
     if self.close_settings then self.close_settings() end
     self.vayana_page="battery"
     self:onReadingPaused()
     local panel
     local function close() if panel then UIManager:close(panel);panel=nil end end
     local function goBack()
+        if self.battery_return=="desk" then
+            self.battery_return=nil
+            self:showDesk()
+            return
+        end
         -- Back to Settings, which still returns to where it was opened from.
         self.vayana_page="settings"
         self:settingsPage("display",1)
@@ -277,7 +283,7 @@ function Vayana:batteryPage()
         close_callback=function() panel=nil;goBack() end,
         on_clear=function()
             UIManager:show(ConfirmBox:new{text="Clear the battery history on this Kindle? Vayana starts learning again from now.",
-                ok_text="Clear",ok_callback=function() self:clearBatteryHistory();close();self.vayana_page=nil;self:batteryPage() end})
+                ok_text="Clear",ok_callback=function() self:clearBatteryHistory();close();self:batteryPage() end})
         end,
         tabs={
             {id="desk",label="Desk",icon="desk",callback=leave(function()self:showDesk()end)},

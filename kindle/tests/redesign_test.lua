@@ -123,10 +123,12 @@ local function model(over)
  for k,v in pairs(over or {})do m[k]=v end
  return m
 end
-local page,shown_sections=R.desk(model())
+local page,shown_sections=R.desk(model{battery_text="100%",on_battery=function()events.battery=true end})
 checkFits(page,"Desk portrait")
 assert(shown_sections.stats and shown_sections.chart and shown_sections.queue,"Desk dropped a section on the Paperwhite screen")
-assert(ids(page)=="chart-bars,chart-line,desk-close,desk-current,desk-next-1,desk-next-2,desk-queue,desk-resume,desk-sync,tab-library,tab-settings,tab-sync",ids(page))
+assert(ids(page)=="chart-bars,chart-line,desk-battery,desk-close,desk-current,desk-next-1,desk-next-2,desk-queue,desk-resume,desk-sync,tab-library,tab-settings,tab-sync",ids(page))
+page.taps["desk-battery"]();assert(events.battery,"Battery chip did not open battery stats")
+checkFits(R.desk(model{battery_text="100%",sync_text="Syncing library and reading history"}),"Desk battery and long sync status")
 page.taps["desk-resume"]();page.taps["desk-next-2"]();page.taps["tab-sync"]();page.taps["desk-sync"]();page.taps["desk-close"]()
 assert(events.open and events.next==2 and events.sync and events.status and events.close)
 assert(page.key_events.Close and page.ges_events.Swipe and page.covers_fullscreen)
@@ -209,6 +211,7 @@ print("PASS: Desk chart switches between bars and a line in place; Details sits 
 local desk=LoadDesk()
 local calls={}
 local controller={bindings={},redesign_class=R,bookPath=function(_,b)return b.syncId end,
+ batteryNow=function()return {p=81}end,batteryPage=function()calls.battery=true end,
  isDownloaded=function(_,p)return p=="reading" end,
  deskReadingStats=function()return {today=1200,session=300,days={{label="Mon",seconds=1200},{label="Tue"},{label="Wed",seconds=600}}}end,
  lastSyncText=function()return "Last sync 12:30" end,statusSync=function()return "" end,
@@ -222,6 +225,7 @@ local books={{syncId="reading",title="Current book",author="Writer",format="EPUB
  {syncId="q",title="Next book",format="EPUB",readNextAddedAt=30,readingPercent=0}}
 desk.show(controller,books,Library);page=shown[#shown]
 assert(page.taps and page.taps["desk-resume"],"desk.lua did not use the redesign")
+page.taps["desk-battery"]();assert(calls.battery,"Desk did not route the battery chip to battery stats")
 local sync_button_text
 page.taps["desk-resume"]();assert(calls.open=="reading" and calls.ready)
 local before=#closed;calls.ready();assert(#closed==before+1,"Desk did not close once the reader was ready")

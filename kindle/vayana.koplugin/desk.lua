@@ -120,7 +120,10 @@ function D.show(controller, books, library, memo)
         local function syncTab()
             if controller.syncLibrary then controller:syncLibrary() else controller:refresh() end
         end
+        local battery=controller.batteryNow and controller:batteryNow()
         local model={subtitle="Desk · on this Kindle",sync_text=sync_text,
+            battery_text=battery and (battery.p.."%") or "–%",
+            on_battery=controller.batteryPage and function()controller:batteryPage()end or nil,
             -- The sync menu opens over Desk: closing Desk first would leave KOReader's file browser behind it.
             on_sync_status=function()controller:quickPanel()end,
             on_close=function()close(true)end,close_callback=resume,hero=hero,
