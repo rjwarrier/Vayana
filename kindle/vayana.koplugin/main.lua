@@ -23,6 +23,8 @@ local Home = dofile(directory .. "/home.lua")
 local Desk
 local AutoSync = dofile(directory .. "/autosync.lua")
 local ReadingTime = dofile(directory .. "/readingtime.lua")
+local Goal = dofile(directory .. "/goal.lua")
+local HighlightList = dofile(directory .. "/highlightlist.lua")
 local DeskHistory = dofile(directory .. "/deskhistory.lua")
 local Battery = dofile(directory .. "/battery.lua")
 -- The page layouts (redesign.lua), loaded once: parsing it on every page open is slow on a Kindle.
@@ -60,6 +62,9 @@ local parts_cleaned = false
 local library_cache
 -- Shared in process by the file manager and reader plugin instances; never serialized.
 local session, pending_open
+-- A highlight to go to once the book opening from the Highlights page is ready: { path, pos0, page }.
+local pending_jump
+local JUMP_MAX_AGE = 120
 local connection_loaded=false
 local suspended = false
 local position_prompt = false
@@ -81,6 +86,19 @@ local function read(path, maximum)
 end
 local function mkdir(path)
     if lfs.attributes(path, "mode") ~= "directory" then assert(lfs.mkdir(path), "Could not create the Vayana folder") end
+end
+-- Writes beside the file, then renames over it: a crash, sleep or full storage mid-write leaves
+-- the previous file whole instead of a truncated one.
+local function writeAtomic(path, text, failure)
+    local temporary = path .. ".tmp"
+    local handle = io.open(temporary, "wb")
+    if not handle then error(failure, 2) end
+    local written = handle:write(text)
+    local closed = handle:close()
+    if not written or not closed or not os.rename(temporary, path) then
+        os.remove(temporary)
+        error(failure, 2)
+    end
 end
 -- Size and modification time of a book file: whether it changed since its checksum was last checked.
 local function fileStamp(path)
@@ -664,7 +682,9 @@ function Vayana:removeStaleParts()
     for _, folder in ipairs({ self.cache_dir, self.cover_dir }) do
         pcall(function()
             for name in lfs.dir(folder) do
-                if name:match("%.part$") or name:match("%.png%.tmp$") then os.remove(folder .. "/" .. name) end
+                if name:match("%.part$") or name:match("%.png%.tmp$") or name:match("%.json%.tmp$") then
+                    os.remove(folder .. "/" .. name)
+                end
             end
         end)
     end
@@ -836,6 +856,8 @@ function Vayana:settingsRows(section)
                 kind = "toggle", value = onOff(function() return self:seriesQueueEnabled() end), action = function() self:toggleSeriesQueue() end },
             { label = "Wi-Fi off after closing a book", detail = "Sends your changes first, then turns Wi-Fi off.",
                 kind = "toggle", value = onOff(function() return self:wifiOffEnabled() end), action = function() self:toggleWifiOff() end },
+            { label = "Highlights and notes", detail = "Your passages in the Vayana books on this Kindle.",
+                action = function() self:highlightsPage() end },
             { label = "Sync status", detail = "Pending positions, reading time and highlight changes.",
                 action = function() self:syncStatus() end },
         }
@@ -870,6 +892,9 @@ function Vayana:settingsRows(section)
             { label = "Hold top-right corner opens Vayana", detail = "The Vayana quick panel while reading.",
                 kind = "toggle", value = onOff(function() return self:cornerShortcutOn() end),
                 action = function() self:toggleCornerShortcut() end, enabled = self:gestureManager() ~= nil },
+            { label = "Daily reading goal", detail = "Minutes a day, shown on Desk with your streak. Tap to change.",
+                value = function() local m = self:dailyGoal(); return m > 0 and (m .. " min") or "Off" end,
+                action = function() self:cycleDailyGoal() end },
             { label = "Battery usage", detail = "Battery left, drain while reading and asleep, the last 7 days.",
                 value = function()
                     local now = self:batteryNow()
@@ -1437,7 +1462,7 @@ function Vayana:bookDetails(book)
     local next_book=Library.nextInSeries(self:cachedLibrary() or {},book)
     local large=self.cover_dir and Covers.largePath(self.cover_dir,book,Protocol)
     local has_large=large~=nil and lfs.attributes(large,"mode")=="file"
-    local info={downloaded=downloaded,next=next_book,
+    local info={downloaded=downloaded,next=next_book,time_left=self:bookTimeLeftText(book),
         cover=has_large and large or (self.coverPath and self:coverPath(book))}
     book=self:withMyRating(book)
     local actions
@@ -1680,7 +1705,7 @@ function Vayana:bookDetailsPage(book,info,actions,path,next_book)
         self.details_from,self.vayana_page=nil,nil
         if from=="desk" then self:showDesk() else self:browse() end
     end
-    local view=BookPage.view(book,{downloaded=info.downloaded,next=next_book,cover=info.cover,from=from,
+    local view=BookPage.view(book,{downloaded=info.downloaded,next=next_book,cover=info.cover,from=from,time_left=info.time_left,
         next_cover=next_book and self.coverPath and self:coverPath(next_book)})
     local model=view
     model.on_back=function() close(); goBack() end
@@ -2054,8 +2079,7 @@ function Vayana:applyLibraryState(state,redraw)
     self.state = state
     mkdir(self.cache_dir)
     library_cache = nil
-    local file = assert(io.open(self.cache_dir .. "/library.json", "wb"))
-    file:write(json.encode(state.library)); file:close()
+    writeAtomic(self.cache_dir .. "/library.json", json.encode(state.library), "Could not save the library")
     self.settings:saveSetting("last_library_sync",os.time())
     if state.desk_history then self.settings:saveSetting("desk_synced_history",state.desk_history)end
     self:save()
@@ -2100,9 +2124,7 @@ function Vayana:librarySyncChanged()
 end
 
 function Vayana:saveSyncResult(path,state)
-    local handle=assert(io.open(path..".tmp","wb"),"Could not save the library")
-    handle:write(json.encode(state));handle:close()
-    assert(os.rename(path..".tmp",path),"Could not save the library")
+    writeAtomic(path,json.encode(state),"Could not save the library")
 end
 
 function Vayana:loadSyncResult(path)
@@ -2241,7 +2263,9 @@ function Vayana:openBook(book, path, close_page)
             sha256 = local_book.fileAsset.sha256, format = local_book.format,
             baseline = old and old.baseline or Protocol.progressStamp(local_book),
             local_fraction = old and old.local_fraction, local_read_at = old and old.local_read_at,
-            repository = repository, verified = old and old.verified }
+            repository = repository, verified = old and old.verified,
+            -- Time left: this reader's pace in the book, and the page count it was measured on.
+            page_seconds = old and old.page_seconds, page_count = old and old.page_count }
         self:save()
         pcall(self.queueNextInSeries,self,local_book)
         pending_open = { path = path, book = local_book,
@@ -2705,6 +2729,32 @@ function Vayana:rememberReadingDay(today)
     end
     self.settings:saveSetting("reading_days",days)
     self.settings:saveSetting("desk_local_history",local_history)
+    -- The streak outlives the 14 days kept above. It changes at most once a day.
+    local record,changed=Goal.update(self.settings:readSetting("reading_streak"),days,Goal.threshold(self:dailyGoal()))
+    if changed then self.settings:saveSetting("reading_streak",record) end
+end
+
+-- Daily reading goal in minutes; 0 is off (any whole minute then keeps the streak).
+function Vayana:dailyGoal()
+    local minutes=tonumber(self.settings:readSetting("daily_goal_minutes",0)) or 0
+    return minutes>0 and math.floor(minutes) or 0
+end
+
+function Vayana:readingStreak(now)
+    return Goal.current(self.settings:readSetting("reading_streak"),os.date("%Y-%m-%d",now or os.time()))
+end
+
+-- A new goal applies from now on: a running streak keeps its days (the totals behind a long one
+-- are no longer kept). With no streak yet, the days kept on this Kindle (the last 14) count.
+function Vayana:cycleDailyGoal()
+    local minutes=Goal.nextChoice(self:dailyGoal())
+    self.settings:saveSetting("daily_goal_minutes",minutes)
+    local record=self.settings:readSetting("reading_streak")
+    if type(record)~="table" or type(record.day)~="string" then
+        record=Goal.update(nil,self.settings:readSetting("reading_days",{}),Goal.threshold(minutes))
+        self.settings:saveSetting("reading_streak",record)
+    end
+    self.settings:flush()
 end
 
 function Vayana:deskReadingStats(now)
@@ -2727,8 +2777,12 @@ function Vayana:deskReadingStats(now)
             seconds=DeskHistory.total(remote.days[day],(own.days or {})[day],remote)
             if offset==0 then result.today=seconds end
         end
-        result.days[#result.days+1]={label=os.date("%a",stamp),seconds=seconds}
+        result.days[#result.days+1]={label=os.date("%a",stamp),seconds=seconds,day=day}
     end
+    result.goal=self:dailyGoal()
+    result.streak=self:readingStreak(now)
+    result.goal_fraction=Goal.fraction(result.goal,result.today)
+    result.goal_text=Goal.summary(result.goal,result.today,result.streak)
     return result
 end
 
@@ -2810,6 +2864,7 @@ local STATUS_ITEMS={
     {key="status_pages_read",default="off",label="Pages read this session",text=function(self)return self:readingProgressText("read")end},
     {key="status_percent",default="off",label="Reading percentage",text=function(self)return self:readingProgressText("percent")end},
     {key="status_remaining",default="off",label="Pages remaining",text=function(self)return self:readingProgressText("remaining")end},
+    {key="status_time_left",default="off",label="Time left in chapter and book",timed=true,text=function(self)return self:timeLeftText()end},
 }
 local STATUS_PLACES={top="top",bottom="bottom",off="off"}
 
@@ -2827,6 +2882,72 @@ function Vayana:readingProgressText(kind)
     if kind=="remaining" then return string.format("%.0fp left",math.max(0,count-current)) end
     local captured,_,fraction=pcall(self.capturePosition,self)
     return string.format("%.0f%%",100*(captured and type(fraction)=="number" and fraction or current/count))
+end
+
+-- Seconds per page for the open book: this session's page times, else the pace saved last time.
+function Vayana:readingPace()
+    local binding=self:currentBinding()
+    return ReadingTime.pace(self.reading_timer,binding and binding.page_seconds)
+end
+
+-- Time to the end of the chapter and of the book at this reader's pace. Nothing until the pace
+-- is known (a few page turns in this book).
+function Vayana:timeLeft()
+    local pace=self:readingPace()
+    if not pace then return end
+    local binding=self:currentBinding()
+    local current=self:quickPanelPages(binding)
+    local ok,count=pcall(function()return self.ui.document:getPageCount()end)
+    if not current or not ok or type(count)~="number" or count<1 then return end
+    local book=ReadingTime.left(math.max(0,count-current),pace)
+    local chapter
+    local toc=self.ui.toc
+    if toc and toc.getChapterPagesLeft then
+        local found,pages=pcall(toc.getChapterPagesLeft,toc,current)
+        if found and type(pages)=="number" and pages>=0 then chapter=ReadingTime.left(pages,pace) end
+    end
+    return chapter,book
+end
+
+function Vayana:timeLeftText()
+    local chapter,book=self:timeLeft()
+    if not book then return "" end
+    local style=self.settings:readSetting("status_labels","default")
+    local c,b=chapter and ReadingTime.shortLeft(chapter),ReadingTime.shortLeft(book)
+    if style=="compact" then return (c and (c.." · ") or "")..b end
+    if style=="full" then return (c and ("Chapter "..c.." left · ") or "").."Book "..b.." left" end
+    return (c and ("Ch "..c.." · ") or "").."Book "..b
+end
+
+-- A book that is not open: from the pace and page count saved when it was last put down.
+function Vayana:bookTimeLeft(book)
+    if type(book)~="table" or Library.finished(book) then return end
+    local binding=self.bindings and self.bindings[self:bookPath(book)]
+    if type(binding)~="table" then return end
+    local fraction=tonumber(book.readingPercent) or 0
+    if type(binding.local_read_at)=="number" and binding.local_read_at>(tonumber(book.lastReadAt) or 0) then
+        fraction=tonumber(binding.local_fraction) or fraction
+    end
+    return ReadingTime.bookLeft(binding,fraction)
+end
+
+function Vayana:bookTimeLeftText(book)
+    local ok,seconds=pcall(self.bookTimeLeft,self,book)
+    return ok and seconds and ReadingTime.longLeft(seconds) or nil
+end
+
+-- On a pause: keep this book's pace and page count for the next session and for Desk.
+function Vayana:rememberPace()
+    local binding=self:currentBinding()
+    local timer=self.reading_timer
+    if not binding or not timer or #(timer.gaps or {})<ReadingTime.PACE_TURNS then return end
+    local pace=ReadingTime.typical(timer)
+    local ok,count=pcall(function()return self.ui.document:getPageCount()end)
+    if not ok or type(count)~="number" or count<1 then return end
+    if binding.page_seconds~=pace or binding.page_count~=count then
+        binding.page_seconds,binding.page_count=pace,count
+        self:saveSoon()
+    end
 end
 
 function Vayana:statusItemText(item,now)
@@ -2908,7 +3029,7 @@ end
 
 local CUSTOM_DEFAULTS={status_labels="default",status_separator="default",status_hide_zero=false,status_show_synced=false,
     reading_sleep_buffer=120,status_session="top",status_today="bottom",status_sync="bottom",
-    status_pages_read="off",status_percent="off",status_remaining="off"}
+    status_pages_read="off",status_percent="off",status_remaining="off",status_time_left="off"}
 local CUSTOM_TABLES={"status_order_top","status_order_bottom","quick_button_order","quick_button_hidden"}
 local function copyCustomization(value)
     if type(value)~="table" then return value end
@@ -2920,7 +3041,7 @@ function Vayana:applyCustomizationPreset(name)
     if type(saved)~="table" then
         saved=copyCustomization(CUSTOM_DEFAULTS)
         if name=="minimal" then saved.status_today="off";saved.status_hide_zero=true
-        else saved.status_pages_read="bottom";saved.status_percent="bottom";saved.status_remaining="bottom";saved.status_labels="compact" end
+        else saved.status_pages_read="bottom";saved.status_percent="bottom";saved.status_remaining="bottom";saved.status_time_left="bottom";saved.status_labels="compact" end
     end
     for key,default in pairs(CUSTOM_DEFAULTS)do
         local value=saved[key];if value==nil then value=default end
@@ -3581,10 +3702,18 @@ function Vayana:onReaderReady()
     pcall(self.installStatusItems,self)
     -- Later than the resume prompt below, which comes first.
     UIManager:scheduleIn(2,function()if self.reader_ready and self.ui.document then pcall(self.offerReaderTips,self)end end)
+    -- Opened from the Highlights page: go to the passage, without asking about the cloud position.
+    -- A jump whose opening was cancelled or failed is dropped, not kept for a later opening.
+    if pending_jump and os.time()-(pending_jump.at or 0)>JUMP_MAX_AGE then pending_jump=nil end
+    local jump=pending_jump and self.ui.document and pending_jump.path==self.ui.document.file and pending_jump or nil
+    if jump then
+        pending_jump=nil
+        UIManager:nextTick(function()if self.ui.document then pcall(self.gotoHighlight,self,jump)end end)
+    end
     if pending_open and self.ui.document and pending_open.path == self.ui.document.file then
         local book, offer = pending_open.book, pending_open.offer
         pending_open = nil
-        if offer and type(book.lastLocator) == "string" and book.lastLocator ~= "" then
+        if offer and not jump and type(book.lastLocator) == "string" and book.lastLocator ~= "" then
             self.awaiting_resume=true
             position_prompt=true
             self:stopAutomaticWorker()
@@ -3597,6 +3726,107 @@ function Vayana:onReaderReady()
             })
         end
     end
+end
+
+------------------------------------------------------------------------------- Highlights page
+
+-- Each Vayana book on this Kindle with its KOReader annotations: the open book's live list,
+-- the others from their sidecar files. Books not downloaded have none here.
+function Vayana:highlightEntries()
+    local by_id={}
+    for _,book in ipairs(self:cachedLibrary() or {})do if type(book)=="table" and book.syncId then by_id[book.syncId]=book end end
+    local open_file=self.ui and self.ui.document and self.ui.document.file
+    local entries={}
+    for path,binding in pairs(self.bindings or {})do
+        if type(binding)=="table" and lfs.attributes(path,"mode")=="file" then
+            local annotations
+            if path==open_file and self.ui.annotation then
+                annotations=self.ui.annotation.annotations
+            else
+                local ok,value=pcall(function()
+                    local DocSettings=require("docsettings")
+                    return DocSettings:open(path):readSetting("annotations")
+                end)
+                annotations=ok and value or nil
+            end
+            local book=by_id[binding.syncId]
+            entries[#entries+1]={path=path,book=book,annotations=annotations,
+                title=book and book.title or (path:match("([^/]+)$") or path),author=book and book.author}
+        end
+    end
+    return entries
+end
+
+-- In the open book: go to a passage, keeping the place left in KOReader's back stack.
+function Vayana:gotoHighlight(target)
+    pcall(function()self.ui.link:addCurrentLocationToStack()end)
+    if type(target.pos0)=="string" then
+        self.ui:handleEvent(Event:new("GotoXPointer",target.pos0,target.pos0))
+    else
+        local page=tonumber(target.page) or (type(target.pos0)=="table" and tonumber(target.pos0.page))
+        if page then self.ui:handleEvent(Event:new("GotoPage",page)) end
+    end
+end
+
+-- Close the Vayana pages, then show the passage: at once in the open book, or by opening its book.
+function Vayana:openHighlight(group,item)
+    local target={path=group.path,pos0=item.pos0,page=item.page}
+    if self.close_details then self.close_details() end
+    if self.close_library then self.close_library() end
+    if self.close_settings then self.close_settings() end
+    if self.ui.document and self.ui.document.file==group.path then
+        if self.close_desk then self.close_desk() end
+        self.vayana_page=nil
+        self:gotoHighlight(target)
+        self:onReadingResumed()
+        return
+    end
+    if not group.book then self:message("This book is no longer in your Vayana library.");return end
+    target.at=os.time()
+    pending_jump=target
+    self:openBook(group.book,group.path)
+end
+
+function Vayana:highlightsPage()
+    local Menu=require("ui/widget/menu")
+    local groups,total=HighlightList.groups(self:highlightEntries())
+    if #groups==0 then
+        UIManager:show(InfoMessage:new{text="No highlights yet.\n\nHighlights and notes you make in Vayana books on this Kindle show here, and Android's once a book has synced them.",timeout=6})
+        return
+    end
+    local menu
+    -- A passage opens a preview over the page: the list stays (KOReader's Menu closes after a choice).
+    local function preview(group,item)
+        menu.keep_open=true
+        local full=HighlightList.snippet(item.text,600)
+        if item.note then full=full.."\n\n✎ "..HighlightList.snippet(item.note,300) end
+        if item.chapter then full=item.chapter.."\n\n"..full end
+        UIManager:show(ConfirmBox:new{text=full,ok_text="Go to highlight",cancel_text="Close",
+            ok_callback=function()
+                if menu then UIManager:close(menu);menu=nil end
+                self:openHighlight(group,item)
+            end})
+    end
+    local items={}
+    for _,group in ipairs(groups)do
+        local passages={}
+        for _,item in ipairs(group.items)do
+            passages[#passages+1]={text=HighlightList.snippet(item.text,120),mandatory=item.note and "✎" or nil,
+                choose=function()preview(group,item)end}
+        end
+        -- Opening a book's list is KOReader's own sub-list, with its back arrow to the books.
+        items[#items+1]={text=group.title,mandatory=HighlightList.countText(group.count,group.notes),sub_item_table=passages}
+    end
+    menu=Menu:new{title="Highlights · "..total.." in "..#groups..(#groups==1 and " book" or " books"),
+        item_table=items,covers_fullscreen=true,is_borderless=true,is_popout=false,
+        onMenuChoice=function(_,item)if item.choose then item.choose()end;return true end,
+        close_callback=function()
+            if menu and menu.keep_open then menu.keep_open=nil;return end
+            if menu then UIManager:close(menu);menu=nil end
+        end}
+    self.highlights_menu=menu
+    UIManager:show(menu)
+    return menu
 end
 
 -- At most one question per book opening: the status bar ones first, then the corner shortcut.
@@ -3660,6 +3890,7 @@ end
 
 function Vayana:checkpointReadingTime(activity,pause)
     local session_record=ReadingTime.checkpoint(self.reading_timer,os.time(),activity,pause)
+    if pause then pcall(self.rememberPace,self) end
     self:countReadingTime()
     local binding=self:currentBinding()
     if session_record and binding and self.reading_timer.last_queued_seconds~=session_record.durationSeconds then

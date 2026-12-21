@@ -36,4 +36,18 @@ values.desk_synced_history.deleted={new=true}
 assert(c:deskReadingStats(now).today==0,"A deleted cloud session was resurrected by the local aggregate")
 values.desk_synced_history.device="Other Kindle"
 assert(c:deskReadingStats(now).today==120,"History from another device was used")
+-- Goal and streak: the streak follows rememberReadingDay, outlives the 14 kept days and shows on Desk.
+values={daily_goal_minutes=20}
+c.reading_timer=nil
+for d=1,20 do c:rememberReadingDay({day=string.format("2026-11-%02d",d),sessions={s=1500}})end
+assert(values.reading_streak.count==20 and values.reading_streak.day=="2026-11-20","Streak stopped at the kept days")
+c:rememberReadingDay({day="2026-11-21",sessions={s=300}})
+assert(values.reading_streak.count==20,"A day under the goal counted")
+local later=os.time{year=2026,month=11,day=21,hour=12}
+values.reading_today={day="2026-11-21",sessions={s=300}}
+local goal_stats=c:deskReadingStats(later)
+assert(goal_stats.streak==20 and goal_stats.goal==20 and goal_stats.goal_fraction==.25,"Desk goal fields")
+assert(goal_stats.goal_text=="5 of 20 min today  ·  20-day streak",goal_stats.goal_text)
+assert(goal_stats.days[7].day=="2026-11-21")
+assert(c:readingStreak(os.time{year=2026,month=11,day=23,hour=12})==0,"A missed day kept the streak")
 print("PASS: Desk history is bounded, preserves midnight baselines and never duplicates checkpoints")

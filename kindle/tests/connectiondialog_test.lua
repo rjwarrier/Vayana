@@ -22,6 +22,9 @@ c.aboutInfo=function()return {connection="connected"}end;c.selfTestPassed=functi
 c.wifiOffEnabled=function()return false end;c.cornerShortcutOn=function()return false end
 c.classicLayout=function()return false end;c.readingLightLabel=function()return "Reading light: 6"end
 c.bulkKind=function()return nil end
+local goal_data={}
+c.settings={readSetting=function(_,k,d)if goal_data[k]==nil then return d end;return goal_data[k]end,
+ saveSetting=function(_,k,v)goal_data[k]=v end,flush=function()end}
 local labels={}
 for _,section in ipairs({"connection","sync","downloads","display","about"})do
  for _,row in ipairs(c:settingsRows(section))do
@@ -36,6 +39,14 @@ for _,label in ipairs({"Automatic reading sync","Upload interval","Highlight syn
   "Hold top-right corner opens Vayana","Classic Desk and Library layout","All Vayana settings"})do
  assert(labels[label],"Settings is missing "..label)
 end
+assert(labels["Daily reading goal"] and labels["Daily reading goal"].value()=="Off","Settings is missing the daily goal")
+goal_data.reading_days={["2000-01-01"]=600}
+labels["Daily reading goal"].action();assert(labels["Daily reading goal"].value()=="10 min" and goal_data.daily_goal_minutes==10)
+assert(goal_data.reading_streak and goal_data.reading_streak.day=="2000-01-01","A new goal did not recount the kept days")
+-- A streak already running keeps its days when the goal changes (its older totals are gone).
+goal_data.reading_streak={count=30,day="2000-01-01"}
+labels["Daily reading goal"].action();labels["Daily reading goal"].action()
+assert(goal_data.reading_streak.count==30 and goal_data.daily_goal_minutes==20,"Changing the goal cut a long streak")
 assert(labels["Hold top-right corner opens Vayana"].enabled==false,"Corner shortcut offered without the gesture manager")
 assert(labels["Download all books"].value()=="Start" and labels["Reading light"].value()=="6")
 -- Forget asks first.

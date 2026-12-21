@@ -20,6 +20,33 @@ assert(reader:readingProgressText("read")=="Read 5p")
 assert(reader:readingProgressText("remaining")=="75p left")
 assert(reader:readingProgressText("percent")=="25%")
 reader:resetSessionProgress();assert(reader:readingProgressText("read")=="Read 0p")
+-- Time left: nothing until the pace is known, then the chapter (when KOReader can say) and the book.
+do
+ local binding={format="PDF"}
+ reader.currentBinding=function()return binding end
+ assert(reader:timeLeftText()=="","Time left shown without a pace")
+ binding.page_seconds=30
+ assert(reader:timeLeftText()=="Book 38m",reader:timeLeftText())
+ reader.ui.toc={getChapterPagesLeft=function(_,p)assert(p==25);return 4 end}
+ assert(reader:timeLeftText()=="Ch 2m · Book 38m",reader:timeLeftText())
+ data.status_labels="full";assert(reader:timeLeftText()=="Chapter 2m left · Book 38m left")
+ data.status_labels="compact";assert(reader:timeLeftText()=="2m · 38m")
+ reader.ui.toc={getChapterPagesLeft=function()error("no toc")end};data.status_labels=nil
+ assert(reader:timeLeftText()=="Book 38m","A failing chapter lookup hid the book time")
+ reader.reading_timer={gaps={60,60,60}};assert(reader:timeLeftText()=="Book 1h15m","Session pace not preferred")
+ -- Putting the book down keeps the pace and page count for Desk and Book details.
+ local saves=0;reader.saveSoon=function()saves=saves+1 end
+ reader:rememberPace();assert(binding.page_seconds==60 and binding.page_count==100 and saves==1)
+ reader:rememberPace();assert(saves==1,"An unchanged pace was written again")
+ reader.saveSoon=nil;reader.reading_timer=nil;reader.ui.toc=nil
+ reader.bindings={["b1"]=binding};reader.bookPath=function()return "b1" end
+ assert(reader:bookTimeLeftText({readingPercent=.5})=="About 50 min left")
+ binding.local_read_at=10;binding.local_fraction=.75
+ assert(reader:bookTimeLeftText({readingPercent=.5,lastReadAt=5})=="About 25 min left","Newer Kindle position not used")
+ assert(reader:bookTimeLeftText({readingPercent=1})==nil,"Finished book shows time left")
+ reader.bindings=nil;reader.bookPath=nil
+ reader.currentBinding=function()return {format="PDF"}end
+end
 
 data.status_session="bottom";data.status_labels="full";data.status_separator=" | "
 reader:installStatusItems()
@@ -44,6 +71,8 @@ assert(data.reading_sleep_buffer==300 and data.quick_button_order[1]=="Screensho
 assert(data.status_order_bottom[1]=="status_today","Preset held a mutable settings reference")
 reader:applyCustomizationPreset("stats")
 assert(data.status_percent=="bottom" and data.status_remaining=="bottom" and data.status_pages_read=="bottom")
+assert(data.status_time_left=="bottom","Reading stats preset leaves out time left")
+reader:applyCustomizationPreset("minimal");assert(data.status_time_left=="off")
 
 local function entry(items,text)for _,item in ipairs(items)do if item.text==text then return item end end;error(text)end
 local menu=reader:customizationMenu()

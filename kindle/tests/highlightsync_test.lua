@@ -10,6 +10,8 @@ dofile=function(path)
   if path:match("/"..name.."%.lua$")then return modules[module]end
  end
  if path:match("/battery.lua$")then return Battery end
+ if path:match("/goal.lua$")then return Goal end
+ if path:match("/highlightlist.lua$")then return HighlightList end
  if path:match("/_meta.lua$")then return {version="test"}end
  if path:match("/crypto.lua$")then return {fileHash=function()return "sha"end,randomId=function()return "rand"..tostring(os.time())end,
   decryptFile=function(_,partial)DecryptedTo=partial end}end
@@ -930,6 +932,23 @@ do
  stamp=2;files[path]=package.loaded.json.encode({{syncId="synced"}})
  assert(Reader:cachedLibrary()[1].syncId=="synced" and opens==2,"a changed library file was not read")
  lfs_stub.attributes,io.open=saved_attributes,saved_io
+ files[path]=nil
+end
+
+-- A saved library is written beside the file and renamed over it: a failed write keeps the old one.
+do
+ local saved_rename=os.rename
+ local path="settings/vayana-cache/library.json"
+ os.rename=function(from,to)files[to]=files[from];files[from]=nil;return true end
+ Reader:saveSyncResult(path,{books=1})
+ local first=files[path]
+ assert(first and files[path..".tmp"]==nil,"the library was not saved")
+ os.rename=function()return nil,"No space left on device" end
+ local ok,err=pcall(Reader.saveSyncResult,Reader,path,{books=2})
+ assert(not ok and tostring(err):find("Could not save the library",1,true),"a failed save was not reported")
+ assert(files[path]==first,"a failed save damaged the saved library")
+ assert(files[path..".tmp"]==nil,"a failed save left its temporary file")
+ os.rename=saved_rename
  files[path]=nil
 end
 

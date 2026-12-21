@@ -40,9 +40,9 @@ function H.show(controller, books, library, memo)
     local downloaded=memo.downloaded
     local function selected(filter)
         filter=filter or state.filter
-        local key=filter.."|"..state.sort.."|"..state.query
+        local key=filter.."|"..state.sort.."|"..state.query.."|"..(state.tag or "")
         if not memo.views[key] then
-            memo.views[key]=library.select(books,{filter=filter,sort=state.sort,query=state.query},downloaded,
+            memo.views[key]=library.select(books,{filter=filter,sort=state.sort,query=state.query,tag=state.tag},downloaded,
                 controller.bindings,function(book)return controller:bookPath(book)end)
         end
         return memo.views[key]
@@ -64,7 +64,34 @@ function H.show(controller, books, library, memo)
         return item
     end
 
-    local function clearSearch()state.query="";state.page=1;redraw()end
+    local function clearSearch()state.query="";state.tag=nil;state.page=1;redraw()end
+    -- Tags from Android, most used first, a page at a time: a long tag list never runs off screen.
+    local function chooseTag(from)
+        local tags=library.tagCounts and library.tagCounts(books) or {}
+        if #tags==0 then
+            if controller.message then controller:message("No tags yet. Tags added to books in Android Vayana show here after a library sync.") end
+            return
+        end
+        local per_page=8
+        local start=math.max(1,math.min(tonumber(from) or 1,#tags))
+        local dialog
+        local rows={}
+        for i=start,math.min(#tags,start+per_page-1)do
+            local entry=tags[i]
+            local current=state.tag and state.tag:lower()==entry.tag:lower()
+            rows[#rows+1]={{text=(current and "✓ " or "")..entry.tag.."  ·  "..entry.count,callback=function()
+                UIManager:close(dialog);state.tag=entry.tag;state.page=1;redraw()
+            end}}
+        end
+        local nav={}
+        if start>1 then nav[#nav+1]={text="◀ Previous",callback=function()UIManager:close(dialog);chooseTag(start-per_page)end}end
+        if state.tag then nav[#nav+1]={text="All tags",callback=function()UIManager:close(dialog);state.tag=nil;state.page=1;redraw()end}end
+        nav[#nav+1]={text="Cancel",callback=function()UIManager:close(dialog)end}
+        if start+per_page<=#tags then nav[#nav+1]={text="Next ▶",callback=function()UIManager:close(dialog);chooseTag(start+per_page)end}end
+        rows[#rows+1]=nav
+        dialog=ButtonDialog:new{title="Show books tagged",buttons=rows}
+        UIManager:show(dialog)
+    end
     local function search()
         local input
         local row={{text="Cancel",id="close",callback=function()UIManager:close(input)end}}
@@ -73,6 +100,8 @@ function H.show(controller, books, library, memo)
             row[#row+1]={text="Clear search",callback=function()UIManager:close(input);clearSearch()end}
         end
         row[#row+1]={text="Search",is_enter_default=true,callback=function()state.query=input:getInputText() or "";state.page=1;UIManager:close(input);redraw()end}
+        -- After Search, so Cancel / Clear search / Search keep their places.
+        row[#row+1]={text="Tags",callback=function()UIManager:close(input);chooseTag()end}
         input=InputDialog:new{title="Search title or author",input=state.query,buttons={row}}
         UIManager:show(input);input:onShowKeyboard()
     end
@@ -121,7 +150,7 @@ function H.show(controller, books, library, memo)
         local syncLabel=controller.librarySyncLabel and controller:librarySyncLabel() or "Sync"
         local short_sort={recent="Recent",title="Title A-Z",rating="Top rated",series="By series"}
         local shown_page
-        local model={subtitle=subtitle,query=state.query,layout=state.layout,on_clear_search=clearSearch,
+        local model={subtitle=subtitle,query=state.query,tag=state.tag,layout=state.layout,on_clear_search=clearSearch,
             sort_label=short_sort[state.sort] or (library.SORT_LABELS and library.SORT_LABELS[state.sort]) or "Recent",
             on_search=search,on_sort=nextSort,
             on_layout=function(layout)state.layout=layout;state.page=1;redraw()end,
@@ -132,8 +161,8 @@ function H.show(controller, books, library, memo)
                 if controller.onReadingResumed then controller:onReadingResumed()end
             end,
             chips=chips,continue=cont,status_line=status,
-            empty_text=state.query~="" and "No matching books. Tap to clear search." or "No books in this view.",
-            on_empty=function()state.query="";state.filter="all";state.page=1;redraw()end,
+            empty_text=(state.query~="" or state.tag) and "No matching books. Tap to clear search." or "No books in this view.",
+            on_empty=function()state.query="";state.tag=nil;state.filter="all";state.page=1;redraw()end,
             paginate=function(size)
                 local items,page,pages=library.page(filtered,state.page,size)
                 state.page=page;shown_page=items
@@ -220,9 +249,12 @@ function H.show(controller, books, library, memo)
             {text_font_bold=state.filter==key,bordersize=state.filter==key and Screen:scaleBySize(2) or 0})
     end
     header[#header+1]=tabs
-    local search_row={button(state.query=="" and "Search books" or ("Search: "..state.query),search)}
+    local searching=state.query~="" or state.tag~=nil
+    local search_text=state.query=="" and "Search books" or ("Search: "..state.query)
+    if state.tag then search_text=(state.query=="" and "Tag: " or (search_text.." · Tag: "))..state.tag end
+    local search_row={button(search_text,search)}
     -- While searching, ✕ sits beside the search, in the same row.
-    if state.query~="" then search_row[#search_row+1]=button("✕ Clear",clearSearch) end
+    if searching then search_row[#search_row+1]=button("✕ Clear",clearSearch) end
     search_row[#search_row+1]=button(library.SORT_LABELS and library.SORT_LABELS[state.sort] or "Recent first",nextSort)
     search_row[#search_row+1]=button(state.layout=="grid" and "List view" or "Grid view",function()
         state.layout=state.layout=="grid" and "list" or "grid";state.page=1;redraw()
@@ -295,8 +327,8 @@ function H.show(controller, books, library, memo)
         rows[#rows+1]=row
     end
     if #visible==0 then
-        rows[#rows+1]={button(state.query~="" and "No matching books. Tap to clear search." or "No books in this view.",function()
-            state.query="";state.filter="all";state.page=1;redraw()
+        rows[#rows+1]={button(searching and "No matching books. Tap to clear search." or "No books in this view.",function()
+            state.query="";state.tag=nil;state.filter="all";state.page=1;redraw()
         end,{height=Screen:scaleBySize(100),text_font_bold=false})}
     end
     rows[#rows+1]=footer(page,pages)

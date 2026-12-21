@@ -45,6 +45,44 @@ function L.finishedDownloads(books, downloaded, path_for)
     return result
 end
 
+-- A book's tags from Android's comma-separated tagsCsv, trimmed, in their own case.
+function L.tags(book)
+    local tags, seen = {}, {}
+    local csv = type(book) == "table" and type(book.tagsCsv) == "string" and book.tagsCsv or ""
+    for tag in csv:gmatch("[^,]+") do
+        tag = tag:match("^%s*(.-)%s*$")
+        if tag ~= "" and not seen[tag:lower()] then seen[tag:lower()] = true; tags[#tags + 1] = tag end
+    end
+    return tags
+end
+
+-- Every tag in the library with how many books carry it: most used first, then A-Z.
+-- Tags that differ only in case count as one, shown as first seen.
+function L.tagCounts(books)
+    local counts, names, list = {}, {}, {}
+    for _, book in ipairs(books or {}) do
+        if type(book) == "table" and book.isDeleted ~= true then
+            for _, tag in ipairs(L.tags(book)) do
+                local key = tag:lower()
+                if not counts[key] then counts[key] = 0; names[key] = tag; list[#list + 1] = key end
+                counts[key] = counts[key] + 1
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        if counts[a] ~= counts[b] then return counts[a] > counts[b] end
+        return a < b
+    end)
+    local result = {}
+    for i, key in ipairs(list) do result[i] = { tag = names[key], count = counts[key] } end
+    return result
+end
+
+local function hasTag(book, wanted)
+    for _, tag in ipairs(L.tags(book)) do if tag:lower() == wanted then return true end end
+    return false
+end
+
 L.SORTS = { "recent", "title", "rating", "series" }
 L.SORT_LABELS = { recent = "Recent first", title = "Title A-Z", rating = "Top rated", series = "By series" }
 function L.nextSort(sort)
@@ -54,6 +92,7 @@ end
 
 function L.select(books, state, downloaded, bindings, path_for)
     local result, query = {}, (state.query or ""):lower()
+    local tag = type(state.tag) == "string" and state.tag:lower() or ""
     for _, source in ipairs(books) do
         local book = source
         local binding = bindings[path_for(source)]
@@ -66,6 +105,7 @@ function L.select(books, state, downloaded, bindings, path_for)
         local percent = L.percent(book)
         local matches = query == "" or (book.title or ""):lower():find(query, 1, true)
             or (book.author or ""):lower():find(query, 1, true)
+        if matches and tag ~= "" then matches = hasTag(book, tag) end
         local filter = state.filter or "all"
         if matches and (filter == "all" or (filter == "downloaded" and local_file)
                 or (filter == "reading" and (tonumber(book.lastReadAt) or 0) > 0 and percent < 100)

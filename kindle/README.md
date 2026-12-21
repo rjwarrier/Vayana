@@ -1,5 +1,20 @@
 # Vayana companion for KOReader
 
+## Time left, reading goal, Highlights page and tags, 0.96 preview
+
+- **Time left.** A new status bar item, **Time left in chapter and book** (Settings → Display → Status bar; off by default, on in the **Reading stats** preset), shows `Ch 8m · Book 3h10m`. It follows the text labels setting (`Chapter 8m left · Book 3h10m left`, or `8m · 3h10m`). The pace is your own: the typical time per page in this book. Until you have turned a few pages in a book it shows nothing rather than a guess. The chapter part needs KOReader's table of contents; without one only the book time shows.
+  - Desk's **Continue reading** card and **Book details** also show *About 3 h 10 min left* for a book you have read on this Kindle. That uses the pace and page count saved when you last put the book down.
+- **Daily reading goal and streak.** **Settings → Display → Daily reading goal** cycles Off, 10, 15, 20, 30, 45, 60 and 90 minutes. With a goal set, Desk shows a bar under TODAY and a line such as *12 of 30 min today · 6-day streak*.
+  - A day counts towards the streak when it reaches the goal, or any whole minute with no goal.
+  - Today's reading not reaching the goal yet never ends yesterday's streak; a whole day missed does.
+  - The streak is kept on this Kindle only, like Desk's totals, and can run longer than the 14 days of totals Desk keeps. A new goal applies from then on: a streak already running keeps its days.
+- **Highlights page.** The bookmark button in Desk's header (also **Settings → Sync → Highlights and notes**, and **Highlights** on the classic Desk) lists your highlights and notes across the Vayana books on this Kindle, most recently highlighted book first.
+  - Tap a book for its passages in book order (✎ marks a note), then a passage to read it in full with its chapter and note.
+  - **Go to highlight** opens the book at that passage, without asking about the cloud position. In the book that is already open it goes straight there; KOReader's Back returns you to where you were.
+  - Page bookmarks and Goodreads popular quotes are left out. Books that are not downloaded have no highlights here; Android's highlights show once the book has synced them on this Kindle.
+- **Filter Library by tag.** The search dialog has a **Tags** button listing the tags from Android Vayana, most used first, a page at a time. Choosing one shows only books with that tag, together with the current tab and search. The search field shows *Tag: Fantasy*, and its ✕ clears the tag and the search together.
+- **Safer library save.** The saved library (`library.json`) is written to a temporary file and then renamed into place. A crash, sleep or full storage during a save keeps the previous library instead of leaving a damaged one that forces a full sync. Leftover temporary files are removed at the next start.
+
 ## Book details, in-book menu, Read next queue and line chart, 0.95 preview
 
 - **About page, redesigned.**

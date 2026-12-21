@@ -129,6 +129,20 @@ assert(shown_sections.stats and shown_sections.chart and shown_sections.queue,"D
 assert(ids(page)=="chart-bars,chart-line,desk-battery,desk-close,desk-current,desk-next-1,desk-next-2,desk-queue,desk-resume,desk-sync,tab-library,tab-settings,tab-sync",ids(page))
 page.taps["desk-battery"]();assert(events.battery,"Battery chip did not open battery stats")
 checkFits(R.desk(model{battery_text="100%",sync_text="Syncing library and reading history"}),"Desk battery and long sync status")
+-- Goal bar, goal and streak line, and time left beside the format: the page still fits.
+do
+ local hero=model().hero;hero.time_left="About 3 h 10 min left"
+ local goal_page,goal_shown=R.desk(model{goal_fraction=.4,goal_text="12 of 30 min today  ·  6-day streak",hero=hero})
+ checkFits(goal_page,"Desk with a goal and streak")
+ assert(goal_shown.stats and goal_shown.queue,"The goal line pushed a section off Desk")
+ local hit=false
+ local with_highlights=R.desk(model{battery_text="100%",sync_text="Syncing library and reading history",on_highlights=function()hit=true end})
+ checkFits(with_highlights,"Desk header with Highlights, battery and a long sync status")
+ with_highlights.taps["desk-highlights"]();assert(hit,"Highlights button did not open the page")
+ W,H=1448,1072
+ checkFits(R.desk(model{battery_text="100%",on_highlights=function()end}),"Desk landscape with Highlights")
+ W,H=1072,1448
+end
 page.taps["desk-resume"]();page.taps["desk-next-2"]();page.taps["tab-sync"]();page.taps["desk-sync"]();page.taps["desk-close"]()
 assert(events.open and events.next==2 and events.sync and events.status and events.close)
 assert(page.key_events.Close and page.ges_events.Swipe and page.covers_fullscreen)
@@ -297,6 +311,30 @@ page.taps["library-search"]();inputs[#inputs].buttons[1][2].callback();assert(li
 page=shown[#shown];page.taps["library-search-clear"]();assert(lib.library_view.query=="","The ✕ did not clear the search")
 page=shown[#shown];page.taps["library-search"]();inputs[#inputs].buttons[1][2].callback();page=shown[#shown]
 assert(page.taps["library-empty"]);page.taps["library-empty"]();assert(lib.library_view.query=="" and lib.library_view.filter=="all")
+-- Tags: from the search dialog, a page of tags with counts; the field shows the tag and ✕ clears it.
+do
+ many[1].tagsCsv="Fantasy, Kids";many[2].tagsCsv="kids";many[3].tagsCsv="Zen"
+ for i=4,14 do many[i].tagsCsv="Tag "..string.format("%02d",i) end
+ home.show(lib,many,Library);page=shown[#shown]
+ page.taps["library-search"]()
+ local tags_button;for _,b in ipairs(inputs[#inputs].buttons[1])do if b.text=="Tags" then tags_button=b end end
+ assert(tags_button,"No Tags button in the search dialog");tags_button.callback()
+ local picker=shown[#shown]
+ assert(picker.title=="Show books tagged" and picker.buttons[1][1].text=="Kids  ·  2","Most used tag not first: "..tostring(picker.buttons[1][1].text))
+ assert(#picker.buttons==9,"A tag page holds 8 tags and a navigation row")
+ local nav=picker.buttons[#picker.buttons];assert(nav[#nav].text=="Next ▶")
+ nav[#nav].callback();local second=shown[#shown];assert(second.buttons[1][1].text:find("^Tag 1"),"Next page did not continue the list")
+ assert(second.buttons[#second.buttons][1].text=="◀ Previous")
+ home.show(lib,many,Library);page=shown[#shown];page.taps["library-search"]()
+ for _,b in ipairs(inputs[#inputs].buttons[1])do if b.text=="Tags" then b.callback() end end
+ shown[#shown].buttons[1][1].callback()
+ assert(lib.library_view.tag=="Kids" and lib.library_view.page==1)
+ page=shown[#shown];local n=0;for id in pairs(page.taps)do if id:match("^book%-")then n=n+1 end end
+ assert(n==2,"Tag filter shows "..n.." books")
+ assert(page.taps["library-search-clear"],"No ✕ while a tag is chosen");checkFits(page,"Library with a tag")
+ page.taps["library-search-clear"]();assert(lib.library_view.tag==nil,"✕ kept the tag")
+ for i=1,14 do many[i].tagsCsv=nil end
+end
 page=shown[#shown];page.taps["library-pull"]();assert(calls.pull and calls.resumed==1,"Resume cloud position left reading paused")
 home.show(lib,many,Library);page=shown[#shown];page.taps["library-send"]();assert(calls.send)
 home.show(lib,many,Library);page=shown[#shown];page.taps["book-1"]();assert(calls.details)
@@ -379,6 +417,13 @@ do
  assert(cloud.subtitle=="Desk · In cloud" and cloud.badges[1].text=="40% read" and cloud.badges[#cloud.badges].dashed)
  assert(cloud.date.label=="LAST READ" and cloud.rating==nil and cloud.rating_text=="Not rated" and not cloud.goodreads)
  assert(cloud.primary:find("Download and resume",1,true) and not cloud.has_description)
+ -- Time left at this reader's pace: a badge for an unfinished book, never for a finished one.
+ local timed=BookPage.view({title="Blindsight",readingPercent=.4},{downloaded=true,time_left="About 2 h left"})
+ local found=false;for _,b in ipairs(timed.badges)do if b.text=="About 2 h left" then found=true end end
+ assert(found,"No time-left badge")
+ local done=BookPage.view(book,{downloaded=true,time_left="About 2 h left"})
+ for _,b in ipairs(done.badges)do assert(b.text~="About 2 h left","A finished book shows time left")end
+ assert(BookPage.model({title="B",readingPercent=.4,format="EPUB"},{time_left="About 2 h left"}).status:find("About 2 h left",1,true))
  local hits={}
  local function hit(name)return function()hits[#hits+1]=name end end
  local function details(view,extra)

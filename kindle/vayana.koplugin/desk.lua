@@ -40,7 +40,7 @@ function D.show(controller, books, library, memo)
         if filter then
             controller.library_view=controller.library_view or {}
             controller.library_view.filter=filter;controller.library_view.page=1
-            controller.library_view.query=""
+            controller.library_view.query="";controller.library_view.tag=nil
         end
         controller:browse()
     end
@@ -95,6 +95,7 @@ function D.show(controller, books, library, memo)
         if current then
             hero={book=current,title=current.title,author=current.author,percent=library.percent(current),
                 format=current.format,ready=ready(current),
+                time_left=controller.bookTimeLeftText and controller:bookTimeLeftText(current) or nil,
                 cover=(controller.largeCoverPath and controller:largeCoverPath(current)) or (controller.coverPath and controller:coverPath(current)),
                 on_open=function()
                     opening=true
@@ -124,10 +125,12 @@ function D.show(controller, books, library, memo)
         local model={subtitle="Desk · on this Kindle",sync_text=sync_text,
             battery_text=battery and (battery.p.."%") or "–%",
             on_battery=controller.batteryPage and function()controller:batteryPage()end or nil,
+            on_highlights=controller.highlightsPage and function()controller:highlightsPage()end or nil,
             -- The sync menu opens over Desk: closing Desk first would leave KOReader's file browser behind it.
             on_sync_status=function()controller:quickPanel()end,
             on_close=function()close(true)end,close_callback=resume,hero=hero,
             today=stats.today,session=stats.session,week=known>0 and week or nil,
+            goal_fraction=stats.goal_fraction,goal_text=stats.goal_text,
             average=known>0 and week/known or nil,days=stats.days,
             scroll_y=controller.desk_scroll_y,on_scroll=function(y)controller.desk_scroll_y=y end,
             chart_style=controller.deskChartStyle and controller:deskChartStyle() or "bars",
@@ -175,7 +178,8 @@ function D.show(controller, books, library, memo)
         local path=pathFor(book)
         if downloaded[path]==nil then downloaded[path]=controller:isDownloaded(path)end
         local ready=downloaded[path]
-        local text=hero and ("CONTINUE READING · "..library.percent(book).."%\n"..book.title.."\n"..(book.author or "")
+        local left=hero and controller.bookTimeLeftText and controller:bookTimeLeftText(book)
+        local text=hero and ("CONTINUE READING · "..library.percent(book).."%"..(left and (" · "..left) or "").."\n"..book.title.."\n"..(book.author or "")
             .."\n"..(ready and "Resume reading" or "Download and resume"))
             or (book.title.."\n"..(book.author or "").."\n"..(ready and "On Kindle" or "Download"))
         cards[#cards+1]={id=id,book=book,text=text,layout=hero and "desk" or "list"}
@@ -189,10 +193,14 @@ function D.show(controller, books, library, memo)
     end
     local nav={button("Library",action(function()openLibrary()end)),
         button("Connection",action(function()controller:connectionMenu()end))}
+    if controller.highlightsPage then nav[#nav+1]=button("Highlights",function()controller:highlightsPage()end)end
     local hero={current and bookCard(current,"desk-current",true) or button(
         #all>0 and "YOUR NEXT READ\nChoose a book from your library" or "WELCOME TO VAYANA\nOpen Library to connect and get your books",
         action(function()openLibrary()end),{height=Screen:scaleBySize(100),text_font_size=21})}
-    local totals={button("TODAY\n"..minutes(stats.today),nil,{height=Screen:scaleBySize(56),text_font_size=21}),
+    local today_text="TODAY\n"..minutes(stats.today)
+    if (stats.goal or 0)>0 then today_text=today_text.." of "..stats.goal end
+    if (stats.streak or 0)>0 then today_text="TODAY · "..stats.streak.."-DAY STREAK"..today_text:sub(6) end
+    local totals={button(today_text,nil,{height=Screen:scaleBySize(56),text_font_size=21}),
         button("THIS SESSION\n"..minutes(stats.session),nil,{height=Screen:scaleBySize(56),text_font_size=21})}
     local summary={}
     for _,day in ipairs(stats.days)do summary[#summary+1]=day.label.." "..(day.seconds~=nil and minutes(day.seconds) or "—") end

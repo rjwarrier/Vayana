@@ -412,7 +412,10 @@ local function deskHero(ctx, hero, inner, compact)
         para(hero.title, "serif", compact and 40 or 52, rw, compact and 2 or 3), vspan(px(12)),
         label(hero.author or "", "sans", 30, MUTED, rw) }
     local percent = label(hero.percent .. "%", "bold", 30)
-    local format = label(hero.format or "", "sans", 22, MUTED)
+    -- "EPUB · About 3 h left": the time left at this reader's pace, once it is known.
+    local format_text = hero.format or ""
+    if hero.time_left then format_text = (format_text ~= "" and (format_text .. " · ") or "") .. hero.time_left end
+    local format = label(format_text, "sans", 22, MUTED, rw - size(percent).w - px(16))
     local bh = compact and 76 or 92
     local actions
     if hero.on_details then
@@ -442,20 +445,32 @@ end
 
 local function deskStats(stats, inner)
     local col = math.floor(inner / 3)
-    local function column(title, seconds, w, pad)
+    local function column(title, seconds, w, pad, fraction)
         local value = HorizontalGroup:new{ align = "bottom", label(minutesText(seconds), "bold", 58),
             seconds ~= nil and label(" min", "sans", 28) or hspan(0) }
         local content = VerticalGroup:new{ align = "left", vspan(px(20)), label(title, "bold", 22, MUTED, w - pad),
-            vspan(px(4)), value, vspan(px(20)) }
+            vspan(px(4)), value }
+        -- Today's goal, as a bar under the minutes.
+        if fraction then
+            content[#content + 1] = vspan(px(10))
+            content[#content + 1] = Progress:new{ width = math.max(px(40), w - pad - px(36)), height = px(10), fraction = fraction }
+        end
+        content[#content + 1] = vspan(px(20))
         return HorizontalGroup:new{ align = "top", hspan(pad), LeftContainer:new{
             dimen = Geom:new{ w = w - pad, h = size(content).h }, content } }
     end
-    local a = column("TODAY", stats.today, col, 0)
-    local h = size(a).h
-    local row = HorizontalGroup:new{ align = "top", a, rect(1, h),
-        column("THIS SESSION", stats.session, col - 1, px(36)), rect(1, h),
-        column("THIS WEEK", stats.week, inner - 2 * col - 1, px(36)) }
-    return VerticalGroup:new{ align = "left", rect(inner, px(2)), row, rect(inner, px(2)) }
+    local a = column("TODAY", stats.today, col, 0, stats.goal_fraction)
+    local b = column("THIS SESSION", stats.session, col - 1, px(36))
+    local c = column("THIS WEEK", stats.week, inner - 2 * col - 1, px(36))
+    local h = math.max(size(a).h, size(b).h, size(c).h)
+    local row = HorizontalGroup:new{ align = "top", a, rect(1, h), b, rect(1, h), c }
+    local group = VerticalGroup:new{ align = "left", rect(inner, px(2)), row, rect(inner, px(2)) }
+    -- "22 of 30 min today · 5-day streak": only with a goal set or a streak going.
+    if stats.goal_text then
+        group[#group + 1] = vspan(px(14))
+        group[#group + 1] = label(stats.goal_text, "bold", 24, BLACK, inner)
+    end
+    return group
 end
 
 -- Bars or a line, switched from the chart itself: the two buttons in its title row, or a tap on
@@ -572,6 +587,11 @@ function R.desk(model)
         tools[#tools + 1] = button(ctx, "desk-battery", model.battery_text,
             { filled = true, height = 64, font = 24 }, model.on_battery)
     end
+    -- Highlights and notes across the books on this Kindle; opens over Desk.
+    if model.on_highlights then
+        tools[#tools + 1] = button(ctx, "desk-highlights", "",
+            { icon = "bookmark", icon_size = 32, height = 64, pad = 14 }, model.on_highlights)
+    end
     tools[#tools + 1] = button(ctx, "desk-sync", model.sync_text,
         { icon = "sync", height = 64, font = 24, max_text = px(300) }, model.on_sync_status)
     tools[#tools + 1] = button(ctx, "desk-close", "",
@@ -687,8 +707,11 @@ local function toolbar(ctx, model, inner)
         model.on_sort)
     local search_w = inner - size(sort).w - size(toggle).w - 2 * px(14)
     local glyph = icon("search", px(30))
-    local searching = (model.query or "") ~= ""
-    local query = searching and model.query or "Search title or author"
+    local tag = type(model.tag) == "string" and model.tag ~= "" and model.tag or nil
+    local searching = (model.query or "") ~= "" or tag ~= nil
+    local query = (model.query or "") ~= "" and model.query or "Search title or author"
+    -- A chosen tag shows in the field; the ✕ clears it with the search.
+    if tag then query = ((model.query or "") ~= "" and (model.query .. " · ") or "") .. "Tag: " .. tag end
     -- While a search is on, an ✕ at the end of the field clears it in one tap.
     local clear = searching and model.on_clear_search and tap(ctx, "library-search-clear",
         box(icon("close", px(30)) or label("✕", "bold", 26, BLACK), { width = px(56), height = px(56), border = 0 }),

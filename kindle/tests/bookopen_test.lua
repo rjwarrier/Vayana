@@ -32,6 +32,12 @@ closed=nil;call=nil
 c.job=function()end
 c:openBook(book,path,function()closed=true end)
 assert(not closed and not call)
+-- Opening keeps the reader's saved pace for Time left.
+c.job=function(_,title,task,done)done({book=TestOpeningBook})end
+reader.instance=nil
+c.bindings[path]={syncId="book",fileHash="hash",sha256="sha",format="EPUB",page_seconds=40,page_count=300}
+c:openBook(book,path,function()end)
+assert(c.bindings[path].page_seconds==40 and c.bindings[path].page_count==300,"Opening the book dropped its pace")
 ui.show,fs.attributes,package.loaded["apps/reader/readerui"]=old_show,old_attributes,old_reader
 TestOpeningBook=nil
 print("PASS: book opening keeps Vayana until ready, uses the real title and suppresses the hash-filename notice")

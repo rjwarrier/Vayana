@@ -79,6 +79,47 @@ function T.preview(tracker,now)
     end
     return seconds
 end
+-- Time left: seconds per page from this session's page times once there are PACE_TURNS of them,
+-- else the pace saved for the book when it was last put down. Nil while neither is known: no
+-- guess from a default page time.
+T.PACE_TURNS=3
+function T.pace(tracker,saved)
+    if tracker and #(tracker.gaps or {})>=T.PACE_TURNS then return T.typical(tracker) end
+    saved=tonumber(saved)
+    if saved and saved>0 and saved==saved then return saved end
+end
+-- Seconds to read pages at a pace; nil when either is unknown.
+function T.left(pages,pace)
+    pages,pace=tonumber(pages),tonumber(pace)
+    if not pages or not pace or pages~=pages or pace~=pace then return end
+    return math.max(0,pages)*pace
+end
+-- A closed book: its pace and page count saved together (same layout), and the part still unread.
+function T.bookLeft(binding,fraction)
+    if type(binding)~="table" then return end
+    local count,pace,f=tonumber(binding.page_count),tonumber(binding.page_seconds),tonumber(fraction)
+    if not count or count<1 or not pace or pace<=0 or not f or f~=f then return end
+    return math.max(0,1-math.min(1,f))*count*pace
+end
+-- "<1m", "8m", "3h10m": short enough for a status bar.
+function T.shortLeft(seconds)
+    seconds=tonumber(seconds)
+    if not seconds or seconds~=seconds then return end
+    local minutes=math.floor(seconds/60+0.5)
+    if minutes<1 then return "<1m" end
+    if minutes<60 then return minutes.."m" end
+    return string.format("%dh%02dm",math.floor(minutes/60),minutes%60)
+end
+-- "About 3 h 10 min left": for Desk and Book details.
+function T.longLeft(seconds)
+    seconds=tonumber(seconds)
+    if not seconds or seconds~=seconds then return end
+    local minutes=math.floor(seconds/60+0.5)
+    if minutes<1 then return "Under a minute left" end
+    if minutes<60 then return "About "..minutes.." min left" end
+    local hours,rest=math.floor(minutes/60),minutes%60
+    return "About "..hours.." h"..(rest>0 and (" "..rest.." min") or "").." left"
+end
 function T.merge(previous,incoming,tombstones,books)
     local result={};for k,v in pairs(previous or {})do result[k]=v end
     local sessions,index,bybook,deleted,resets={},{},{},{},{}

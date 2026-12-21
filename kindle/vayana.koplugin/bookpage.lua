@@ -66,6 +66,7 @@ function B.model(book, info)
     local status = { text(book.format) ~= "" and book.format or nil }
     status[#status + 1] = finished and "Finished" or (started and (percent .. "% read") or "Not started")
     status[#status + 1] = B.duration(book.totalReadingSeconds)
+    if not finished then status[#status + 1] = info.time_left end
     status[#status + 1] = info.downloaded and "On this Kindle" or "In the cloud"
     m.status = table.concat(status, "  ·  ")
 
@@ -138,6 +139,7 @@ function B.view(book, info)
     if text(book.format) ~= "" then v.badges[#v.badges + 1] = { text = book.format } end
     local time = B.duration(book.totalReadingSeconds)
     if time then v.badges[#v.badges + 1] = { text = time } end
+    if not finished and info.time_left then v.badges[#v.badges + 1] = { text = info.time_left } end
     v.badges[#v.badges + 1] = v.downloaded and { text = "On this Kindle", icon = "kindle" }
         or { text = "In cloud only", icon = "cloud", dashed = true }
     local meta = {}

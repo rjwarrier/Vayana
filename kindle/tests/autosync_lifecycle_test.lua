@@ -14,6 +14,8 @@ dofile=function(path)
  if path:match("/readingtime.lua$")then return actual.ReadingTime end
  if path:match("/deskhistory.lua$")then return DeskHistory end
  if path:match("/battery.lua$")then return Battery end
+ if path:match("/goal.lua$")then return Goal end
+ if path:match("/highlightlist.lua$")then return HighlightList end
  if path:match("/highlights.lua$")then return Highlights end
  if path:match("/placement.lua$")then return Placement end
  if path:match("/home.lua$")then return {}end
@@ -430,7 +432,7 @@ lfs_stub.attributes=real_attributes
 -- The first file manager start removes partial files left by a killed worker.
 local deleted={}
 lfs_stub.dir=function(folder)
- local names={".","..","slices","a.encrypted.part","b.plain.part","book.prefetch.encrypted.part","library.json","c.png","c.png.tmp"}
+ local names={".","..","slices","a.encrypted.part","b.plain.part","book.prefetch.encrypted.part","library.json","library.json.tmp","c.png","c.png.tmp"}
  local i=0;return function()i=i+1;return names[i]end
 end
 os.remove=function(path)deleted[#deleted+1]=path;return true end
@@ -438,8 +440,8 @@ local cleaning_plugin=package.preload["main_for_test"]()
 local cleaner={ui={menu={registerToMainMenu=function()end}}};setmetatable(cleaner,{__index=cleaning_plugin});cleaner:init()
 os.remove=real_remove;lfs_stub.dir=nil
 local joined=table.concat(deleted,",")
-assert(joined:find("a.encrypted.part",1,true) and joined:find("book.prefetch.encrypted.part",1,true) and joined:find("c.png.tmp",1,true),joined)
-assert(not joined:find("library.json",1,true) and not joined:find("slices",1,true) and not joined:find("c.png,",1,true),joined)
+assert(joined:find("a.encrypted.part",1,true) and joined:find("book.prefetch.encrypted.part",1,true) and joined:find("c.png.tmp",1,true) and joined:find("library.json.tmp",1,true),joined)
+assert(not (joined..","):find("/library.json,",1,true) and not joined:find("slices",1,true) and not joined:find("c.png,",1,true),joined)
 print("PASS: downloads stopped by sleep release the reader, prefetch window and stale partial cleanup")
 -- About shows live status, pauses reading while open, and returns from a QR code to itself.
 package.loaded["ui/widget/buttondialog"]={new=function(_,args)return args end}
