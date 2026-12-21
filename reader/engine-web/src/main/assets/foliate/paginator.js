@@ -579,7 +579,7 @@ class View {
         this.expand()
     }
     setImageSize() {
-        const { width, height, margin } = this.#layout
+        const { width, height, margin, marginBlock = margin * 2 } = this.#layout
         const vertical = this.#vertical
         const doc = this.document
         for (const el of doc.body.querySelectorAll('img, svg, video')) {
@@ -588,7 +588,7 @@ class View {
             setStylesImportant(el, {
                 'max-height': vertical
                     ? (maxHeight !== 'none' && maxHeight !== '0px' ? maxHeight : '100%')
-                    : `${height - margin * 2}px`,
+                    : `${height - marginBlock}px`,
                 'max-width': vertical
                     ? `${width - margin * 2}px`
                     : (maxWidth !== 'none' && maxWidth !== '0px' ? maxWidth : '100%'),
@@ -663,7 +663,7 @@ class View {
 // NOTE: everything here assumes the so-called "negative scroll type" for RTL
 export class Paginator extends HTMLElement {
     static observedAttributes = [
-        'flow', 'gap', 'margin',
+        'flow', 'gap', 'margin', 'margin-top', 'margin-bottom',
         'max-inline-size', 'max-block-size', 'max-column-count',
     ]
     #root = this.attachShadow({ mode: 'closed' })
@@ -707,6 +707,13 @@ export class Paginator extends HTMLElement {
         #top {
             --_gap: 7%;
             --_margin: 48px;
+            /* Vayana: the page's top and bottom margins can differ; each defaults to --_margin. */
+            --_margin-top: var(--_margin);
+            --_margin-bottom: var(--_margin);
+            /* Never more than a quarter of the screen each, so large margins on a short (landscape)
+               screen still leave room for the text. */
+            --_margin-top-used: min(var(--_margin-top), 25vh);
+            --_margin-bottom-used: min(var(--_margin-bottom), 25vh);
             --_max-inline-size: 720px;
             --_max-block-size: 1440px;
             --_max-column-count: 2;
@@ -723,9 +730,9 @@ export class Paginator extends HTMLElement {
                 var(--_half-gap)
                 minmax(var(--_half-gap), 1fr);
             grid-template-rows:
-                minmax(var(--_margin), 1fr)
+                minmax(var(--_margin-top-used), 1fr)
                 minmax(0, var(--_max-height))
-                minmax(var(--_margin), 1fr);
+                minmax(var(--_margin-bottom-used), 1fr);
             &.vertical {
                 --_max-column-count-spread: var(--_max-column-count-portrait);
                 --_max-width: var(--_max-block-size);
@@ -765,7 +772,12 @@ export class Paginator extends HTMLElement {
         }
         #header, #footer {
             display: grid;
-            height: var(--_margin);
+        }
+        #header {
+            height: var(--_margin-top-used);
+        }
+        #footer {
+            height: var(--_margin-bottom-used);
         }
         :is(#header, #footer) > * {
             display: flex;
@@ -874,6 +886,8 @@ export class Paginator extends HTMLElement {
                 break
             case 'gap':
             case 'margin':
+            case 'margin-top':
+            case 'margin-bottom':
             case 'max-block-size':
             case 'max-column-count':
                 this.#top.style.setProperty('--_' + name, value)
@@ -934,6 +948,12 @@ export class Paginator extends HTMLElement {
         const maxColumnCount = parseInt(style.getPropertyValue('--_max-column-count-spread'))
         const margin = parseFloat(style.getPropertyValue('--_margin'))
         this.#margin = margin
+        // The page's top and bottom margins together, for the tallest an image may be on a page.
+        const marginTop = parseFloat(style.getPropertyValue('--_margin-top'))
+        const marginBottom = parseFloat(style.getPropertyValue('--_margin-bottom'))
+        const blockLimit = (globalThis.innerHeight || Infinity) / 4
+        const marginBlock = Number.isFinite(marginTop) && Number.isFinite(marginBottom)
+            ? Math.min(marginTop, blockLimit) + Math.min(marginBottom, blockLimit) : margin * 2
 
         const g = parseFloat(style.getPropertyValue('--_gap')) / 100
         // The gap will be a percentage of the #container, not the whole view.
@@ -991,7 +1011,7 @@ export class Paginator extends HTMLElement {
         this.#header.replaceChildren(...heads)
         this.#footer.replaceChildren(...feet)
 
-        return { height, width, margin, gap, columnWidth }
+        return { height, width, margin, marginBlock, gap, columnWidth }
     }
     render() {
         if (!this.#view) return

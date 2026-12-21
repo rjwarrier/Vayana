@@ -4,7 +4,7 @@
 import './foliate/view.js'
 import { Overlayer } from './foliate/overlayer.js'
 import { collapse as collapseCFI, compare as compareCFI } from './foliate/epubcfi.js'
-import { layoutPageCounts, measureBookPages, pageLayoutKey } from './page-count.js'
+import { DEFAULT_BLOCK_MARGIN, layoutPageCounts, measureBookPages, pageLayoutKey } from './page-count.js'
 
 const DefaultAnnotationColor = '#6366f1'
 
@@ -23,6 +23,9 @@ const selectionTimers = new WeakMap()
 let publishedSelectionDocument = null
 let publishedAnnotationId = null
 let readerSideMarginPercent = 10
+// The page's top and bottom margins, in CSS px (a dp in the WebView).
+let readerTopMarginPx = DEFAULT_BLOCK_MARGIN
+let readerBottomMarginPx = DEFAULT_BLOCK_MARGIN
 let hasOpened = false
 // Pre-paginated books (PDF) render each page as an image with a text layer on top. Typography cannot reflow, but the
 // text layer still supports selection, annotations, search, lookup, read aloud and the chapter word list.
@@ -111,7 +114,7 @@ function schedulePageCount() {
     const cache = measuredPageCounts
     const book = pageCountBook
     const layout = pageLayoutKey(appliedReaderStyles.get(view.renderer), readerSideMarginPercent,
-        window.innerWidth, window.innerHeight, bionicReadingEnabled)
+        window.innerWidth, window.innerHeight, bionicReadingEnabled, usedBlockMargins(window.innerHeight))
     pageCountTimer = setTimeout(async () => {
         const cancelled = () => generation !== pageCountGeneration || currentView !== view
         try {
@@ -1307,11 +1310,40 @@ function applyReaderMargin(percent) {
 
 const appliedReaderStyles = new WeakMap()
 
-function applyStyle(css, sideMarginPercent) {
+// The margins the page is laid out with: the paginator caps each at a quarter of the height (25vh), so settings
+// that end up the same size on this screen share their saved page counts.
+function usedBlockMargins(height) {
+    const limit = height > 0 ? height / 4 : Infinity
+    return [Math.min(readerTopMarginPx, limit), Math.min(readerBottomMarginPx, limit)]
+}
+
+function clampBlockMargin(value) {
+    const px = Math.round(Number(value))
+    return Number.isFinite(px) ? Math.max(0, Math.min(200, px)) : DEFAULT_BLOCK_MARGIN
+}
+
+// Sets the paginator's top and bottom margins; true when they changed.
+function applyBlockMargins(top, bottom) {
+    const changed = readerTopMarginPx !== top || readerBottomMarginPx !== bottom
+    readerTopMarginPx = top
+    readerBottomMarginPx = bottom
+    const renderer = view?.renderer
+    if (renderer?.setAttribute) {
+        const topValue = `${top}px`, bottomValue = `${bottom}px`
+        if (renderer.getAttribute('margin-top') !== topValue) renderer.setAttribute('margin-top', topValue)
+        if (renderer.getAttribute('margin-bottom') !== bottomValue) renderer.setAttribute('margin-bottom', bottomValue)
+    }
+    return changed
+}
+
+function applyStyle(css, sideMarginPercent, topMarginPx, bottomMarginPx) {
     const renderer = view?.renderer
     const cssChanged = renderer?.setStyles && appliedReaderStyles.get(renderer) !== css
     const margin = Math.max(0, Math.min(24, Number(sideMarginPercent) || 0))
-    if (!cssChanged && readerSideMarginPercent === margin) return
+    const top = topMarginPx === undefined ? readerTopMarginPx : clampBlockMargin(topMarginPx)
+    const bottom = bottomMarginPx === undefined ? readerBottomMarginPx : clampBlockMargin(bottomMarginPx)
+    const blockChanged = applyBlockMargins(top, bottom)
+    if (!cssChanged && !blockChanged && readerSideMarginPercent === margin) return
     // Font/line-height changes invalidate every sampled bytes-per-page density: a chapter
     // measured under the old layout no longer reflects how many pages it takes now.
     resetPageEstimate()

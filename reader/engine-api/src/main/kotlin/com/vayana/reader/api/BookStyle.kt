@@ -11,6 +11,9 @@ data class BookStyle(
     val fontFamily: String? = null,
     val customFontFileName: String? = null,
     val sideMarginPercent: Int = 10,
+    /** Space above and below the text on a reflowable page, in dp (a CSS px in the WebView). */
+    val topMarginDp: Int = 48,
+    val bottomMarginDp: Int = 48,
     /** Ignore font families and paragraph sizes supplied by the book so reader typography controls work. */
     val overridePublisherTypography: Boolean = false,
     val bionicReading: Boolean = false,

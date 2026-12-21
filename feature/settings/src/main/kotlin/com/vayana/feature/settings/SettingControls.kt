@@ -106,7 +106,8 @@ internal fun settingValueLabel(setting: Setting<out Any>, value: Any): String = 
         SettingsRegistry.ReaderBrightness -> if (value == 0) stringResource(R.string.settings_theme_mode_system) else stringResource(R.string.settings_value_percent, value as Int)
         SettingsRegistry.DailyReadingGoalMinutes -> stringResource(R.string.settings_value_minutes, value as Int)
         SettingsRegistry.EinkRefreshEveryPages, SettingsRegistry.ReadingAutoSyncEveryPages -> if (value == 0) stringResource(R.string.settings_value_off) else stringResource(R.string.settings_value_pages, value as Int)
-        SettingsRegistry.ReaderHeaderGap, SettingsRegistry.ReaderFooterGap -> stringResource(R.string.settings_value_dp, value as Int)
+        SettingsRegistry.ReaderHeaderGap, SettingsRegistry.ReaderFooterGap,
+        SettingsRegistry.ReaderTopMargin, SettingsRegistry.ReaderBottomMargin -> stringResource(R.string.settings_value_dp, value as Int)
         else -> setting.intDisplay()(value as Int)
     }
     is FloatSetting -> (value as Float).formatScale()
@@ -201,6 +202,7 @@ private fun IntSetting.intDisplay(): (Int) -> String = when (this) {
     SettingsRegistry.ReaderSideMargin -> { value -> value.toString() }
     SettingsRegistry.ReaderHeaderGap -> { value -> "${value}dp" }
     SettingsRegistry.ReaderFooterGap -> { value -> "${value}dp" }
+    SettingsRegistry.ReaderTopMargin, SettingsRegistry.ReaderBottomMargin -> { value -> "${value}dp" }
     SettingsRegistry.DailyReadingGoalMinutes -> { value -> value.toString() }
     // An hour of the day in the phone's own clock style (20:00 or 8:00 PM).
     SettingsRegistry.ReadingReminderHour -> { value ->

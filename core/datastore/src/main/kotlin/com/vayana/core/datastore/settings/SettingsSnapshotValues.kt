@@ -17,6 +17,9 @@ fun SettingsSnapshot.valueFor(setting: Setting<out Any>): Any = when (setting) {
     SettingsRegistry.ReaderFontFamily -> readerFontFamily
     SettingsRegistry.ReaderTheme -> readerTheme
     SettingsRegistry.ReaderSideMargin -> readerSideMarginPercent
+    SettingsRegistry.ReaderTopMargin -> readerTopMarginDp
+    SettingsRegistry.ReaderBottomMargin -> readerBottomMarginDp
+    SettingsRegistry.ReaderLinkVerticalMargins -> readerLinkVerticalMargins
     SettingsRegistry.ReaderHeaderGap -> readerHeaderGapDp
     SettingsRegistry.ReaderFooterGap -> readerFooterGapDp
     SettingsRegistry.ReaderPublisherStyles -> readerUsePublisherStyles

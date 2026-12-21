@@ -1134,6 +1134,12 @@
     <string name="settings_reader_theme_oled">Amoled</string>
     <string name="settings_reader_side_margin_title">Margen lateral</string>
     <string name="settings_reader_side_margin_subtitle">Reserva espacio a la izquierda y a la derecha de las páginas.</string>
+    <string name="settings_reader_top_margin_title">Margen superior</string>
+    <string name="settings_reader_top_margin_subtitle">Espacio sobre el texto en cada página.</string>
+    <string name="settings_reader_bottom_margin_title">Margen inferior</string>
+    <string name="settings_reader_bottom_margin_subtitle">Espacio bajo el texto en cada página.</string>
+    <string name="settings_reader_link_margins_title">Vincular superior e inferior</string>
+    <string name="settings_reader_link_margins_subtitle">Cambia ambos márgenes a la vez.</string>
     <string name="settings_reader_header_gap_title">Espacio sobre el encabezado</string>
     <string name="settings_reader_header_gap_subtitle">Distancia entre la parte superior de la pantalla y el encabezado.</string>
     <string name="settings_reader_footer_gap_title">Espacio bajo el pie</string>
@@ -1449,6 +1455,9 @@
     <string name="settings_search_keywords_reader_font_family">lector fuente familia serif sans mono personalizada importada tipografía letra</string>
     <string name="settings_search_keywords_reader_theme">lector página tema colores claro sepia oscuro libro</string>
     <string name="settings_search_keywords_reader_side_margin">lector página margen lateral diseño ancho</string>
+    <string name="settings_search_keywords_reader_top_margin">lector página margen superior encabezado espacio</string>
+    <string name="settings_search_keywords_reader_bottom_margin">lector página margen inferior pie espacio</string>
+    <string name="settings_search_keywords_reader_link_margins">lector página márgenes vincular juntos igual</string>
     <string name="settings_search_keywords_reader_header_gap">lector encabezado espacio borde superior reloj sesión diseño</string>
     <string name="settings_search_keywords_reader_footer_gap">lector pie espacio borde inferior página progreso diseño</string>
     <string name="settings_search_keywords_reader_publisher_styles">editor estilo css página diseño libro</string>

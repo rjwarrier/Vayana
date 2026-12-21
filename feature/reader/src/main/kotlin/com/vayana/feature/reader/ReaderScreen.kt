@@ -185,6 +185,8 @@ import androidx.compose.material.icons.outlined.FormatAlignRight
 import androidx.compose.material.icons.outlined.FormatAlignJustify
 import com.vayana.core.datastore.settings.ReaderFontFamily
 import com.vayana.core.datastore.settings.ReaderTheme
+import com.vayana.core.datastore.settings.ReaderVerticalMargins
+import com.vayana.core.datastore.settings.readerVerticalMargins
 import com.vayana.core.datastore.settings.SettingsRegistry
 import com.vayana.core.datastore.settings.SettingsSnapshot
 import com.vayana.core.datastore.settings.TapZoneMode
@@ -398,6 +400,7 @@ fun ReaderRoute(onBack: () -> Unit, modifier: Modifier = Modifier, onReviewVocab
                 onCustomFontChange = viewModel::updateCustomFont,
                 onReaderThemeChange = viewModel::updateReaderTheme,
                 onSideMarginChange = viewModel::updateSideMargin,
+                onVerticalMarginsChange = viewModel::updateVerticalMargins,
                 onVolumeKeysChange = viewModel::updateVolumeKeys,
                 onKeepAwakeChange = viewModel::updateKeepAwake,
                 onShowHeadersChange = viewModel::updateShowHeaders,
@@ -525,6 +528,7 @@ fun ReaderRoute(onBack: () -> Unit, modifier: Modifier = Modifier, onReviewVocab
         onCustomFontChange = viewModel::updateCustomFont,
         onReaderThemeChange = viewModel::updateReaderTheme,
         onSideMarginChange = viewModel::updateSideMargin,
+        onVerticalMarginsChange = viewModel::updateVerticalMargins,
         onVolumeKeysChange = viewModel::updateVolumeKeys,
         onKeepAwakeChange = viewModel::updateKeepAwake,
         onShowHeadersChange = viewModel::updateShowHeaders,
@@ -884,6 +888,7 @@ private fun ReaderScreen(
     onCustomFontChange: (String?) -> Unit,
     onReaderThemeChange: (ReaderTheme) -> Unit,
     onSideMarginChange: (Int) -> Unit,
+    onVerticalMarginsChange: (ReaderVerticalMargins) -> Unit = {},
     onVolumeKeysChange: (Boolean) -> Unit,
     onKeepAwakeChange: (Boolean) -> Unit,
     onShowHeadersChange: (Boolean) -> Unit,
@@ -1393,8 +1398,21 @@ private fun ReaderScreen(
         // The header gap is tuned to clear a portrait top cutout; landscape has none there, so cap it
         // to keep the chips in the page's top margin instead of pushing them down over the text.
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        // The chips sit in the page's top and bottom margins, so they move by as much as a margin
+        // differs from the default (fixed-layout pages have no such margins).
+        // The page caps each margin at a quarter of the WebView's height (paginator.js); the chips use the same cap.
+        val density = LocalDensity.current
+        val marginLimitDp = webViewBounds?.height?.takeIf { it > 0f }
+            ?.let { with(density) { (it / 4f).toDp().value.toInt() } }
+            ?: (LocalConfiguration.current.screenHeightDp / 4)
+        val pageMargins = (uiState as? ReaderUiState.Loaded)?.takeUnless { it.fixedLayout }?.let {
+            settings.readerTopMarginDp.coerceAtMost(marginLimitDp) to settings.readerBottomMarginDp.coerceAtMost(marginLimitDp)
+        }
         val headerGap = settings.readerHeaderGapDp.dp.let { gap ->
             if (isLandscape) gap.coerceAtMost(readerLandscapeHeaderMaxGap) else gap
+        }.let { gap -> pageMargins?.let { gap.followMargin(it.first) } ?: gap }
+        val footerGap = settings.readerFooterGapDp.dp.let { gap ->
+            pageMargins?.let { gap.followMargin(it.second) } ?: gap
         }
         if (showReadingInfo && settings.readerShowHeaders) {
             ReaderClockHeader(
@@ -1427,7 +1445,7 @@ private fun ReaderScreen(
                 modifier = Modifier.align(Alignment.BottomStart),
                 visible = showReadingInfo,
                 locator = uiState.currentLocator,
-                footerGap = settings.readerFooterGapDp.dp,
+                footerGap = footerGap,
                 onGoToPage = onGoToPage,
                 onPreparePageJump = onPreparePageJump,
                 onCancelPageJump = onCancelPageJump,
@@ -1435,7 +1453,7 @@ private fun ReaderScreen(
             if (showReadingInfo) ReaderBookProgressFooter(
                 modifier = Modifier.align(Alignment.BottomEnd),
                 locator = uiState.currentLocator,
-                footerGap = settings.readerFooterGapDp.dp,
+                footerGap = footerGap,
                 onLongPress = {
                     selectedPanel = ReaderPanel.CONTENTS
                     chromeVisible = true
@@ -1448,7 +1466,7 @@ private fun ReaderScreen(
                 controls = pdfPageControls.textRecognition,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = settings.readerFooterGapDp.dp + TextRecognitionChipLift),
+                    .padding(bottom = footerGap + TextRecognitionChipLift),
             )
         }
 
@@ -1462,7 +1480,7 @@ private fun ReaderScreen(
         ) {
             ReaderSettingsFooterButton(
                 modifier = Modifier.align(Alignment.BottomCenter),
-                footerGap = settings.readerFooterGapDp.dp,
+                footerGap = footerGap,
                 onClick = {
                     chromeVisible = true
                 },
@@ -1517,6 +1535,7 @@ private fun ReaderScreen(
                 onCustomFontChange = onCustomFontChange,
                 onReaderThemeChange = onReaderThemeChange,
                 onSideMarginChange = onSideMarginChange,
+                onVerticalMarginsChange = onVerticalMarginsChange,
                 onVolumeKeysChange = onVolumeKeysChange,
                 onKeepAwakeChange = onKeepAwakeChange,
                 onShowHeadersChange = onShowHeadersChange,
@@ -2274,6 +2293,7 @@ private fun ReaderChrome(
     onCustomFontChange: (String?) -> Unit,
     onReaderThemeChange: (ReaderTheme) -> Unit,
     onSideMarginChange: (Int) -> Unit,
+    onVerticalMarginsChange: (ReaderVerticalMargins) -> Unit = {},
     onVolumeKeysChange: (Boolean) -> Unit,
     onKeepAwakeChange: (Boolean) -> Unit,
     onShowHeadersChange: (Boolean) -> Unit,
@@ -2476,6 +2496,7 @@ private fun ReaderChrome(
                         onCustomFontChange = onCustomFontChange,
                         onReaderThemeChange = onReaderThemeChange,
                         onSideMarginChange = onSideMarginChange,
+                        onVerticalMarginsChange = onVerticalMarginsChange,
                         onVolumeKeysChange = onVolumeKeysChange,
                         onKeepAwakeChange = onKeepAwakeChange,
                         onShowHeadersChange = onShowHeadersChange,
@@ -2928,6 +2949,7 @@ private fun StylePanel(
     onCustomFontChange: (String?) -> Unit,
     onReaderThemeChange: (ReaderTheme) -> Unit,
     onSideMarginChange: (Int) -> Unit,
+    onVerticalMarginsChange: (ReaderVerticalMargins) -> Unit = {},
     onVolumeKeysChange: (Boolean) -> Unit,
     onKeepAwakeChange: (Boolean) -> Unit,
     onShowHeadersChange: (Boolean) -> Unit,
@@ -2942,6 +2964,8 @@ private fun StylePanel(
     var pendingFontSize by remember { mutableIntStateOf(settings.readerFontSizePercent) }
     var pendingLineHeight by remember { mutableFloatStateOf(settings.readerLineHeight) }
     var pendingSideMargin by remember { mutableIntStateOf(settings.readerSideMarginPercent) }
+    // Top and bottom margins: held here while a slider moves, saved together when it is let go.
+    var pendingMargins by remember { mutableStateOf(settings.readerVerticalMargins) }
 
     LaunchedEffect(settings.readerFontSizePercent) {
         pendingFontSize = settings.readerFontSizePercent
@@ -2951,6 +2975,9 @@ private fun StylePanel(
     }
     LaunchedEffect(settings.readerSideMarginPercent) {
         pendingSideMargin = settings.readerSideMarginPercent
+    }
+    LaunchedEffect(settings.readerVerticalMargins) {
+        pendingMargins = settings.readerVerticalMargins
     }
     // Short enough that the page stays visible above the panel, so style changes can be judged as they land.
     val maxPanelHeight = (LocalConfiguration.current.screenHeightDp * StylePanelMaxScreenFraction).dp
@@ -3047,6 +3074,20 @@ private fun StylePanel(
                 onValueChangeFinished = { onSideMarginChange(pendingSideMargin) },
                 valueRange = sideMarginSetting.sliderRange(),
                 steps = sideMarginSetting.sliderSteps(),
+            )
+            // These read pendingMargins when called, not when composed: a slider's last move and its release can
+            // arrive in the same frame, before any recomposition.
+            ReaderVerticalMarginControls(
+                margins = pendingMargins,
+                onTopDrag = { pendingMargins = pendingMargins.withTop(it) },
+                onBottomDrag = { pendingMargins = pendingMargins.withBottom(it) },
+                onDragFinished = {
+                    if (pendingMargins != settings.readerVerticalMargins) onVerticalMarginsChange(pendingMargins)
+                },
+                onLinkedChange = { linked ->
+                    pendingMargins = pendingMargins.withLinked(linked)
+                    onVerticalMarginsChange(pendingMargins)
+                },
             )
 
             Text(text = stringResource(R.string.settings_reader_font_family_title), style = MaterialTheme.typography.labelLarge)
@@ -3434,6 +3475,47 @@ private fun PdfPageSection(settings: SettingsSnapshot, controls: PdfPageControls
     }
 }
 
+/** Top and bottom page margins, each its own slider, and a switch that links them (moving one moves both). */
+@Composable
+private fun ReaderVerticalMarginControls(
+    margins: ReaderVerticalMargins,
+    onTopDrag: (Int) -> Unit,
+    onBottomDrag: (Int) -> Unit,
+    onDragFinished: () -> Unit,
+    onLinkedChange: (Boolean) -> Unit,
+) {
+    val topSetting = SettingsRegistry.ReaderTopMargin
+    val bottomSetting = SettingsRegistry.ReaderBottomMargin
+    ReaderSettingsSwitchRow(
+        title = stringResource(R.string.settings_reader_link_margins_title),
+        subtitle = stringResource(R.string.settings_reader_link_margins_subtitle),
+        checked = margins.linked,
+        onCheckedChange = onLinkedChange,
+    )
+    ReaderStyleLabel(
+        title = stringResource(R.string.settings_reader_top_margin_title),
+        value = stringResource(R.string.settings_value_dp, margins.topDp),
+    )
+    Slider(
+        value = margins.topDp.toFloat(),
+        onValueChange = { onTopDrag(it.roundToStep(topSetting)) },
+        onValueChangeFinished = onDragFinished,
+        valueRange = topSetting.sliderRange(),
+        steps = topSetting.sliderSteps(),
+    )
+    ReaderStyleLabel(
+        title = stringResource(R.string.settings_reader_bottom_margin_title),
+        value = stringResource(R.string.settings_value_dp, margins.bottomDp),
+    )
+    Slider(
+        value = margins.bottomDp.toFloat(),
+        onValueChange = { onBottomDrag(it.roundToStep(bottomSetting)) },
+        onValueChangeFinished = onDragFinished,
+        valueRange = bottomSetting.sliderRange(),
+        steps = bottomSetting.sliderSteps(),
+    )
+}
+
 @Composable
 private fun ReaderSettingsSwitchRow(
     title: String,
@@ -3590,6 +3672,10 @@ private const val ContentsScrollContextRows = 2
 private val readerHeaderTopPadding = Spacing.xxxl + Spacing.md
 private val readerHeaderHorizontalPadding = Spacing.xl
 private val readerLandscapeHeaderMaxGap = Spacing.sm
+
+/** A chip gap moved by as much as a page margin differs from the default margin; never below the screen edge. */
+internal fun Dp.followMargin(marginDp: Int): Dp =
+    (this + (marginDp - SettingsRegistry.DefaultReaderBlockMarginDp).dp).coerceAtLeast(0.dp)
 
 /** Side insets (landscape cutout / nav bar) the page itself is padded by, so HUD chips line up with the text. */
 private val readerHudHorizontalInsets: WindowInsets

@@ -1077,6 +1077,9 @@ private fun Setting<out Any>.searchTokens(resources: Resources): String {
         SettingsRegistry.ReaderFontFamily -> R.string.settings_search_keywords_reader_font_family
         SettingsRegistry.ReaderTheme -> R.string.settings_search_keywords_reader_theme
         SettingsRegistry.ReaderSideMargin -> R.string.settings_search_keywords_reader_side_margin
+        SettingsRegistry.ReaderTopMargin -> R.string.settings_search_keywords_reader_top_margin
+        SettingsRegistry.ReaderBottomMargin -> R.string.settings_search_keywords_reader_bottom_margin
+        SettingsRegistry.ReaderLinkVerticalMargins -> R.string.settings_search_keywords_reader_link_margins
         SettingsRegistry.ReaderHeaderGap -> R.string.settings_search_keywords_reader_header_gap
         SettingsRegistry.ReaderFooterGap -> R.string.settings_search_keywords_reader_footer_gap
         SettingsRegistry.ReaderPublisherStyles -> R.string.settings_search_keywords_reader_publisher_styles

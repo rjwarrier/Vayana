@@ -18,6 +18,7 @@ import com.vayana.core.datastore.settings.Setting
 import com.vayana.core.datastore.settings.SettingsRepository
 import com.vayana.core.datastore.settings.SettingsRegistry
 import com.vayana.core.datastore.settings.SettingsSnapshot
+import com.vayana.core.datastore.settings.ReaderVerticalMargins
 import com.vayana.core.filesystem.StorageRoots
 import com.vayana.feature.settings.backup.BackupInspection
 import com.vayana.feature.settings.backup.BackupManager
@@ -191,6 +192,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             if (setting == SettingsRegistry.ReaderFontFamily) {
                 settingsRepository.updateReaderCustomFontId(null)
+            }
+            // Linked top and bottom margins move together, in one atomic write.
+            if (setting in ReaderVerticalMargins.Settings) {
+                settingsRepository.updateReaderVerticalMargins { saved -> saved.after(setting, value) ?: saved }
+                return@launch
             }
             settingsRepository.update(setting, value)
         }

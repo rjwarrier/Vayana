@@ -72,6 +72,22 @@ class DataStoreSettingsRepository internal constructor(
         }
     }
 
+    override suspend fun updateReaderVerticalMargins(transform: (ReaderVerticalMargins) -> ReaderVerticalMargins) {
+        // One edit: read and write together (no lost update), and one snapshot, so the page lays out once.
+        dataStore.edit { preferences ->
+            val margins = transform(
+                ReaderVerticalMargins(
+                    topDp = preferences.read(SettingsRegistry.ReaderTopMargin),
+                    bottomDp = preferences.read(SettingsRegistry.ReaderBottomMargin),
+                    linked = preferences.read(SettingsRegistry.ReaderLinkVerticalMargins),
+                ),
+            )
+            preferences.write(SettingsRegistry.ReaderTopMargin, margins.topDp)
+            preferences.write(SettingsRegistry.ReaderBottomMargin, margins.bottomDp)
+            preferences.write(SettingsRegistry.ReaderLinkVerticalMargins, margins.linked)
+        }
+    }
+
     override suspend fun updateReaderImportedFonts(fonts: List<ImportedFont>) {
         dataStore.edit { preferences ->
             preferences[ReaderImportedFontsKey] = fonts.serializeImportedFonts()
@@ -220,6 +236,9 @@ internal fun Preferences.toSnapshot(): SettingsSnapshot {
         },
         readerTheme = read(SettingsRegistry.ReaderTheme),
         readerSideMarginPercent = read(SettingsRegistry.ReaderSideMargin),
+        readerTopMarginDp = read(SettingsRegistry.ReaderTopMargin),
+        readerBottomMarginDp = read(SettingsRegistry.ReaderBottomMargin),
+        readerLinkVerticalMargins = read(SettingsRegistry.ReaderLinkVerticalMargins),
         readerHeaderGapDp = read(SettingsRegistry.ReaderHeaderGap),
         readerFooterGapDp = read(SettingsRegistry.ReaderFooterGap),
         readerUsePublisherStyles = read(SettingsRegistry.ReaderPublisherStyles),

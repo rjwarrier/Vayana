@@ -1134,6 +1134,12 @@
     <string name="settings_reader_theme_oled">Amoled</string>
     <string name="settings_reader_side_margin_title">Margine laterale</string>
     <string name="settings_reader_side_margin_subtitle">Riserva spazio a sinistra e a destra delle pagine.</string>
+    <string name="settings_reader_top_margin_title">Margine superiore</string>
+    <string name="settings_reader_top_margin_subtitle">Spazio sopra il testo in ogni pagina.</string>
+    <string name="settings_reader_bottom_margin_title">Margine inferiore</string>
+    <string name="settings_reader_bottom_margin_subtitle">Spazio sotto il testo in ogni pagina.</string>
+    <string name="settings_reader_link_margins_title">Collega superiore e inferiore</string>
+    <string name="settings_reader_link_margins_subtitle">Modifica entrambi i margini insieme.</string>
     <string name="settings_reader_header_gap_title">Spazio sopra l\'intestazione</string>
     <string name="settings_reader_header_gap_subtitle">Distanza dal bordo superiore dello schermo all\'intestazione.</string>
     <string name="settings_reader_footer_gap_title">Spazio sotto il piè di pagina</string>
@@ -1449,6 +1455,9 @@
     <string name="settings_search_keywords_reader_font_family">lettore carattere famiglia serif sans mono personalizzato importato tipografia font</string>
     <string name="settings_search_keywords_reader_theme">lettore pagina tema colori chiaro seppia scuro libro</string>
     <string name="settings_search_keywords_reader_side_margin">lettore pagina margine laterale layout larghezza</string>
+    <string name="settings_search_keywords_reader_top_margin">lettore pagina margine superiore intestazione spazio</string>
+    <string name="settings_search_keywords_reader_bottom_margin">lettore pagina margine inferiore piè spazio</string>
+    <string name="settings_search_keywords_reader_link_margins">lettore pagina margini collega insieme uguali</string>
     <string name="settings_search_keywords_reader_header_gap">lettore intestazione spazio bordo superiore orologio sessione layout</string>
     <string name="settings_search_keywords_reader_footer_gap">lettore piè di pagina spazio bordo inferiore pagina progressi layout</string>
     <string name="settings_search_keywords_reader_publisher_styles">editore stile css pagina layout libro</string>

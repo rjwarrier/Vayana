@@ -112,6 +112,10 @@ data class SettingsSnapshot(
     val readerCustomFontId: String? = null,
     val readerTheme: ReaderTheme = ReaderTheme.SYSTEM,
     val readerSideMarginPercent: Int = 10,
+    /** Page margins above and below the text, in dp; linked, both change together. */
+    val readerTopMarginDp: Int = SettingsRegistry.DefaultReaderBlockMarginDp,
+    val readerBottomMarginDp: Int = SettingsRegistry.DefaultReaderBlockMarginDp,
+    val readerLinkVerticalMargins: Boolean = true,
     val readerHeaderGapDp: Int = 60,
     val readerFooterGapDp: Int = 8,
     val readerUsePublisherStyles: Boolean = true,
@@ -400,6 +404,33 @@ object SettingsRegistry {
         group = SettingsGroup.READER_PAGE,
         range = 0..24,
         step = 2,
+    )
+    /** The page margin above and below the text before these could be changed: the paginator's own 48px. */
+    const val DefaultReaderBlockMarginDp: Int = 48
+    val ReaderTopMargin: IntSetting = IntSetting(
+        key = "reader.top_margin_dp",
+        defaultValue = DefaultReaderBlockMarginDp,
+        titleRes = R.string.settings_reader_top_margin_title,
+        subtitleRes = R.string.settings_reader_top_margin_subtitle,
+        group = SettingsGroup.READER_PAGE,
+        range = 16..160,
+        step = 4,
+    )
+    val ReaderBottomMargin: IntSetting = IntSetting(
+        key = "reader.bottom_margin_dp",
+        defaultValue = DefaultReaderBlockMarginDp,
+        titleRes = R.string.settings_reader_bottom_margin_title,
+        subtitleRes = R.string.settings_reader_bottom_margin_subtitle,
+        group = SettingsGroup.READER_PAGE,
+        range = 16..160,
+        step = 4,
+    )
+    val ReaderLinkVerticalMargins: BooleanSetting = BooleanSetting(
+        key = "reader.link_vertical_margins",
+        defaultValue = true,
+        titleRes = R.string.settings_reader_link_margins_title,
+        subtitleRes = R.string.settings_reader_link_margins_subtitle,
+        group = SettingsGroup.READER_PAGE,
     )
     val ReaderHeaderGap: IntSetting = IntSetting(
         key = "reader.header_gap_dp",
@@ -1028,6 +1059,9 @@ object SettingsRegistry {
         ReaderWarmLight,
         ReaderFullScreen,
         ReaderSideMargin,
+        ReaderTopMargin,
+        ReaderBottomMargin,
+        ReaderLinkVerticalMargins,
         ReaderShowHeaders,
         ReaderHeaderGap,
         ReaderShowFooter,

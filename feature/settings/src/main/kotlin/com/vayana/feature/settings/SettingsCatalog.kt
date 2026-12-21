@@ -61,7 +61,7 @@ private fun SettingsPage.buildSections(): List<SettingsSection> = when (this) {
     SettingsPage.PAGE -> listOf(
         SettingsSection(R.string.settings_section_reading_theme, listOf(SettingsRegistry.ReaderTheme)),
         SettingsSection(R.string.settings_section_light, listOf(SettingsRegistry.ReaderBrightness, SettingsRegistry.ReaderWarmLight)),
-        SettingsSection(R.string.settings_section_layout, listOf(SettingsRegistry.ReaderSideMargin, SettingsRegistry.ReaderFullScreen)),
+        SettingsSection(R.string.settings_section_layout, listOf(SettingsRegistry.ReaderSideMargin, SettingsRegistry.ReaderLinkVerticalMargins, SettingsRegistry.ReaderTopMargin, SettingsRegistry.ReaderBottomMargin, SettingsRegistry.ReaderFullScreen)),
         SettingsSection(R.string.settings_section_indicators, listOf(SettingsRegistry.ReaderShowHeaders, SettingsRegistry.ReaderHeaderGap, SettingsRegistry.ReaderShowFooter, SettingsRegistry.ReaderFooterGap, SettingsRegistry.ReaderAutoHideIndicators, SettingsRegistry.ReaderPersonalPace)),
     )
     SettingsPage.CONTROLS -> listOf(

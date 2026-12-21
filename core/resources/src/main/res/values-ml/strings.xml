@@ -1120,6 +1120,12 @@
     <string name="settings_reader_theme_oled">അമലോഡ് (Amoled)</string>
     <string name="settings_reader_side_margin_title">വശങ്ങളിലെ അരിക്</string>
     <string name="settings_reader_side_margin_subtitle">താളുകളുടെ ഇടത്തും വലത്തും ഇടം വിടുക.</string>
+    <string name="settings_reader_top_margin_title">മുകളിലെ മാർജിൻ</string>
+    <string name="settings_reader_top_margin_subtitle">ഓരോ പേജിലും വാചകത്തിന് മുകളിലുള്ള ഇടം.</string>
+    <string name="settings_reader_bottom_margin_title">താഴത്തെ മാർജിൻ</string>
+    <string name="settings_reader_bottom_margin_subtitle">ഓരോ പേജിലും വാചകത്തിന് താഴെയുള്ള ഇടം.</string>
+    <string name="settings_reader_link_margins_title">മുകളും താഴെയും ബന്ധിപ്പിക്കുക</string>
+    <string name="settings_reader_link_margins_subtitle">രണ്ട് മാർജിനുകളും ഒരുമിച്ച് മാറ്റുക.</string>
     <string name="settings_reader_header_gap_title">മേൽവരിക്കു മുകളിലെ ഇടം</string>
     <string name="settings_reader_header_gap_subtitle">സ്ക്രീനിന്റെ മുകളിൽ നിന്ന് മേൽവരിയിലേക്കുള്ള അകലം.</string>
     <string name="settings_reader_footer_gap_title">കീഴ്‌വരിക്കു താഴെയുള്ള ഇടം</string>
@@ -1435,6 +1441,9 @@
     <string name="settings_search_keywords_reader_font_family">വായന അക്ഷരരൂപം ഫോണ്ട് serif sans mono സ്വന്തം ചേർത്ത</string>
     <string name="settings_search_keywords_reader_theme">വായന താൾ രൂപഭാവം നിറങ്ങൾ വെളിച്ചം സെപ്പിയ ഇരുട്ട് പുസ്തകം</string>
     <string name="settings_search_keywords_reader_side_margin">വായന താൾ അരിക് വശം വിന്യാസം വീതി</string>
+    <string name="settings_search_keywords_reader_top_margin">വായന പേജ് മാർജിൻ മുകളിൽ ഹെഡർ ഇടം</string>
+    <string name="settings_search_keywords_reader_bottom_margin">വായന പേജ് മാർജിൻ താഴെ ഫൂട്ടർ ഇടം</string>
+    <string name="settings_search_keywords_reader_link_margins">വായന പേജ് മാർജിനുകൾ ബന്ധിപ്പിക്കുക ഒരുമിച്ച്</string>
     <string name="settings_search_keywords_reader_header_gap">വായന മേൽവരി ഇടം മുകൾ അരിക് ഘടികാരം വിന്യാസം</string>
     <string name="settings_search_keywords_reader_footer_gap">വായന കീഴ്‌വരി ഇടം താഴെ അരിക് താൾ പുരോഗതി വിന്യാസം</string>
     <string name="settings_search_keywords_reader_publisher_styles">പ്രസാധകർ ശൈലി css താൾ പുസ്തകം</string>

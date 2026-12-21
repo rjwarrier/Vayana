@@ -95,6 +95,17 @@ test('a saved layout is reused without measuring, and a changed layout measures 
     }
 })
 
+test('top and bottom margins are part of the layout, and the defaults keep earlier keys', () => {
+    const css = 'body{font-size:100% !important;}'
+    const before = pageLayoutKey(css, 10, 400, 800, false)
+    assert.equal(pageLayoutKey(css, 10, 400, 800, false, [48, 48]), before, 'default margins changed saved keys')
+    const taller = pageLayoutKey(css, 10, 400, 800, false, [64, 48])
+    const lower = pageLayoutKey(css, 10, 400, 800, false, [48, 64])
+    assert.notEqual(taller, before)
+    assert.notEqual(lower, before)
+    assert.notEqual(taller, lower, 'top and bottom are distinct')
+})
+
 test('a cancelled count leaves no saved layout behind', async () => {
     const cache = new Map()
     const result = await layoutPageCounts(cache, 'layout', async () => null)

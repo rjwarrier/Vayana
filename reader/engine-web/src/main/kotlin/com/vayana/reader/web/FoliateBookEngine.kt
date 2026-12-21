@@ -464,7 +464,8 @@ class FoliateBookEngine(private val webView: WebView, context: Context) : BookEn
         webView.setBackgroundColor(theme.backgroundColorArgb)
         // One trip across the bridge for the whole style.
         webView.evaluateJavascript(
-            "window.VayanaReader.applyStyle(${JSONObject.quote(css)}, $margin);" +
+            "window.VayanaReader.applyStyle(${JSONObject.quote(css)}, $margin, " +
+                "${style.topMarginDp.coerceIn(0, 200)}, ${style.bottomMarginDp.coerceIn(0, 200)});" +
                 "window.VayanaReader.setBionicReading(${style.bionicReading});" +
                 "window.VayanaReader.setPageTurnAnimation(${style.pageTurnAnimation});" +
                 // Highlights live in an overlay outside the book's document, so the CSS above cannot reach them.

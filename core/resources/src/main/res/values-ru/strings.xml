@@ -1148,6 +1148,12 @@
     <string name="settings_reader_theme_oled">Амолед</string>
     <string name="settings_reader_side_margin_title">Боковые поля</string>
     <string name="settings_reader_side_margin_subtitle">Отступ слева и справа на страницах.</string>
+    <string name="settings_reader_top_margin_title">Верхнее поле</string>
+    <string name="settings_reader_top_margin_subtitle">Отступ над текстом на каждой странице.</string>
+    <string name="settings_reader_bottom_margin_title">Нижнее поле</string>
+    <string name="settings_reader_bottom_margin_subtitle">Отступ под текстом на каждой странице.</string>
+    <string name="settings_reader_link_margins_title">Связать верх и низ</string>
+    <string name="settings_reader_link_margins_subtitle">Менять оба поля вместе.</string>
     <string name="settings_reader_header_gap_title">Отступ над заголовком</string>
     <string name="settings_reader_header_gap_subtitle">Расстояние от верха экрана до верхнего колонтитула.</string>
     <string name="settings_reader_footer_gap_title">Отступ под нижним колонтитулом</string>
@@ -1463,6 +1469,9 @@
     <string name="settings_search_keywords_reader_font_family">читалка шрифт гарнитура засечки моноширинный свой импорт типографика</string>
     <string name="settings_search_keywords_reader_theme">читалка страница тема цвета светлая сепия тёмная книга</string>
     <string name="settings_search_keywords_reader_side_margin">читалка страница поля боковые макет ширина</string>
+    <string name="settings_search_keywords_reader_top_margin">чтение страница поле верх заголовок отступ</string>
+    <string name="settings_search_keywords_reader_bottom_margin">чтение страница поле низ нижний колонтитул отступ</string>
+    <string name="settings_search_keywords_reader_link_margins">чтение страница поля связать вместе одинаково</string>
     <string name="settings_search_keywords_reader_header_gap">читалка верхний колонтитул отступ край часы сеанс макет</string>
     <string name="settings_search_keywords_reader_footer_gap">читалка нижний колонтитул отступ край страница прогресс макет</string>
     <string name="settings_search_keywords_reader_publisher_styles">издатель стиль css страница макет книга</string>

@@ -17,6 +17,17 @@ interface SettingsRepository {
         update(setting, transform(observe(setting).first()))
     }
 
+    /**
+     * Writes the top and bottom page margins and their link together, from [transform] of the saved ones, so
+     * quick successive changes (a Settings slider writes on every step) build on each other instead of racing.
+     */
+    suspend fun updateReaderVerticalMargins(transform: (ReaderVerticalMargins) -> ReaderVerticalMargins) {
+        val margins = transform(snapshot.first().readerVerticalMargins)
+        update(SettingsRegistry.ReaderTopMargin, margins.topDp)
+        update(SettingsRegistry.ReaderBottomMargin, margins.bottomDp)
+        update(SettingsRegistry.ReaderLinkVerticalMargins, margins.linked)
+    }
+
     suspend fun updateReaderImportedFonts(fonts: List<ImportedFont>)
 
     suspend fun updateReaderCustomFontId(fontId: String?)

@@ -22,6 +22,7 @@ import com.vayana.core.database.repository.ReadingSessionRepository
 import com.vayana.core.database.repository.VocabularyCardRepository
 import com.vayana.core.database.repository.WordLookupStatRepository
 import com.vayana.core.datastore.settings.ReaderFontFamily
+import com.vayana.core.datastore.settings.ReaderVerticalMargins
 import com.vayana.core.datastore.settings.ReaderHyphenation
 import com.vayana.core.datastore.settings.ReaderTextAlign
 import com.vayana.core.datastore.settings.ReaderTheme
@@ -919,6 +920,11 @@ class ReaderViewModel @Inject constructor(
         } else {
             viewModelScope.launch { settingsRepository.update(SettingsRegistry.ReaderSideMargin, percent) }
         }
+    }
+
+    /** Top and bottom page margins (and their link) are global, like the theme: one write for all three. */
+    fun updateVerticalMargins(margins: ReaderVerticalMargins) {
+        viewModelScope.launch { settingsRepository.updateReaderVerticalMargins { margins } }
     }
 
     fun updateOverridePublisherTypography(enabled: Boolean) {
@@ -2237,6 +2243,8 @@ internal fun SettingsSnapshot.toBookStyle(pdfRotationDegrees: Int = 0): BookStyl
     fontFamily = readerFontFamilyCss,
     customFontFileName = selectedImportedFont?.fileName,
     sideMarginPercent = readerSideMarginPercent,
+    topMarginDp = readerTopMarginDp,
+    bottomMarginDp = readerBottomMarginDp,
     overridePublisherTypography = !readerUsePublisherStyles,
     bionicReading = readerBionicReading,
     boldText = readerBolderText,

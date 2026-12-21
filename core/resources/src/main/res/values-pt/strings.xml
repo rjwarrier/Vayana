@@ -1134,6 +1134,12 @@
     <string name="settings_reader_theme_oled">Amoled</string>
     <string name="settings_reader_side_margin_title">Margem lateral</string>
     <string name="settings_reader_side_margin_subtitle">Reserva espaço à esquerda e à direita das páginas.</string>
+    <string name="settings_reader_top_margin_title">Margem superior</string>
+    <string name="settings_reader_top_margin_subtitle">Espaço acima do texto em cada página.</string>
+    <string name="settings_reader_bottom_margin_title">Margem inferior</string>
+    <string name="settings_reader_bottom_margin_subtitle">Espaço abaixo do texto em cada página.</string>
+    <string name="settings_reader_link_margins_title">Vincular superior e inferior</string>
+    <string name="settings_reader_link_margins_subtitle">Altera as duas margens juntas.</string>
     <string name="settings_reader_header_gap_title">Espaço acima do cabeçalho</string>
     <string name="settings_reader_header_gap_subtitle">Distância do topo da tela até o cabeçalho.</string>
     <string name="settings_reader_footer_gap_title">Espaço abaixo do rodapé</string>
@@ -1449,6 +1455,9 @@
     <string name="settings_search_keywords_reader_font_family">leitor fonte família serif sans mono personalizada importada tipografia letra</string>
     <string name="settings_search_keywords_reader_theme">leitor página tema cores claro sépia escuro livro</string>
     <string name="settings_search_keywords_reader_side_margin">leitor página margem lateral layout largura</string>
+    <string name="settings_search_keywords_reader_top_margin">leitor página margem superior cabeçalho espaço</string>
+    <string name="settings_search_keywords_reader_bottom_margin">leitor página margem inferior rodapé espaço</string>
+    <string name="settings_search_keywords_reader_link_margins">leitor página margens vincular juntas iguais</string>
     <string name="settings_search_keywords_reader_header_gap">leitor cabeçalho espaço borda superior relógio sessão layout</string>
     <string name="settings_search_keywords_reader_footer_gap">leitor rodapé espaço borda inferior página progresso layout</string>
     <string name="settings_search_keywords_reader_publisher_styles">editora estilo css página layout livro</string>
