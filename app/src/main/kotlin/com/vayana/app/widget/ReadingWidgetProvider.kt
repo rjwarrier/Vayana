@@ -8,7 +8,6 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -37,10 +36,9 @@ class ReadingWidgetProvider : ContentProvider() {
 
     private fun authorizedApp(): VayanaApp {
         val app = context?.applicationContext as? VayanaApp ?: throw SecurityException("Provider context unavailable")
-        if (callingPackage != BatteryWidgetPackage || Build.VERSION.SDK_INT < Build.VERSION_CODES.P ||
-            !app.packageManager.hasSigningCertificate(
-                BatteryWidgetPackage, BatteryWidgetCertificate, PackageManager.CERT_INPUT_SHA256,
-            )
+        // Same signing key as Vayana: release builds trust release builds, debug builds trust debug builds.
+        if (callingPackage != BatteryWidgetPackage ||
+            app.packageManager.checkSignatures(app.packageName, BatteryWidgetPackage) != PackageManager.SIGNATURE_MATCH
         ) {
             throw SecurityException("Caller is not the approved Nerd Widgets app")
         }
@@ -115,6 +113,3 @@ class ReadingWidgetProvider : ContentProvider() {
 
 internal const val BatteryWidgetPackage = "com.rj.batterywidget"
 private const val SnapshotUri = "content://com.vayana.app.readingwidget/v1/snapshot"
-// apksigner verify --print-certs on the Nerd Widgets app APK.
-private val BatteryWidgetCertificate = "111105bec3ca2b9dea3e6fc5adf2cf4481f7e426e0dcdacf0ce333fe3b5cb9cf"
-    .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
