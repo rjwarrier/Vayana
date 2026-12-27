@@ -126,7 +126,7 @@ const Same: Record<string, string> = {
   'find.notes': 'search_filter_notes', 'find.inside': 'search_contents', 'find.book': 'photo_book', 'find.anyBook': 'search_all_books', 'find.anyShelf': 'search_all_shelves',
   'find.emptyTitle': 'search_empty_title', 'find.empty': 'search_empty_body', 'find.noneTitle': 'search_no_matches_title', 'find.none': 'search_no_matches_body',
   'find.booksTitle': 'search_books_header', 'find.notesTitle': 'search_notes_header', 'find.reading': 'search_indexing', 'find.noPassages': 'search_contents_empty',
-  'find.failed': 'search_index_errors', 'bookList.folders': 'library_group_series_folders',
+  'find.failed': 'search_index_errors', 'bookList.folders': 'library_group_series_folders', 'bookList.inCloud': 'library_cloud_book_badge', 'bookList.onDevice': 'download_all_downloaded_section',
   'timer.title': 'physical_timer_title', 'timer.start': 'physical_timer_start', 'timer.pause': 'physical_timer_pause', 'timer.resume': 'physical_timer_resume',
   'timer.stop': 'physical_timer_stop', 'timer.ready': 'physical_timer_ready', 'timer.paused': 'physical_timer_paused', 'timer.log': 'physical_timer_finish_log',
   'timer.logHint': 'physical_timer_log_hint', 'timer.discard': 'physical_timer_discard', 'timer.other': 'physical_timer_other_book', 'timer.total': 'physical_timer_total_time',

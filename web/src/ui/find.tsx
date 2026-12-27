@@ -31,7 +31,7 @@ export function FindPage({ state, setState, commit }: { state: FindState; setSta
 
   if (!texts.has(session)) texts.set(session, new Map())
   const read = texts.get(session)!
-  const here = view.books.filter(book => canOpen(book) && book.format === 'EPUB' && kept.has(book.file!.id) && wanted(book))
+  const here = view.books.filter(book => canOpen(book) && book.format === 'EPUB' && Boolean(kept?.has(book.file!.id)) && wanted(book))
   const [inside, setInside] = useState(false)
   const [done, setDone] = useState(0)
   const missing = here.filter(({ file }) => !read.has(file!.id))

@@ -226,6 +226,11 @@ a:hover .words b { text-decoration: underline; }
 .words > * { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .words > span:not(.state) { color: var(--soft-ink); font-size: .9375rem; -webkit-line-clamp: 1; }
 .words > .state { display: block; font-size: .875rem; }
+.file-state { position: relative; display: flex; align-items: center; gap: .25rem; color: var(--soft-ink); }
+.words > .file-state { display: flex; }
+.file-state.inCloud { color: var(--accent); }
+.file-state > span:not(.unseen) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-state .icon { width: 1.125rem; stroke-width: 2; }
 .rows .words { flex: 1; }
 .gone .words { flex: 1 1 7rem; }
 .progress { display: block; height: .25rem; margin-top: .375rem; border-radius: .125rem; background: color-mix(in srgb, var(--line) 35%, transparent); }

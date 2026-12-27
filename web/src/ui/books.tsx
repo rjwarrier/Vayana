@@ -1,7 +1,7 @@
 import { createContext } from 'preact'
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import {
-  allTags, everything, inSeries, selectBooks, seriesKey, withSeries, shownPercent, Sorts, Statuses, statusOf, type Book, type LibraryView, type Note, type Selection, type Series,
+  allTags, canOpen, everything, inSeries, selectBooks, seriesKey, withSeries, shownPercent, Sorts, Statuses, statusOf, type Book, type LibraryView, type Note, type Selection, type Series,
 } from '../library/books.ts'
 import type { Covers } from '../library/covers.ts'
 import type { Store } from '../store/db.ts'
@@ -19,7 +19,8 @@ export interface LibraryTools {
   view: LibraryView
   covers: Covers
   /** The files of books that are in this browser, by asset id. */
-  kept: ReadonlySet<string>
+  /** The files in this browser. Null until that is known. */
+  kept: ReadonlySet<string> | null
   keep: (book: Book) => Promise<void>
   unkeep: (assetIds: Iterable<string>) => Promise<void>
   /** Shows [changes] at once and sends them. */
@@ -83,6 +84,20 @@ export function StatusLine({ book }: { book: Book }) {
   )
 }
 
+const Clouds = {
+  onDevice: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8 12.5l2.75 2.75L16 9.5',
+  inCloud: 'M7 19a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.6 1A4 4 0 0 1 18 19M12 11v7M9 15.25l3 3 3-3',
+}
+
+/** Whether the file is here or has to be downloaded first. Android only marks the latter, as most of its books are there. */
+export function FileState({ book, small }: { book: Book; /** Without its words on the screen. */ small?: boolean }) {
+  const { kept } = useLibrary()
+  if (!kept || !canOpen(book)) return null
+  const where = kept.has(book.file!.id) ? 'onDevice' : 'inCloud'
+  const label = text.bookList[where]
+  return <span class={`state file-state ${where}`} title={small ? label : undefined}><Icon path={Clouds[where]} /><span class={small ? 'unseen' : undefined}>{label}</span></span>
+}
+
 /** With [onPick], a list to choose from instead of links. */
 export function BookList({ books, asList, open, picked, onPick, onSeries }: {
   books: (Book | Series)[]; onSeries?: (key: string) => void; asList?: boolean; /** The one shown beside the list. */ open?: string; picked?: ReadonlySet<string>; onPick?: (id: string) => void
@@ -94,6 +109,7 @@ export function BookList({ books, asList, open, picked, onPick, onSeries }: {
         <b>{book.title || text.book.untitled}</b>
         <span>{book.author}</span>
         <StatusLine book={book} />
+        <FileState book={book} />
       </span>
     </>
   )

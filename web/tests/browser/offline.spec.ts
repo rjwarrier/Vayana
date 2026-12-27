@@ -61,6 +61,7 @@ test('kept books open with the network off, after a restart', async ({ playwrigh
     { syncId: 'e', title: 'Kept', format: 'EPUB', createdAt: 1, fileAsset: await upload(fake, epub(['one.xhtml'], { 'one.xhtml': chapter })) },
     { syncId: 'p', title: 'Kept PDF', format: 'PDF', createdAt: 1, fileAsset: await upload(fake, pdf(3)) },
     { syncId: 'h', title: 'Hostile', format: 'EPUB', createdAt: 1, fileAsset: await upload(fake, hostileBook()) },
+    { syncId: 'x', title: 'Printed', format: 'PHYSICAL', createdAt: 1 },
     { syncId: 'n', title: 'Not kept', format: 'EPUB', createdAt: 1, fileAsset: await upload(fake, epub(['one.xhtml'], { 'one.xhtml': chapter + ' ' })) },
   ] })
   const page = await connect()
@@ -69,6 +70,9 @@ test('kept books open with the network off, after a restart', async ({ playwrigh
     await page.getByRole('button', { name: 'Keep offline' }).click()
     await expect(page.getByText('In this browser, also without a network.')).toBeVisible({ timeout: 15_000 })
   }
+  await go(page, '#/books')
+  const states = () => page.locator('.covers .file-state').evaluateAll(all => all.map(state => `${state.closest('a')!.querySelector('b')!.textContent}: ${state.textContent}`).sort())
+  await expect.poll(states).toEqual(['Hostile: Downloaded', 'Kept PDF: Downloaded', 'Kept: Downloaded', 'Not kept: In cloud'])
   await go(page, '#/settings/storage')
   await expect(page.getByText(/^3 \(/)).toBeVisible()
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
@@ -98,6 +102,10 @@ test('kept books open with the network off, after a restart', async ({ playwrigh
   await go(later, '#/settings/storage')
   await later.getByRole('button', { name: 'Remove kept books' }).click()
   await expect(later.getByText('None')).toBeVisible()
+  await go(later, '#/books')
+  await expect(later.locator('.file-state.inCloud')).toHaveCount(4)
+  // A printed book is in neither place.
+  await expect(later.locator('.covers li')).toHaveCount(5)
 })
 
 test('a new version waits until the user agrees', async () => {

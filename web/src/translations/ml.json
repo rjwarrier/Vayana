@@ -311,6 +311,8 @@
   "find.noPassages": "ഈ തിരയലിന് യോജിക്കുന്ന സൂചികയാക്കിയ ഭാഗങ്ങളില്ല.",
   "find.failed": "%1$d പുസ്തക ഫയലുകൾ സൂചികയാക്കാനായില്ല.",
   "bookList.folders": "പരമ്പര ഫോൾഡറുകൾ",
+  "bookList.inCloud": "ക്ലൗഡിൽ",
+  "bookList.onDevice": "ഡൗൺലോഡ് ചെയ്തവ",
   "timer.title": "വായനാ ടൈമർ",
   "timer.start": "തുടങ്ങുക",
   "timer.pause": "നിർത്തിവയ്ക്കുക",

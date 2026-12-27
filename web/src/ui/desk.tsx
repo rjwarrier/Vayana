@@ -8,7 +8,7 @@ import { dueHighlights, reviewable, savedReviews } from '../library/highlights.t
 import { dueCards } from '../library/words.ts'
 import { text } from '../text.ts'
 import { Chosen, planText } from './book.tsx'
-import { BookList, Cover, useLibrary } from './books.tsx'
+import { BookList, Cover, FileState, useLibrary } from './books.tsx'
 import { LogSession } from './log.tsx'
 import { clock, Icon, Opener, Page, Progress, Search, Sheet, useMedia } from './parts.tsx'
 import { bookLink, readLink } from './router.ts'
@@ -185,6 +185,7 @@ function DeskCard({ book, onOpen }: { book: Book; onOpen: Open }) {
         <p class="facts">
           <span class="badge">{text.formats[book.format] ?? book.format}</span>
           <b>{book.format === 'PHYSICAL' && book.pages > 0 ? words.pages(Math.floor(book.pages * percent), book.pages) : words.read(text.percent(percent))}</b>
+          <FileState book={book} small />
         </p>
         <Progress fraction={percent} />
         {finishBy && <p class="hint">{planText(book, finishBy, view.finishedFrom)}</p>}

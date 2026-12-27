@@ -311,6 +311,8 @@
   "find.noPassages": "Ningún pasaje indexado coincide con esta búsqueda.",
   "find.failed": "No se pudieron indexar %1$d archivos de libros.",
   "bookList.folders": "Carpetas de series",
+  "bookList.inCloud": "En la nube",
+  "bookList.onDevice": "Descargados",
   "timer.title": "Temporizador de lectura",
   "timer.start": "Iniciar",
   "timer.pause": "Pausar",

@@ -248,6 +248,7 @@ export const text = {
     sorts: { added: 'Date added', title: 'Title', author: 'Author', lastRead: 'Last read', progress: 'Progress' },
     descending: 'Descending',
     asList: 'Show as list', folders: 'Series folders',
+    inCloud: 'In cloud', onDevice: 'Downloaded',
     none: 'No books match.',
     chooseTitle: 'Select a book', chooseBody: 'Choose a book from your library to see its details.',
     clear: 'Clear search and filters',

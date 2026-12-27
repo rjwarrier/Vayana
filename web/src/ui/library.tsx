@@ -170,7 +170,7 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
   if (library) covers.commit = library.commit
   useEffect(() => () => covers.close(), [covers])
 
-  const [kept, setKept] = useState<ReadonlySet<string>>(new Set())
+  const [kept, setKept] = useState<ReadonlySet<string> | null>(null)
   const refresh = async () => setKept(await store.fileIds())
   // Reading a book leaves its file here too.
   useEffect(() => void refresh().catch(() => undefined), [path])
@@ -482,7 +482,7 @@ function Storage() {
   const kept = tools?.kept
   useEffect(() => void navigator.storage.estimate?.().then(({ usage }) => setUsed(usage ?? null)).catch(() => undefined), [kept])
   if (!tools) return null
-  const files = tools.view.books.flatMap(({ file }) => file && tools.kept.has(file.id) ? [file] : [])
+  const files = tools.view.books.flatMap(({ file }) => file && tools.kept?.has(file.id) ? [file] : [])
   return (
     <>
       <dl class="panel">

@@ -311,6 +311,8 @@
   "find.noPassages": "Нет проиндексированных фрагментов по этому запросу.",
   "find.failed": "Не удалось проиндексировать файлы книг: %1$d.",
   "bookList.folders": "Папки серий",
+  "bookList.inCloud": "В облаке",
+  "bookList.onDevice": "Скачано",
   "timer.title": "Таймер чтения",
   "timer.start": "Старт",
   "timer.pause": "Пауза",

@@ -67,7 +67,7 @@ function SaveFile({ book }: { book: Book }) {
 function OpenBook({ book }: { book: Book }) {
   const { kept, keep, unkeep } = useLibrary()
   const { busy, problem, run } = useWork()
-  const here = kept.has(book.file!.id)
+  const here = Boolean(kept?.has(book.file!.id))
   return (
     <>
       <div class="actions">

@@ -311,6 +311,8 @@
   "find.noPassages": "Nessun passaggio indicizzato corrisponde a questa ricerca.",
   "find.failed": "Impossibile indicizzare %1$d file di libri.",
   "bookList.folders": "Cartelle delle serie",
+  "bookList.inCloud": "Nel cloud",
+  "bookList.onDevice": "Scaricati",
   "timer.title": "Timer di lettura",
   "timer.start": "Avvia",
   "timer.pause": "Pausa",
