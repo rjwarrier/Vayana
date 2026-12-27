@@ -1,9 +1,10 @@
 import type { ComponentChildren } from 'preact'
 import { useMemo } from 'preact/hooks'
 import { sends } from '../flags.ts'
-import { canOpen, isOffline, selectNotes, statusOf, type Book, type Selection } from '../library/books.ts'
+import { allNotes, canOpen, isOffline, selectNotes, stampFor, statusOf, type Book, type Selection } from '../library/books.ts'
 import { text } from '../text.ts'
 import { Cover, StatusLine, useLibrary } from './books.tsx'
+import { BookTools, ChooseRating } from './manage.tsx'
 import { Notes } from './notebook.tsx'
 import { day, Page, Problem, Select, Status, useWork } from './parts.tsx'
 import { readLink } from './router.ts'
@@ -18,7 +19,7 @@ function plain(description: string): string {
   return (new DOMParser().parseFromString(spaced, 'text/html').body.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-const Chosen = { reading: 'READING', paused: 'PAUSED', dnf: 'DNF', notReading: 'NOT_READING', finished: 'FINISHED' } as const
+export const Chosen = { reading: 'READING', paused: 'PAUSED', dnf: 'DNF', notReading: 'NOT_READING', finished: 'FINISHED' } as const
 
 function ChooseStatus({ book }: { book: Book }) {
   const { view, change } = useLibrary()
@@ -28,7 +29,7 @@ function ChooseStatus({ book }: { book: Book }) {
     <Select id="status" label={text.bookList.status} value={status}
       options={[...status === 'notStarted' ? [status] : [], ...Object.keys(Chosen)].map((value): [string, string] => [value, names[value]!])}
       onChange={value => change([{
-        kind: 'status', at: Math.max(Date.now(), book.changedAt + 1), book: book.id, hash: book.fileHash, status: Chosen[value as keyof typeof Chosen],
+        kind: 'status', at: stampFor(book), book: book.id, hash: book.fileHash, status: Chosen[value as keyof typeof Chosen],
       }])} />
   )
 }
@@ -54,14 +55,14 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
     shelves: view.shelves.filter(shelf => shelf.books.includes(book)),
     description: plain(book.description),
     notes: [false, true].map(popular => selectNotes(
-      { ...view, notes: view.notes.filter(note => note.bookId === book.id) }, { query: '', type: '', popular })[0]?.notes ?? []),
+      { ...view, notes: view.notes.filter(note => note.bookId === book.id) }, { ...allNotes, popular })[0]?.notes ?? []),
   } : null, [view, book])
   if (!book || !own) return <Page title={text.bookList.title}><p>{words.missing}</p></Page>
 
   const links = (items: { name: string; to: Partial<Selection> }[]) => items.map(({ name, to }) =>
     <a key={name} class="chip" href="#/books" onClick={() => only(to)}>{name}</a>)
   const facts: [string, ComponentChildren][] = [
-    [words.rating, book.rating > 0 && words.stars(book.rating)],
+    [words.rating, !sends.has('rating') && book.rating > 0 && words.stars(book.rating)],
     [words.shelves, own.shelves.length > 0 && links(own.shelves.map(({ id, name }) => ({ name, to: { shelf: id } })))],
     [words.tags, book.tags.length > 0 && links(book.tags.map(tag => ({ name: tag, to: { tag } })))],
     [words.format, text.formats[book.format] ?? book.format],
@@ -82,10 +83,12 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
         {book.series && <p class="hint">{words.series(book.series, book.seriesNumber)}</p>}
         <p><StatusLine book={book} /></p>
         {sends.has('status') && book.fileHash && <ChooseStatus book={book} />}
+        {sends.has('rating') && <ChooseRating book={book} />}
         {canOpen(book)
           ? <><p class="actions"><a class="button" href={readLink(book.id)}>{words.read}</a></p><KeepOffline book={book} />{!sends.has('position') && <p class="hint">{words.onlyHere}</p>}</>
           : !isOffline(book) && <p class="hint">{book.file ? words.otherFormat : words.noFile}</p>}
       </div>
+      <BookTools book={book} />
       <dl class="panel">{facts.map(([name, value]) => value && <><dt>{name}</dt><dd>{value}</dd></>)}</dl>
       {own.description && <section><h2>{words.description}</h2><p class="prose">{own.description}</p></section>}
       {notes!.length > 0 && <section><h2>{text.notebook.title}</h2><Notes notes={notes!} /></section>}

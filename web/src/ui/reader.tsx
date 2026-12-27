@@ -1,8 +1,10 @@
 /** Reading a book: the pages, and the bars and sheets around them. */
-import type { ComponentChildren, TargetedSubmitEvent } from 'preact'
+import type { TargetedSubmitEvent } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import type { Book, Note } from '../library/books.ts'
+import { sends } from '../flags.ts'
+import { Colors, type Book, type Note, type NoteType } from '../library/books.ts'
 import { BookFileError, bookFile } from '../library/files.ts'
+import { joinable, makeNote, markPassage } from '../library/notes.ts'
 import { actionOf, isLetterKey, type ReaderAction } from '../reader/actions.ts'
 import type { EngineAnnotation, ReaderEvents, TocEntry } from '../reader/engine.ts'
 import { ReaderHost } from '../reader/host.ts'
@@ -14,8 +16,8 @@ import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
 import { text } from '../text.ts'
 import { useLibrary } from './books.tsx'
-import { NoteItem } from './notebook.tsx'
-import { clock, describe, NewTabLink, Select } from './parts.tsx'
+import { NoteEditor, NoteItem, NoteText } from './notebook.tsx'
+import { clock, describe, NewTabLink, Select, Sheet as SheetView } from './parts.tsx'
 import { leaveReader } from './router.ts'
 import type { Sync } from './sync.ts'
 
@@ -25,15 +27,17 @@ const Tick = 15_000
 /** A place and a session that end this close together come from the same device. */
 const SameSitting = 10 * 60_000
 const ResultsShown = 200
-const Colors: Record<string, string> = { yellow: '#F6C453', green: '#7BAE7F', blue: '#5B8DEF', pink: '#D77FA1' }
+const Paints: Record<string, string> = { yellow: '#F6C453', green: '#7BAE7F', blue: '#5B8DEF', pink: '#D77FA1' }
 
 const Moves: ReaderAction[] = ['left', 'right', 'next', 'previous', 'swiped']
 
 type Place = ReaderEvents['relocate']
 type Results = ReaderEvents['searchResults']['results']
+type Passage = NonNullable<ReaderEvents['selection']>
 type Sheet =
   | { kind: 'contents' | 'search' | 'notes' | 'appearance' }
-  | { kind: 'note'; note: Note }
+  | { kind: 'note'; id: string }
+  | { kind: 'newNote'; passage: Passage }
   | { kind: 'footnote'; text: string; href: string }
   | { kind: 'link'; href: string }
   | { kind: 'password'; incorrect: boolean }
@@ -52,9 +56,9 @@ const toMark = ({ id, type, color, locator, note, text: marked }: Note): EngineA
   id,
   value: locator || `text:${id}`,
   type: type === 'UNDERLINE' ? 'underline' : 'highlight',
-  // The engine reports a tap on these marks before one on others. Nothing can be edited here yet.
+  // The engine reports a tap on these marks before one on others.
   editable: type === 'HIGHLIGHT',
-  color: Colors[color.toLowerCase()] ?? '#6366F1',
+  color: Paints[color.toLowerCase()] ?? '#6366F1',
   popular: color.toLowerCase() === 'popular',
   note: note || null,
   text: marked,
@@ -74,7 +78,7 @@ function useMedia(query: string): boolean {
 export function ReaderScreen({ book, store, session, library, sync }: {
   book: Book; store: Store; session: Session; library: Library; sync: Sync
 }) {
-  const { view } = useLibrary()
+  const { view, remove } = useLibrary()
   const root = useRef<HTMLDivElement>(null)
   const pages = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -90,6 +94,9 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   const [place, setPlace] = useState<Place | null>(null)
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [bars, setBars] = useState(true)
+  const [passage, setPassage] = useState<Passage | null>(null)
+  const color = useRef<string>('yellow')
+  const [lost, setLost] = useState<ReadonlySet<string>>(new Set())
   const [search, setSearch] = useState<{ query: string; busy: boolean; results: Results | null; failed?: boolean }>({ query: '', busy: false, results: null })
   const [own, setOwn] = useState(() => stored(SettingsKey))
 
@@ -102,6 +109,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   // For listeners that outlive the drawing they were made in.
   const latest = useRef({ settings, colors, slide, notes, marks, sheet, sync, session })
   latest.current = { settings, colors, slide, notes, marks, sheet, sync, session }
+  const canMark = sends.has('annotation')
 
   function change(changes: Partial<ReaderSettings> | null) {
     const next = changes ? { ...stored(SettingsKey), ...changes } : {}
@@ -122,9 +130,33 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     else engine.goToFraction(Math.min(percent, 0.999))
   }
 
+  /** As createAnnotation of ReaderViewModel.kt does it. */
+  async function mark(type: NoteType, colorKey: string, { cfi, selectedText, tocLabel }: Passage, note = '') {
+    const near = joinable(notes, type, cfi)
+    const union = near.length ? host.current!.merge(cfi, near.map(({ locator }) => locator)) : null
+    await sync.change(markPassage(latest.current.notes, {
+      bookId: book.id, type, color: colorKey, locator: cfi, text: selectedText, chapter: tocLabel ?? '', chapterHref: '', note, question: '',
+    }, union))
+    host.current?.engine.clearSelection()
+    setPassage(null)
+  }
+  // ponytail: a bookmark counts as on this page only at the very same place. One made with another text size does not.
+  const bookmark = place?.cfi ? notes.find(note => note.type === 'BOOKMARK' && note.locator === place.cfi) : undefined
+  function toggleBookmark() {
+    if (bookmark) return remove(bookmark)
+    if (place?.cfi) void sync.change([makeNote({
+      bookId: book.id, type: 'BOOKMARK', color: 'bookmark', locator: place.cfi, text: '', chapter: place.tocLabel ?? '',
+      chapterHref: place.tocHref ?? '', note: '', question: '',
+    })])
+  }
+
   function act(action: ReaderAction) {
     const engine = opened && host.current?.engine
-    if (action === 'close') return leave()
+    if (action === 'close') {
+      if (!passage) return leave()
+      setPassage(null)
+      return engine?.clearSelection()
+    }
     if (!engine) return
     time.current?.active(Date.now())
     if (Moves.includes(action)) moved.current = true
@@ -138,6 +170,12 @@ export function ReaderScreen({ book, store, session, library, sync }: {
       case 'search': return setSheet({ kind: 'search' })
       case 'fullScreen': return void toggleFullScreen()
     }
+    if (!canMark) return
+    if (action === 'bookmark') return toggleBookmark()
+    if (!passage) return
+    if (action === 'note') return setSheet({ kind: 'newNote', passage })
+    if (action !== 'highlight' && action !== 'swiped') color.current = action
+    void mark('HIGHLIGHT', color.current, passage)
   }
   const actNow = useRef(act)
   actNow.current = act
@@ -187,8 +225,9 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     })
     reader.on('annotationTapped', ({ annotationId }) => {
       const note = latest.current.notes.find(({ id }) => id === annotationId)
-      if (note) setSheet({ kind: 'note', note })
+      if (note) setSheet({ kind: 'note', id: note.id })
     })
+    reader.on('selection', selected => setPassage(selected?.cfi ? selected : null))
     reader.on('footnote', footnote => setSheet({ kind: 'footnote', ...footnote }))
     reader.on('externalLink', ({ href }) => setSheet({ kind: 'link', href }))
     reader.on('searchResults', ({ query, results }) => setSearch({ query, busy: false, results }))
@@ -209,7 +248,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
       reader.style(settings, colors, slide)
       if (book.locator && book.percent > 0.001) await goToPlace(book, file.type === 'application/pdf')
       if (gone) return
-      reader.engine.renderAnnotations(marks)
+      reader.mark(marks)
       setSheet(null)
       setOpened(result)
       time.current = new ReadingTime(Date.now())
@@ -253,8 +292,13 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     if (opened) host.current?.style(settings, colors, slide)
   }, [opened, settings, colors.background, slide])
   useEffect(() => {
-    if (opened) host.current?.engine.renderAnnotations(marks)
+    if (opened) host.current?.mark(marks)
   }, [opened, marks])
+
+  useEffect(() => {
+    if (sheet?.kind !== 'notes' || opened!.fixedLayout) return
+    void host.current!.lost(notes.filter(({ popular }) => !popular)).then(setLost)
+  }, [sheet?.kind])
 
   /** Closes the sheet and turns to [href], a chapter or a CFI. */
   function go(href: string) {
@@ -280,6 +324,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     bookId === book.id && device && Math.abs(endedAt - book.placeAt) < SameSitting)?.device ?? '' : ''
 
   const close = () => setSheet(null)
+  const shownNote = sheet?.kind === 'note' && notes.find(({ id }) => id === sheet.id)
   const style = { '--page': colors.background, '--ink': colors.ink, colorScheme: colors.dark ? 'dark' : 'light' }
   const tool = (icon: keyof typeof Icons, label: string, onClick: () => void) => (
     <button type="button" class="tool" aria-label={label} title={label} disabled={!opened} onClick={onClick}><Icon name={icon} /></button>
@@ -292,6 +337,8 @@ export function ReaderScreen({ book, store, session, library, sync }: {
         {tool('contents', words.contents, () => setSheet({ kind: 'contents' }))}
         {tool('search', words.search, () => setSheet({ kind: 'search' }))}
         {tool('notes', words.notes, () => setSheet({ kind: 'notes' }))}
+        {canMark && <button type="button" class="tool" aria-label={words.bookmark} title={words.bookmark} aria-pressed={Boolean(bookmark)}
+          disabled={!opened} onClick={toggleBookmark}><Icon name="bookmark" /></button>}
         {tool('appearance', words.appearance, () => setSheet({ kind: 'appearance' }))}
         {document.fullscreenEnabled && tool('fullScreen', words.fullScreen, () => void toggleFullScreen())}
       </div>
@@ -309,6 +356,18 @@ export function ReaderScreen({ book, store, session, library, sync }: {
           ) : <p role="status">{words.opening}</p>}
         </div>
       )}
+      {canMark && passage && !sheet && (
+        // Without taking the focus: some browsers would drop the selection, and with it these buttons.
+        <div class="marks" role="toolbar" aria-label={words.selected} onMouseDown={event => event.preventDefault()}
+          style={(passage.bottom ?? 1) < 0.6 ? { top: `calc(3.5rem + ${passage.bottom! * 85}%)` } : { bottom: `calc(4.5rem + ${(1 - (passage.top ?? 0)) * 85}%)` }}>
+          {Colors.map(name => (
+            <button key={name} type="button" class={`swatch paint-${name}`} aria-label={words.highlight(text.notebook.colors[name]!)}
+              title={words.highlight(text.notebook.colors[name]!)} onClick={() => act(name)} />
+          ))}
+          <button type="button" class="quiet" onClick={() => void mark('UNDERLINE', 'yellow', passage)}>{words.underline}</button>
+          <button type="button" class="quiet" onClick={() => act('note')}>{words.addNote}</button>
+        </div>
+      )}
       {elsewhere && (
         <div class="offer" role="status">
           <p>{words.elsewhere(
@@ -322,7 +381,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
         host.current!.engine.goToFraction(fraction)
       }} act={act} />
       {sheet && (
-        <SheetView key={sheet.kind} sheet={sheet} onClose={() => sheet.kind === 'password' ? leave() : close()}>
+        <SheetView key={sheet.kind} title={sheetTitle(sheet)} side={['contents', 'search', 'notes', 'appearance'].includes(sheet.kind)} onClose={() => sheet.kind === 'password' ? leave() : close()}>
           {sheet.kind === 'contents' && (opened?.toc.length
             ? <Contents entries={opened.toc} here={place?.tocHref ?? null} go={go} /> : <p>{words.noContents}</p>)}
           {sheet.kind === 'search' && <SearchSheet search={search} find={find} go={go} />}
@@ -330,14 +389,23 @@ export function ReaderScreen({ book, store, session, library, sync }: {
             <ul class="notes">
               {notes.filter(note => !note.popular).map(note => (
                 <NoteItem key={note.id} note={note}>
-                  {note.locator && <button type="button" class="quiet" onClick={() => go(note.locator)}>{words.goTo}</button>}
+                  {lost.has(note.id) && <p><strong>{words.lost}</strong></p>}
+                  <p class="actions">
+                    {note.locator && !lost.has(note.id) && <button type="button" class="quiet" onClick={() => go(note.locator)}>{words.goTo}</button>}
+                    {canMark && <button type="button" class="quiet" onClick={() => setSheet({ kind: 'note', id: note.id })}>{text.notebook.edit}</button>}
+                  </p>
                 </NoteItem>
               ))}
             </ul>
           ) : <p>{words.noNotes}</p>)}
           {sheet.kind === 'appearance' &&
             <Appearance settings={settings} fixed={opened!.fixedLayout} change={change} changed={Object.keys(own).length > 0} />}
-          {sheet.kind === 'note' && <ul class="notes"><NoteItem note={sheet.note} /></ul>}
+          {sheet.kind === 'note' && shownNote && (canMark && !shownNote.popular
+            ? <NoteEditor note={shownNote} onDone={close} /> : <ul class="notes"><NoteItem note={shownNote} /></ul>)}
+          {sheet.kind === 'newNote' && <NewNote passage={sheet.passage} onSave={note => {
+            close()
+            void mark('NOTE', 'yellow', sheet.passage, note)
+          }} />}
           {sheet.kind === 'footnote' && (
             <>
               <p class="prose">{sheet.text}</p>
@@ -361,6 +429,7 @@ const Icons = {
   search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20',
   notes: 'M5 4h14v11l-5 5H5zM14 20v-5h5M8 8h8M8 12h5',
   appearance: 'M3 18 8 6l5 12M5 14h6M14 18l3.5-8 3.5 8M15.2 15.5h4.6',
+  bookmark: 'M7 4h10v16l-5-4-5 4z',
   fullScreen: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   previous: 'M15 5l-7 7 7 7',
   next: 'M9 5l7 7-7 7',
@@ -397,32 +466,20 @@ function Footer({ place, state, onGo, act }: { place: Place | null; state: strin
 
 const sheetTitle = (sheet: Sheet): string => ({
   contents: words.contents, search: words.search, notes: words.notes, appearance: words.appearance,
-  note: words.notes, footnote: words.footnote, link: words.link, password: words.password,
+  note: words.note, newNote: words.addNote, footnote: words.footnote, link: words.link, password: words.password,
 })[sheet.kind]
 
-function SheetView({ sheet, onClose, children }: { sheet: Sheet; onClose: () => void; children: ComponentChildren }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    const shown = dialog.current!
-    shown.showModal()
-    return () => shown.close() // gives the focus back to where it was
-  }, [])
-  const side = ['contents', 'search', 'notes', 'appearance'].includes(sheet.kind)
+function NewNote({ passage, onSave }: { passage: Passage; onSave: (note: string) => void }) {
+  function submit(event: TargetedSubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    onSave(String(new FormData(event.currentTarget).get('note')))
+  }
   return (
-    <dialog ref={dialog} class={side ? 'side' : undefined} aria-labelledby="sheet-title"
-      onCancel={event => {
-        event.preventDefault()
-        onClose()
-      }}
-      onClick={event => { if (event.target === dialog.current) onClose() }}>
-      <div class="sheet">
-        <div class="sheet-title">
-          <h2 id="sheet-title">{sheetTitle(sheet)}</h2>
-          <button type="button" class="quiet" onClick={onClose}>{words.close}</button>
-        </div>
-        {children}
-      </div>
-    </dialog>
+    <form onSubmit={submit}>
+      <blockquote class="passage">{passage.selectedText}</blockquote>
+      <NoteText required />
+      <div class="actions"><button type="submit">{text.notebook.save}</button></div>
+    </form>
   )
 }
 

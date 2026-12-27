@@ -44,7 +44,8 @@ export function withChanges(base: Library, changes: readonly Change[], now = Dat
   return library(base.commit, base.manifest, draft.result())
 }
 
-export const canSend = (kinds: ReadonlySet<ChangeKind>) => ({ change }: Waiting) => kinds.has(change.kind)
+export const canSend = (kinds: ReadonlySet<ChangeKind>, now = Date.now()) => ({ change }: Waiting) =>
+  kinds.has(change.kind) && !(change.kind === 'annotation' && change.hold && change.hold > now)
 
 /**
  * Sends what is waiting and brings the newest library, or null when it is the one [shown] already. Any failure throws

@@ -1,6 +1,6 @@
 # Vayana Web
 
-A reader for the library that Vayana syncs to your own private GitHub repository. In progress: you can connect to a repository, look through your books, shelves and notes, and read EPUB and PDF books, also without a network. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
+A reader for the library that Vayana syncs to your own private GitHub repository. In progress: you can connect to a repository, look through your books, shelves and notes, and read EPUB and PDF books, also without a network. A build that may send changes can also highlight, take notes and manage the library. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
 
 Needs Node 24 or newer.
 
@@ -21,7 +21,7 @@ A normal build only reads: your place in a book stays in the browser. To send ch
 $env:VITE_SEND = 'position,session,status'; npm run build
 ```
 
-`all` stands for every kind. None has been tried with real devices yet (the exit checks in PLAN.md), so use such a build only with a separate private repository of made-up books.
+The kinds are `position`, `session`, `status`, `annotation`, `readNext`, `rating`, `detail`, `deletion`, `shelf` and `shelfBook`; `all` stands for every one. None has been tried with real devices yet (the exit checks in PLAN.md), so use such a build only with a separate private repository of made-up books.
 
 ## The reader engine
 

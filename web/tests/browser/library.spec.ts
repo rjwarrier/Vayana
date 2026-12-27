@@ -56,7 +56,7 @@ test('searches, filters and comes back to the same book', async ({ context }) =>
   await page.getByLabel('Search books').fill('title of r')
   await page.getByRole('link', { name: 'Title of rated-later-here' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Title of rated-later-here' })).toBeFocused()
-  await expect(page.getByText('5 out of 5')).toBeVisible()
+  await expect(page.getByLabel('Rating')).toHaveValue('5')
   await page.goBack()
   await expect(page.getByLabel('Search books')).toHaveValue('title of r')
   await expect(page.getByRole('link', { name: 'Title of rated-later-here' })).toBeFocused()

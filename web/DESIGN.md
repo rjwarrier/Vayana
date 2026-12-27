@@ -252,7 +252,7 @@ IndexedDB database `vayana`:
 
 | Store | Key | Content |
 | --- | --- | --- |
-| `meta` | name | Repository identity, device name, encrypted token, and the last commit with its ETag and library index |
+| `meta` | name | Repository identity, device name, encrypted token, the last commit with its ETag and library index, and recent edits to titles and the like |
 | `documents` | repository path | Slice files as unzipped text. Paths are immutable, so a cached one is never stale |
 | `files` | asset id | Downloaded books, **still encrypted**, exactly as fetched |
 | `outbox` | repository and what it changes | User actions not yet confirmed in a commit, reading time in progress among them. A newer change to the same thing replaces the older one |
@@ -367,7 +367,7 @@ Details that are easy to miss:
 - `bookAliases` maps a duplicate import's id to the main book. Resolve ids through it before attaching highlights, sessions or shelf entries.
 - Tombstone types the web app does not know are kept untouched.
 
-**Known weakness in the existing format.** Catalogue edits share `updatedAt` with reading. If a title is edited on the web, and a phone that has that book downloaded keeps reading before it syncs, the phone's `updatedAt` is later. Its old title then wins. The web app cannot prevent this. It can notice: remember recent edits, and when a pull shows the old value back, offer to apply the edit again. A proper fix needs a separate catalogue timestamp in the Android app.
+**Known weakness in the existing format.** Catalogue edits share `updatedAt` with reading. If a title is edited on the web, and a phone that has that book downloaded keeps reading before it syncs, the phone's `updatedAt` is later. Its old title then wins. The web app cannot prevent this. It notices: the last 500 edits that were sent are kept in `meta`, and when a pull shows the old value back, the app offers to apply the edit again. A proper fix needs a separate catalogue timestamp in the Android app.
 
 ### 6.6 New records
 
@@ -435,7 +435,7 @@ The app's own bars and sheets use the colours of the page. The bars always keep 
 | Add note | `N` | Popup |
 | Full screen, close | `F`, Esc | Toolbar |
 
-Key presses inside a book section do not reach the app window. `input.ts` attaches listeners to each section document as it loads. The single-character keys can be turned off. Bookmarks, highlights and notes come in phase 3.
+Key presses inside a book section do not reach the app window. `input.ts` attaches listeners to each section document as it loads. The single-character keys can be turned off. `B` sets a bookmark. With text selected, `H` highlights it in the last colour, `1` to `4` in a certain one, and `N` adds a note.
 
 ### 7.5 Highlights
 
@@ -446,9 +446,11 @@ Key presses inside a book section do not reach the app window. `input.ts` attach
 | `UNDERLINE` with colour `popular` | popular quote | `#6366F1`, read-only |
 
 - Saved fields: `locator` (CFI), `selectedText`, `chapterTitle`, `chapterHref`, `readerNote`, `reviewQuestion`.
-- Overlapping highlights join into one through the engine's `mergeRanges`, as on Android.
+- Overlapping highlights of one kind join into one, with the rules of Android's `createAnnotation`. `host.ts` works out the joined range, because the engine's `mergeRanges` never finds an overlap.
+- The engine stops drawing at a mark whose place does not exist in this copy, and leaves out all that follow. `host.ts` keeps such marks from it.
 - PDF highlights point into pdf.js's text layer. They match only while both clients use the same pdf.js, which the shared copy guarantees.
-- If a highlight cannot be placed, list it in the notebook as "not found in this copy". Never delete it.
+- If a highlight cannot be placed, the reader's list of notes says "not found in this copy". Never delete it.
+- A deletion waits in the outbox for twelve seconds and can be undone for ten. After that it is final, as on the other devices.
 - The notebook shows highlights by book, with search, colour filter, and copy or export as Markdown.
 
 ### 7.6 Reading time
@@ -496,6 +498,8 @@ Browser uploads must be base64, so a 60 MiB book becomes roughly 80 MB in memory
 ### 8.3 Deleting and restoring
 
 - **Delete:** a `book` tombstone, plus `isDeleted` and `deletionUpdatedAt` on the record. The file stays in the repository.
+- A deletion that was not sent yet and is taken back never reaches GitHub.
+- **Recently deleted** lists books with `isDeleted` and no `book_purge` tombstone. The days left come from the shared setting `library.recently_deleted_retention`; without one, Android keeps them.
 - **Restore:** remove that tombstone, clear `isDeleted`, and set a newer `deletionUpdatedAt`. Other devices compare the deletion times.
 - Books mirrored from Home Library (`source: home_library`) have a read-only catalogue. Edit them in Home Library.
 

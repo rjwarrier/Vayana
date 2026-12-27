@@ -2,8 +2,8 @@
  * Changes made in this browser, applied to the raw records of a library (DESIGN.md 5 and 6.4). The same functions show
  * a change at once and publish it later. Each is safe to apply twice, and to records that changed in the meantime.
  */
-import { finishThreshold } from '../library/books.ts'
-import { overlayProgress, progressStamp } from './overlay.ts'
+import { detailIn, finishThreshold, type DetailField } from '../library/books.ts'
+import { overlayProgress, progressStamp, readNextStamp } from './overlay.ts'
 import { SliceKinds, isRecord, type JsonRecord, type Manifest, type Parts } from './snapshot.ts'
 
 export type Disposition = 'READING' | 'PAUSED' | 'DNF' | 'NOT_READING'
@@ -13,11 +13,30 @@ export type Change =
   | { kind: 'position'; at: number; book: string; hash: string; locator: string; fraction: number }
   | { kind: 'session'; at: number; session: JsonRecord }
   | { kind: 'status'; at: number; book: string; hash: string; status: Disposition | 'FINISHED' }
+  /** A highlight, note or bookmark as it is now, or its deletion. It is not sent before [hold], so that it can be undone. */
+  | { kind: 'annotation'; at: number; record: JsonRecord; hold?: number }
+  | { kind: 'readNext'; at: number; book: string; queued: boolean }
+  | { kind: 'rating'; at: number; book: string; rating: number }
+  /** One field of a book, changed [from] what the user saw. Empty means that the book has none. */
+  | { kind: 'detail'; at: number; book: string; field: DetailField; from: string; to: string }
+  /** To Recently deleted, or back from there. */
+  | { kind: 'deletion'; at: number; book: string; deleted: boolean }
+  /** A new shelf, or a new name for one. Null deletes it. */
+  | { kind: 'shelf'; at: number; shelf: string; name: string | null }
+  | { kind: 'shelfBook'; at: number; shelf: string; book: string; on: boolean }
 export type ChangeKind = Change['kind']
 
 /** A later change with the same key takes the place of an earlier one that was not sent yet. */
-export const keyOf = (change: Change): string =>
-  `${change.kind}:${change.kind === 'session' ? change.session.syncId : change.book}`
+export function keyOf(change: Change): string {
+  switch (change.kind) {
+    case 'session': return `session:${change.session.syncId}`
+    case 'annotation': return `annotation:${change.record.syncId}`
+    case 'detail': return `detail:${change.book}:${change.field}`
+    case 'shelf': return `shelf:${change.shelf}`
+    case 'shelfBook': return `shelfBook:${change.book}:${change.shelf}`
+    default: return `${change.kind}:${change.book}`
+  }
+}
 
 const StartedSeconds = 300
 /** How far another device's clock may be ahead before nothing is sent any more. */
@@ -124,14 +143,21 @@ export class Draft {
   }
 }
 
-/** Applies changes in an order in which the time read is known before a position decides whether the book is finished. */
+/** Applies changes in an order in which the time read is known before a position decides whether the book is finished, and a shelf is there before its books. */
 export function applyChanges(draft: Draft, changes: readonly Change[]): void {
-  const first = (change: Change) => change.kind === 'session' ? 0 : 1
+  const first = (change: Change) => change.kind === 'session' || change.kind === 'shelf' ? 0 : 1
   for (const change of [...changes].sort((a, b) => first(a) - first(b) || a.at - b.at)) {
     switch (change.kind) {
       case 'position': applyPosition(draft, change); break
       case 'session': applySession(draft, change); break
       case 'status': applyStatus(draft, change); break
+      case 'annotation': applyAnnotation(draft, change); break
+      case 'readNext': applyReadNext(draft, change); break
+      case 'rating': applyRating(draft, change); break
+      case 'detail': applyDetail(draft, change); break
+      case 'deletion': applyDeletion(draft, change); break
+      case 'shelf': applyShelf(draft, change); break
+      case 'shelfBook': applyShelfBook(draft, change); break
     }
   }
 }
@@ -145,13 +171,15 @@ const EntryFields = [
 ]
 const PlaceFields = ['lastLocator', 'readingPercent', 'lastReadAt', 'updatedAt']
 
+const defined = (record: JsonRecord): JsonRecord =>
+  Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined && value !== null))
+
 /** Writes what [changes] says into the book's entry of the progress slice. Undefined clears a field. */
 export function putProgress(draft: Draft, book: JsonRecord, changes: JsonRecord): void {
   const entry: JsonRecord = { ...draft.find('readingProgress', String(book.fileHash)) }
   for (const field of [...EntryFields, ...PlaceFields]) entry[field] = book[field]
   Object.assign(entry, changes)
-  for (const [field, value] of Object.entries(entry)) if (value === undefined || value === null) delete entry[field]
-  draft.put('readingProgress', entry)
+  draft.put('readingProgress', defined(entry))
 }
 
 function applyPosition(draft: Draft, { at, book: id, hash, locator, fraction }: Of<'position'>): void {
@@ -209,4 +237,102 @@ function applyStatus(draft: Draft, { at, book: id, hash, status }: Of<'status'>)
     }
   }
   putProgress(draft, book, changes)
+}
+
+/** The rules of H.publish in highlights.lua: the later edit wins, and nothing that was deleted elsewhere comes back. */
+function applyAnnotation(draft: Draft, { at, record }: Of<'annotation'>): void {
+  const id = String(record.syncId)
+  const book = draft.book(String(record.bookSyncId))
+  if (!book) return
+  const old = draft.find('annotations', id)
+  const deletedAt = time(draft.find('tombstones', `annotation:${id}`)?.deletedAt)
+  if (old && time(old.updatedAt) >= at) return
+  if (record.isDeleted === true) {
+    if (old && old.isDeleted !== true) draft.put('annotations', { ...old, isDeleted: true, updatedAt: at })
+    if (deletedAt < at) draft.put('tombstones', { syncId: id, entityType: 'annotation', deletedAt: at })
+  } else if (deletedAt < at && old?.isDeleted !== true) {
+    draft.put('annotations', defined({ ...old, ...record, bookSyncId: book.syncId }))
+  }
+}
+
+/** The rules of P.readNextDocument in protocol.lua. A book that is in the queue already keeps its place. */
+function applyReadNext(draft: Draft, { at, book: id, queued }: Of<'readNext'>): void {
+  const book = draft.book(id)
+  if (!book) return
+  draft.checkClock(readNextStamp(book))
+  if (at <= readNextStamp(book) || queued === time(book.readNextAddedAt) > 0) return
+  putProgress(draft, book, {
+    readNextAddedAt: queued ? at : undefined, readNextUpdatedAt: at, readNextPinned: false, updatedAt: Math.max(at, time(book.updatedAt)),
+  })
+}
+
+/** Into the book itself: Android 0.97.2 and older do not read a rating from the progress slice, where the Kindle writes it. */
+function applyRating(draft: Draft, { at, book: id, rating }: Of<'rating'>): void {
+  const book = draft.book(id)
+  if (!book) return
+  draft.checkClock(time(book.ratingUpdatedAt))
+  if (at <= time(book.ratingUpdatedAt)) return
+  // updatedAt stays: a rating says nothing about the title.
+  draft.put('books', { ...draft.find('books', String(book.syncId)), rating, ratingUpdatedAt: at })
+}
+
+/**
+ * Reading raises updatedAt as well, so a later time alone does not mean that somebody else changed this field. Only when
+ * it no longer has the value that the user saw do the times decide.
+ */
+function applyDetail(draft: Draft, { at, book: id, field, from, to }: Of<'detail'>): void {
+  const book = draft.find('books', draft.bookId(id))
+  if (!book || book.isDeleted === true || book.source === 'home_library') return
+  const now = detailIn(book, field)
+  const updatedAt = time(book.updatedAt)
+  if (now === to || (now !== from && at < updatedAt)) return
+  draft.put('books', defined({ ...book, [field]: to || undefined, updatedAt: at >= updatedAt ? at : updatedAt + 1 }))
+}
+
+/** What softDelete and restore of BookRepositoryImpl.kt do. A book that was deleted for good stays gone. */
+function applyDeletion(draft: Draft, { at, book: id, deleted }: Of<'deletion'>): void {
+  const book = draft.find('books', draft.bookId(id))
+  if (!book || (book.isDeleted === true) === deleted || draft.find('tombstones', `book_purge:book_purge:${book.syncId}`)) return
+  const grave = `book:${book.syncId}`
+  const decidedAt = Math.max(time(book.deletionUpdatedAt), time(draft.find('tombstones', grave)?.deletedAt))
+  draft.checkClock(decidedAt)
+  if (at <= decidedAt) return
+  draft.put('books', { ...book, isDeleted: deleted, deletionUpdatedAt: at, updatedAt: Math.max(at, time(book.updatedAt)) })
+  if (deleted) draft.put('tombstones', { syncId: book.syncId, entityType: 'book', deletedAt: at })
+  else draft.remove('tombstones', grave)
+}
+
+/** What ShelfRepositoryImpl.kt does. */
+function applyShelf(draft: Draft, { at, shelf: id, name }: Of<'shelf'>): void {
+  const shelf = draft.find('shelves', id)
+  const grave = `shelf:${id}`
+  if (time(shelf?.updatedAt) >= at || time(draft.find('tombstones', grave)?.deletedAt) >= at) return
+  if (name !== null) {
+    if (shelf?.name === name) return
+    draft.put('shelves', { createdAt: at, ...shelf, syncId: id, name, updatedAt: at })
+    draft.remove('tombstones', grave)
+  } else if (shelf) {
+    draft.remove('shelves', id)
+    for (const { bookSyncId, shelfSyncId } of draft.list('shelfMemberships').filter(member => member.shelfSyncId === id)) {
+      draft.remove('shelfMemberships', `${bookSyncId}:${shelfSyncId}`)
+    }
+    draft.put('tombstones', { syncId: id, entityType: 'shelf', deletedAt: at })
+  }
+}
+
+function applyShelfBook(draft: Draft, { at, shelf, book: id, on }: Of<'shelfBook'>): void {
+  const book = draft.find('books', draft.bookId(id))
+  if (!book || book.isDeleted === true || !draft.find('shelves', shelf)) return
+  const key = `${book.syncId}:${shelf}`
+  const member = draft.find('shelfMemberships', key)
+  const syncId = `shelf_membership:${key}`
+  const grave = `shelf_membership:${syncId}`
+  if (on) {
+    if (member || time(draft.find('tombstones', grave)?.deletedAt) >= at) return
+    draft.put('shelfMemberships', { bookSyncId: book.syncId, shelfSyncId: shelf, createdAt: at })
+    draft.remove('tombstones', grave)
+  } else if (member && time(member.createdAt) < at) {
+    draft.remove('shelfMemberships', key)
+    draft.put('tombstones', { syncId, entityType: 'shelf_membership', deletedAt: at })
+  }
 }

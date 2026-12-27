@@ -37,9 +37,11 @@ export interface Book {
   dispositionReason: string
   readNextAt: number
   readNextPinned: boolean
+  /** Home Library owns the title, author, series and tags of the books it shares. */
+  mirrored: boolean
 }
 
-export interface Shelf { id: string; name: string; books: Book[] }
+export interface Shelf { id: string; name: string; books: Book[]; changedAt: number }
 export type NoteType = 'HIGHLIGHT' | 'UNDERLINE' | 'BOOKMARK' | 'NOTE'
 export interface Note {
   id: string
@@ -48,8 +50,11 @@ export interface Note {
   color: string
   locator: string
   chapter: string
+  chapterHref: string
   text: string
   note: string
+  /** For Android's flashcards. */
+  question: string
   createdAt: number
   updatedAt: number
   /** Imported from Goodreads, not made by the user. */
@@ -59,11 +64,15 @@ export interface ReadingSession { id: string; bookId: string; startedAt: number;
 
 export interface LibraryView {
   books: Book[]
+  /** Books in Recently deleted, the last one first, with the time from which Android removes them for good, if it does. */
+  deleted: { book: Book; at: number; until: number }[]
   byId: ReadonlyMap<string, Book>
   shelves: Shelf[]
   notes: Note[]
   sessions: ReadingSession[]
   /** The fraction of a book from which it counts as finished. */
+  /** How many books may wait in Read next. */
+  readNextLimit: number
   finishedFrom: number
   goalMinutes: number
 }
@@ -92,7 +101,7 @@ export function toBook(record: JsonRecord): Book {
     locator: words(record.lastLocator),
     lastReadAt: count(record.lastReadAt),
     placeAt: progressStamp(record),
-    changedAt: Math.max(...['updatedAt', 'lastReadAt', 'dispositionUpdatedAt', 'readNextUpdatedAt', 'ratingUpdatedAt'].map(field => count(record[field]))),
+    changedAt: Math.max(...['updatedAt', 'lastReadAt', 'dispositionUpdatedAt', 'readNextUpdatedAt', 'ratingUpdatedAt', 'deletionUpdatedAt'].map(field => count(record[field]))),
     startedAt: count(record.startedReadingAt),
     finishedAt: count(record.finishedReadingAt),
     readSeconds: count(record.totalReadingSeconds),
@@ -100,6 +109,7 @@ export function toBook(record: JsonRecord): Book {
     dispositionReason: words(record.dispositionReason),
     readNextAt: count(record.readNextAddedAt),
     readNextPinned: record.readNextPinned === true,
+    mirrored: record.source === 'home_library',
   }
 }
 
@@ -114,13 +124,41 @@ function toNote(record: JsonRecord): Note {
     color,
     locator,
     chapter: words(record.chapterTitle),
+    chapterHref: words(record.chapterHref),
     text: words(record.selectedText),
     note: words(record.readerNote),
+    question: words(record.reviewQuestion),
     createdAt: count(record.createdAt),
     updatedAt: count(record.updatedAt),
     popular: type === 'UNDERLINE' && color === 'popular' && /^(goodreads-)?quote:/.test(locator),
   }
 }
+
+// ---- Details the user can change ----
+
+/** With the longest value Android takes. It would drop a longer one, and with a longer title the whole book. */
+export const Details = { title: 512, author: 512, series: 512, seriesNumber: 512, tagsCsv: 1024, description: 16_384 } as const
+export type DetailField = keyof typeof Details
+
+/** The rules of normalizedBookTagsCsv in BookTags.kt. */
+export function normalTags(csv: string): string {
+  const tags = new Map<string, string>()
+  for (const part of csv.split(',')) {
+    const tag = part.replace(/\p{Cc}/gu, ' ').trim().replace(/\s+/g, ' ').slice(0, 40).trim()
+    const key = tag.toLowerCase()
+    if (tag && key !== 'null' && !tags.has(key)) tags.set(key, tag)
+  }
+  return [...tags.values()].slice(0, 32).join(', ').slice(0, Details.tagsCsv).replace(/[, ]+$/, '')
+}
+/** One field of a book's record as the user sees and edits it. */
+export function detailIn(record: JsonRecord, field: DetailField): string {
+  const value = words(record[field])
+  return field === 'tagsCsv' ? normalTags(value) : value.replaceAll('\r\n', '\n').trim()
+}
+export const detailOf = ({ tags, ...book }: Book, field: DetailField): string => detailIn({ ...book, tagsCsv: tags.join(',') }, field)
+
+/** When a change to [book] made now happened: later than everything that is known of the book. */
+export const stampFor = (book: Book, now = Date.now()) => Math.max(now, book.changedAt + 1)
 
 function group<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>()
@@ -141,6 +179,8 @@ export function finishThreshold(settings: JsonRecord): number {
 export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | 'settings'>): LibraryView {
   const books = snapshot.books.filter(record => record.isDeleted !== true && words(record.syncId)).map(toBook)
   const byId = new Map(books.map(book => [book.id, book]))
+  const purged = new Set(snapshot.tombstones.filter(({ entityType }) => entityType === 'book_purge').map(({ syncId }) => syncId))
+  const keepDays = Number(/^DAYS_(\d+)$/i.exec(words(settings['library.recently_deleted_retention']))?.[1] ?? 0)
   const members = group(snapshot.shelfMemberships, record => words(record.shelfSyncId))
   return {
     books,
@@ -148,6 +188,7 @@ export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | '
     shelves: snapshot.shelves.map(record => ({
       id: words(record.syncId),
       name: words(record.name),
+      changedAt: count(record.updatedAt),
       books: (members.get(words(record.syncId)) ?? []).flatMap(member => byId.get(words(member.bookSyncId)) ?? []),
     })).sort((a, b) => compare(a.name.toLowerCase(), b.name.toLowerCase())),
     notes: snapshot.annotations.filter(record => record.isDeleted !== true).map(toNote).filter(note => byId.has(note.bookId)),
@@ -159,6 +200,12 @@ export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | '
       seconds: count(record.durationSeconds),
       device: words(record.deviceName),
     })),
+    deleted: snapshot.books.filter(record => record.isDeleted === true && words(record.syncId) && !purged.has(`book_purge:${words(record.syncId)}`))
+      .map(record => {
+        const at = count(record.deletionUpdatedAt) || count(record.updatedAt)
+        return { book: toBook(record), at, until: keepDays ? at + keepDays * 24 * 60 * 60 * 1000 : 0 }
+      }).sort((a, b) => b.at - a.at),
+    readNextLimit: Math.min(Math.max(Math.floor(Number(settings['library.read_next_capacity'])) || 10, 2), 50),
     finishedFrom: finishThreshold(settings),
     goalMinutes: count(Number(settings['goals.daily_reading_minutes'])) || 20,
   }
@@ -288,14 +335,17 @@ export function minutesToday({ sessions }: LibraryView, now: Date): number {
 
 // ---- Notebook ----
 
-export interface NoteSelection { query: string; type: NoteType | ''; popular: boolean }
+export const Colors = ['yellow', 'green', 'blue', 'pink'] as const
+export interface NoteSelection { query: string; type: NoteType | ''; color: string; book: string; popular: boolean }
+export const allNotes: NoteSelection = { query: '', type: '', color: '', book: '', popular: false }
 
 /** Notes by book, the book with the newest note first, each in the order they were made. */
-export function selectNotes({ notes, byId }: LibraryView, { query, type, popular }: NoteSelection): { book: Book; notes: Note[] }[] {
+export function selectNotes({ notes, byId }: LibraryView, { query, type, color, book: only, popular }: NoteSelection): { book: Book; notes: Note[] }[] {
   const wanted = notes.filter(note => {
     const book = byId.get(note.bookId)!
-    return note.popular === popular && (!type || note.type === type) &&
-      matches(query, note.text, note.note, note.chapter, book.title, book.author)
+    return note.popular === popular && (!type || note.type === type) && (!only || note.bookId === only) &&
+      (!color || (note.color === color && note.type !== 'BOOKMARK')) &&
+      matches(query, note.text, note.note, note.question, note.chapter, book.title, book.author)
   })
   return [...group(wanted, note => note.bookId)]
     .map(([id, found]) => ({

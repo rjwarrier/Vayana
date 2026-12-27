@@ -118,6 +118,34 @@ export const Status = ({ children }: { children: ComponentChildren }) => <p clas
 export const NewTabLink = ({ href, children }: { href: string; children: ComponentChildren }) =>
   <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
 
+/** A dialog that is open for as long as it is drawn. [side]: along the edge of the window, for long lists. */
+export function Sheet({ title, side = false, onClose, children }: {
+  title: string; side?: boolean; onClose: () => void; children: ComponentChildren
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const shown = dialog.current!
+    shown.showModal()
+    return () => shown.close() // gives the focus back to where it was
+  }, [])
+  return (
+    <dialog ref={dialog} class={side ? 'framed side' : 'framed'} aria-labelledby="sheet-title"
+      onCancel={event => {
+        event.preventDefault()
+        onClose()
+      }}
+      onClick={event => { if (event.target === dialog.current) onClose() }}>
+      <div class="sheet">
+        <div class="sheet-title">
+          <h2 id="sheet-title">{title}</h2>
+          <button type="button" class="quiet" onClick={onClose}>{text.reader.close}</button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
 /** [waiting] is how many changes only this browser has. They would be lost. */
 export function DisconnectButton({ onDisconnect, waiting }: { onDisconnect: () => Promise<void>; waiting: number }) {
   const dialog = useRef<HTMLDialogElement>(null)

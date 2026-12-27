@@ -2,6 +2,7 @@
 // Run with `node scripts/write-golden.ts` after changing the envelope or the zip writer.
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { encryptAsset, passphraseKey } from '../src/crypto/envelope.ts'
+import { makeNote } from '../src/library/notes.ts'
 import { ReadingTime } from '../src/reader/time.ts'
 import type { Change } from '../src/sync/draft.ts'
 import { GitHub } from '../src/sync/github.ts'
@@ -29,6 +30,11 @@ for (let minute = 1; minute <= 12; minute++) for (const second of [0, 20, 40]) {
 const read = time.session()!
 const at = Start + 800_000
 const change = (id: string) => ({ at, book: id, hash: `hash-${id}` })
+const highlight = makeNote({
+  bookId: 'reading', type: 'HIGHLIGHT', color: 'pink', locator: 'epubcfi(/6/4!/4/6,/1:0,/1:9)', chapter: 'Two', chapterHref: '',
+  text: 'Some text', note: 'From the web', question: '',
+}, at)
+highlight.record.syncId = 'annotation-web' // the same each time this runs
 const changes: Change[] = [
   { kind: 'session', at, session: { ...read, syncId: 'session-web', bookSyncId: 'reading', bookFileHash: 'hash-reading', deviceName: 'Web' } },
   { kind: 'position', ...change('reading'), locator: 'epubcfi(/6/20!/4/2/1:0)', fraction: 0.8 },
@@ -37,6 +43,17 @@ const changes: Change[] = [
   { kind: 'status', ...change('finished'), status: 'DNF' },
   { kind: 'status', ...change('stale-progress'), status: 'FINISHED' },
   { kind: 'status', ...change('stale-progress'), at: at + 1, status: 'READING' },
+  { kind: 'annotation', at, record: highlight.record },
+  { kind: 'annotation', at, record: { syncId: 'annotation-1', bookSyncId: 'reading', isDeleted: true, updatedAt: at } },
+  { kind: 'readNext', at, book: 'pdf', queued: true },
+  { kind: 'rating', at, book: 'pdf', rating: 3.5 },
+  { kind: 'detail', at, book: 'queued', field: 'title', from: 'Title of queued', to: 'A title from the web' },
+  { kind: 'detail', at, book: 'queued', field: 'tagsCsv', from: '', to: 'web, made up' },
+  { kind: 'deletion', at, book: 'rated-later-here', deleted: true },
+  { kind: 'deletion', at, book: 'deleted', deleted: false },
+  { kind: 'shelf', at, shelf: 'shelf-web', name: 'From the web' },
+  { kind: 'shelfBook', at, shelf: 'shelf-web', book: 'reading', on: true },
+  { kind: 'shelfBook', at, shelf: 'shelf-1', book: 'reading', on: false },
 ]
 const fake = new FakeGitHub()
 const github = new GitHub({ owner: 'reader', repository: 'library', branch: 'main', token: 'golden-token-not-real' }, await fake.start())

@@ -118,28 +118,37 @@ Goal: the first writes, limited to the files the Kindle already writes.
 
 ## Phase 3: highlights
 
-- [ ] **3.1 Create.** Selection popup, four colours, underline, note, bookmark, joining overlaps.
-- [ ] **3.2 Edit and delete.** Colour, note, review question; delete writes the record and the tombstone (6.6). Undo for a few seconds.
-- [ ] **3.3 Annotation patch.** Port the rules of `highlights.lua` `H.publish`.
-  *Done when* the web and Lua versions give the same result on shared cases, including edits to a highlight deleted elsewhere.
-- [ ] **3.4 Notebook.** Search, colour and book filters, Markdown copy and export, "not found in this copy".
-- [ ] **3.5 PDF highlights.**
+**Switched off by default**, like phase 2: `VITE_SEND` names it `annotation`.
 
-**Exit check on devices.** Highlight on each device and compare the exact words, including text with bionic reading on, text crossing a page, Malayalam or Tamil text, and a PDF. Delete on one device while editing on another; the deletion stands.
+- [x] **3.1 Create.** Selection popup, four colours, underline, note, bookmark, joining overlaps.
+  *Result:* the engine's `mergeRanges` never finds an overlap, because it compares the ends of the ranges the wrong way round. The web app joins highlights itself. Android still uses the engine's, so highlights do not join there: see the follow-ups. A bookmark counts as "on this page" only at the very same place, so one made with another text size does not light up the button.
+- [x] **3.2 Edit and delete.** Colour, note, review question; delete writes the record and the tombstone (6.6). Undo for a few seconds.
+  *Result:* a deletion can be taken back for ten seconds and is not sent before that, because a deletion that other devices know of is final.
+- [x] **3.3 Annotation patch.** Port the rules of `highlights.lua` `H.publish`.
+  *Done when* the web and Lua versions give the same result on shared cases, including edits to a highlight deleted elsewhere.
+  *Result:* the same in all 56 combinations of an older, newer or missing record and tombstone.
+- [x] **3.4 Notebook.** Search, colour and book filters, Markdown copy and export, "not found in this copy".
+  *Result:* the reader's own list of notes says which ones this copy does not have, as only an open book can tell. It does not say so for a PDF.
+- [x] **3.5 PDF highlights.**
+
+**Exit check on devices.** *Not done yet.* Highlight on each device and compare the exact words, including text with bionic reading on, text crossing a page, Malayalam or Tamil text, and a PDF. Delete on one device while editing on another; the deletion stands.
 
 ## Phase 4: library management
 
-One task per kind of write, in this order:
+One task per kind of write, in this order. **Switched off by default**, with these names in `VITE_SEND`: `readNext`, `shelf`, `shelfBook`, `rating`, `detail`, `deletion`.
 
-- [ ] **4.1 Read next.** Goes to `readingProgress`, which phase 2 already proved. Respect the 50-book limit.
-- [ ] **4.2 Shelves.** Create, rename, delete, add and remove books.
-- [ ] **4.3 Rating, title, author, series, description, tags.** The first writes to `books`; keep the `readingProgress` pointer. Do rating first: it is one field with its own clock (6.5).
+- [x] **4.1 Read next.** Goes to `readingProgress`, which phase 2 already proved. Respect the 50-book limit.
+  *Result:* add and remove. The limit is the one set on Android (10 unless changed, 50 at most). Pinning and changing the order are only possible on Android.
+- [x] **4.2 Shelves.** Create, rename, delete, add and remove books.
+- [x] **4.3 Rating, title, author, series, description, tags.** The first writes to `books`; keep the `readingProgress` pointer. Do rating first: it is one field with its own clock (6.5).
   *Done when* the unchanged-records check covers a library with every record type.
-- [ ] **4.4 Reverted edit notice.** Detect and offer to apply again.
-- [ ] **4.5 Delete and restore.** Recently deleted, with the days left before Android removes the book.
-- [ ] **4.6 Several books at once.** One commit per action, with a confirmation that states the number of books.
+  *Result:* each field is a change of its own, with the value the user saw. If the library still has that value, the edit is applied even if the book was read elsewhere since. If somebody changed the same field, the later one wins.
+- [x] **4.4 Reverted edit notice.** Detect and offer to apply again.
+- [x] **4.5 Delete and restore.** Recently deleted, with the days left before Android removes the book.
+- [x] **4.6 Several books at once.** One commit per action, with a confirmation that states the number of books.
+  *Result:* shelves, tags, status and deletion. Only books that the current search and filters show are changed.
 
-**Exit check on devices.** For each: change on the web, sync the phone, change on the phone, sync the web. Then make both changes offline and reconnect in both orders. Include a book the phone has downloaded and one it has not, because Android merges those two cases differently.
+**Exit check on devices.** *Not done yet.* For each: change on the web, sync the phone, change on the phone, sync the web. Then make both changes offline and reconnect in both orders. Include a book the phone has downloaded and one it has not, because Android merges those two cases differently.
 
 ## Phase 5: adding books
 
@@ -193,6 +202,8 @@ None are required.
 - Done: Kindle ratings are carried through `applyPortableReadingProgressSlice` and the progress push (6.5).
 - A position read on a Kindle for a book the phone never opened: `patchPortableReadingProgressOnly` compares it with the book's `updatedAt`, so a later title edit hides it. The Kindle and the web app compare it with `lastReadAt` only. Found by reading the code; confirm with a failing test first.
 - A chapter that is a bare SVG file stops the reader engine.
+- Overlapping highlights never join: `mergeRanges` in `bridge.js` compares the ends of the ranges the wrong way round. Write a failing test first.
+- One highlight whose place does not exist in the file keeps the ones after it from being drawn (`renderAnnotations` in `bridge.js`).
 - A separate timestamp for catalogue edits, to fix the weakness in 6.5.
 - "Vayana Web" recognised in sync history and conflict messages.
 - An export option that creates a setup file without the phone's token.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import {
-  allTags, continueReading, everything, isCurrentlyReading, minutesToday, readNext, selectBooks, selectNotes, shownPercent,
+  allNotes, allTags, continueReading, everything, isCurrentlyReading, minutesToday, readNext, selectBooks, selectNotes, shownPercent,
   statusOf, toBook, viewLibrary, type Book, type LibraryView,
 } from '../../src/library/books.ts'
 
@@ -10,7 +10,7 @@ const hour = 60 * 60 * 1000
 const book = (changes: Partial<Book> = {}): Book =>
   ({ ...toBook({ syncId: 'sync-1', title: 'Book', format: 'EPUB', createdAt: 1 }), ...changes })
 const view = (books: Book[], changes: Partial<LibraryView> = {}): LibraryView => ({
-  books, byId: new Map(books.map(one => [one.id, one])), shelves: [], notes: [], sessions: [], finishedFrom: 0.98, goalMinutes: 20,
+  books, deleted: [], readNextLimit: 10, byId: new Map(books.map(one => [one.id, one])), shelves: [], notes: [], sessions: [], finishedFrom: 0.98, goalMinutes: 20,
   ...changes,
 })
 const status = (changes: Partial<Book>, finishedFrom = 0.98) => statusOf(book(changes), finishedFrom)
@@ -71,7 +71,7 @@ test('searching, filtering and sorting', () => {
     book({ id: '2', title: 'Apple', createdAt: 2, tags: ['fiction'], author: 'B', series: 'Fruit' }),
     book({ id: '3', title: 'Physical', createdAt: 3, format: 'PHYSICAL', author: 'a', lastReadAt: 5 }),
   ]
-  const library = view(books, { shelves: [{ id: 's', name: 'Shelf', books: [books[2]!] }] })
+  const library = view(books, { shelves: [{ id: 's', name: 'Shelf', books: [books[2]!], changedAt: 1 }] })
   const ids = (changes: Partial<typeof everything>) => selectBooks(library, { ...everything, ...changes }).map(({ id }) => id).join('')
   assert.equal(ids({}), '321')
   assert.equal(ids({ sort: 'title', descending: false }), '231')
@@ -112,7 +112,7 @@ test('the sample library from Android', async () => {
   assert.deepEqual(library.shelves.map(({ name, books }) => [name, books.map(({ id }) => id)]), [['Favourites', ['reading']]])
   assert.deepEqual(library.byId.get('reading')!.tags, ['fiction', 'india'])
   assert.equal(statusOf(library.byId.get('paused')!, library.finishedFrom), 'paused')
-  assert.deepEqual(selectNotes(library, { query: 'a note', type: '', popular: false }).map(({ notes }) => notes[0]!.id), ['annotation-1'])
+  assert.deepEqual(selectNotes(library, { ...allNotes, query: 'a note' }).map(({ notes }) => notes[0]!.id), ['annotation-1'])
 })
 
 test('popular quotes are kept apart from the user\'s own notes', () => {
@@ -129,7 +129,7 @@ test('popular quotes are kept apart from the user\'s own notes', () => {
       ],
     },
   })
-  const found = (popular: boolean) => selectNotes(library, { query: '', type: '', popular }).flatMap(({ notes }) => notes.map(({ id }) => id))
+  const found = (popular: boolean) => selectNotes(library, { ...allNotes, popular }).flatMap(({ notes }) => notes.map(({ id }) => id))
   assert.deepEqual(found(true), ['new form', 'old form'])
   assert.deepEqual(found(false), ['mine'])
 })

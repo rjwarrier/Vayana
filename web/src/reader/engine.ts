@@ -11,7 +11,8 @@ export interface ReaderEvents {
     currentPage: number | null; totalPages: number | null; totalPagesEstimated: boolean
     chapterMinutesLeft: number | null; bookMinutesLeft: number | null; restored: boolean
   }
-  selection: { cfi: string; selectedText: string; tocLabel: string | null; top: number; bottom: number } | Record<string, never>
+  /** Null once nothing is selected. [top] and [bottom] are the edges of the end of it, as fractions of the height. */
+  selection: { cfi: string; selectedText: string; tocLabel: string | null; top: number | null; bottom: number | null } | null
   annotationTapped: { annotationId: string | null; top?: number; bottom?: number }
   searchResults: { query: string; results: { cfi: string; excerpt: string; tocLabel: string | null }[] }
   footnote: { text: string; href: string }

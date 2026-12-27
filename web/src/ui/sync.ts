@@ -69,7 +69,7 @@ export function useSync(store: Store, session: Session, first: Library | null): 
   }
   async function readOutbox(): Promise<number> {
     const all = await store.outbox()
-    const count = all.filter(canSend(sends)).length
+    const count = all.filter(({ change }) => sends.has(change.kind)).length
     // The same ones again are no reason to work out the whole library anew.
     setChanges(last => last.length === all.length && all.every(({ id }, index) => id === last[index]!.id) ? last : all)
     setWaiting(count)
@@ -116,7 +116,8 @@ export function useSync(store: Store, session: Session, first: Library | null): 
       await store.putChanges(latest.session.github.id, added)
       const now = added.filter(({ kind }) => sends.has(kind)).length > 0
       if (when === 'soon') {
-        if (await readOutbox()) plan(1000, 10_000)
+        const held = Math.max(...added.map(change => change.kind === 'annotation' && change.hold ? change.hold - Date.now() : 0))
+        if (await readOutbox()) plan(held + 1000, 10_000)
       } else if (now) {
         setWaiting(count => count || 1)
         plan(Minute)

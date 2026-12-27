@@ -13,8 +13,12 @@ import com.vayana.core.backup.PortableVocabularyCard
 import com.vayana.core.backup.PortableWordLookupCounter
 import com.vayana.core.backup.PortableSnapshotLatestPath
 import com.vayana.core.backup.mergePortableSnapshotSlices
+import com.vayana.core.backup.parsePortableAnnotations
 import com.vayana.core.backup.parsePortableCloudBooks
 import com.vayana.core.backup.parsePortableReadingSessions
+import com.vayana.core.backup.parsePortableShelfMemberships
+import com.vayana.core.backup.parsePortableShelves
+import com.vayana.core.backup.parsePortableTombstones
 import com.vayana.core.backup.portableSnapshotSlicePaths
 import com.vayana.core.backup.repointPortableSnapshotSlices
 import com.vayana.core.backup.toSlicedJsonDocuments
@@ -98,7 +102,28 @@ class WebGoldenLibraryTest {
         assertNull(again.lastLocator)
         val stopped = books.getValue("finished")
         assertEquals(listOf("DNF", before.getValue("finished").lastLocator), listOf(stopped.readingDisposition, stopped.lastLocator))
-        for (id in listOf("rated-later-here", "queued", "pdf")) assertEquals(before[id], books[id], id)
+
+        val pdf = before.getValue("pdf")
+        assertEquals(pdf.copy(rating = 3.5f, ratingUpdatedAt = at, readNextAddedAt = at, readNextUpdatedAt = at, updatedAt = at), books["pdf"])
+        val queued = before.getValue("queued")
+        assertEquals(queued.copy(title = "A title from the web", tagsCsv = "web, made up", updatedAt = at), books["queued"])
+        assertNull(books["rated-later-here"])
+        assertEquals(at, books.getValue("deleted").deletionUpdatedAt)
+
+        val annotations = parsePortableAnnotations(merged).associateBy { it.syncId }
+        val highlight = annotation("annotation-web", "reading", "epubcfi(/6/4!/4/6,/1:0,/1:9)")
+        assertEquals(
+            highlight.copy(colorKey = "pink", chapterTitle = "Two", readerNote = "From the web", createdAt = at, updatedAt = at),
+            annotations["annotation-web"],
+        )
+        val removed = annotations.getValue("annotation-1")
+        assertEquals(listOf<Any?>(true, at, "A note"), listOf(removed.isDeleted, removed.updatedAt, removed.readerNote))
+        assertEquals(PortableShelf("shelf-web", "From the web", at, at), parsePortableShelves(merged).single { it.syncId == "shelf-web" })
+        assertEquals(listOf(PortableShelfMembership("reading", "shelf-web", at)), parsePortableShelfMemberships(merged))
+        assertEquals(
+            listOf("annotation-1" to "annotation", "rated-later-here" to "book", "shelf_membership:reading:shelf-1" to "shelf_membership"),
+            parsePortableTombstones(merged).filter { it.deletedAt == at }.map { it.syncId to it.entityType }.sortedBy { it.first },
+        )
 
         // The checks of ReadingSessionRepositoryImpl.mergeCloudSession, which skips a session that fails one.
         val session = parsePortableReadingSessions(merged).single { it.syncId == "session-web" }

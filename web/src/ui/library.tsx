@@ -2,17 +2,20 @@
 import type { ComponentChildren, TargetedSubmitEvent } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { sends } from '../flags.ts'
-import { canOpen, everything, viewLibrary, type Selection } from '../library/books.ts'
+import { allNotes, canOpen, everything, viewLibrary, type Note, type Selection } from '../library/books.ts'
 import { Covers } from '../library/covers.ts'
 import { keepBook } from '../library/files.ts'
+import { deleteNote, undelete, UndoMillis } from '../library/notes.ts'
 import type { Store } from '../store/db.ts'
 import { replaceToken, type Session } from '../sync/connection.ts'
 import { GitHubError } from '../sync/github.ts'
+import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
 import { text } from '../text.ts'
 import { BookPage } from './book.tsx'
 import { BooksPage, LibraryContext, ShelvesPage, useLibrary, type LibraryTools, type ListState } from './books.tsx'
 import { HomePage } from './home.tsx'
+import { DeletedPage, UndoneEdits } from './manage.tsx'
 import { NotebookPage, type NotebookState } from './notebook.tsx'
 import { clock, day, DisconnectButton, Field, Mark, NewTabLink, Page, Problem, Status, useWork } from './parts.tsx'
 import { ReaderScreen } from './reader.tsx'
@@ -45,7 +48,7 @@ const Icons = {
 function Shell({ path, notice, state, children }: {
   path: string; notice: ComponentChildren; state: string; children: ComponentChildren
 }) {
-  const here = path === '/' ? 'home' : /^\/(book|read)/.test(path) ? 'books' : path.slice(1)
+  const here = path === '/' ? 'home' : /^\/(book|read|deleted)/.test(path) ? 'books' : path.slice(1)
   return (
     <>
       <header>
@@ -89,8 +92,19 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
     const assets = view.books.flatMap(({ file, cover }) => [file?.id, cover?.id]).filter(id => id !== undefined)
     void store.keepOnly(session.github.id, new Set(assets)).then(refresh).catch(() => undefined)
   }, [view])
+  const [removed, setRemoved] = useState<{ note: Note; deletion: Change } | null>(null)
+  useEffect(() => {
+    if (!removed) return
+    const timer = setTimeout(() => setRemoved(null), UndoMillis)
+    return () => clearTimeout(timer)
+  }, [removed])
   const tools: LibraryTools | null = view && {
     view, covers, kept, change: changes => void sync.change(changes),
+    remove: note => {
+      const deletion = deleteNote(note)
+      void sync.change([deletion])
+      setRemoved({ note, deletion })
+    },
     keep: async book => {
       await keepBook(store, session, book, library!.commit)
       await refresh()
@@ -104,7 +118,7 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
   // Kept here, so that a search is still there after looking at a book.
   const [list, setList] = useState(savedView)
   const { selection, asList } = list
-  const [notebook, setNotebook] = useState<NotebookState>({ query: '', type: '', popular: false, shown: 1 })
+  const [notebook, setNotebook] = useState<NotebookState>({ ...allNotes, shown: 1 })
   useEffect(() => {
     const { sort, descending } = selection
     if (sort !== everything.sort || !descending || asList || localStorage.getItem(ViewKey)) {
@@ -126,6 +140,7 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
       {offline && view ? <p class="note" role="status">{text.offline}</p> : <Problem error={problem} />}
       {problem instanceof GitHubError && ['token', 'read-only'].includes(problem.reason) && path !== '/settings' &&
         <p><a href="#/settings">{text.token.replace}</a></p>}
+      {tools && sends.has('detail') && <UndoneEdits store={store} repository={session.github.id} />}
     </>
   )
 
@@ -149,21 +164,37 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
         <BooksPage list={list} select={select} setList={changes => setList(last => ({ ...last, ...changes }))} />
       )
       case '/shelves': return <ShelvesPage only={only} />
+      case '/deleted': return <DeletedPage />
       case '/notebook': return <NotebookPage state={notebook} setState={setNotebook} />
       default: return <HomePage />
     }
   }
+  const undo = (
+    <div role="status">
+      {removed && (
+        <div class="offer undo">
+          <p>{text.notebook.removed}</p>
+          <button type="button" onClick={() => {
+            void sync.change([undelete(removed.note, removed.deletion)])
+            setRemoved(null)
+          }}>{text.notebook.undo}</button>
+        </div>
+      )}
+    </div>
+  )
   const reading = view?.byId.get(/^\/read\/(.+)/.exec(path)?.[1] ?? '')
   if (reading && canOpen(reading)) {
     return (
       <LibraryContext.Provider value={tools}>
         <ReaderScreen key={reading.id} book={reading} store={store} session={session} library={library!} sync={sync} />
+        {undo}
       </LibraryContext.Provider>
     )
   }
   return (
     <LibraryContext.Provider value={tools}>
       <Shell path={path} notice={notice} state={syncState(sync)}>{page()}</Shell>
+      {undo}
     </LibraryContext.Provider>
   )
 }

@@ -11,9 +11,10 @@ test.beforeEach(async () => {
   port = new URL(await fake.start()).port
   const chapter = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body><p>A quiet morning.</p></body></html>'
   await publish(fake, 'books', { books: [{
-    syncId: 'b', title: 'A book', author: 'Someone', format: 'EPUB', createdAt: 1, tagsCsv: 'one, two', rating: 4,
+    syncId: 'b', fileHash: 'hash-b', title: 'A book', author: 'Someone', format: 'EPUB', createdAt: 1, tagsCsv: 'one, two', rating: 4,
     readingPercent: 0.4, totalReadingSeconds: 900, lastReadAt: 5, fileAsset: await upload(fake, epub(['one.xhtml'], { 'one.xhtml': chapter })),
-  }] })
+  }, { syncId: 'gone', title: 'A deleted book', format: 'EPUB', createdAt: 1, isDeleted: true, deletionUpdatedAt: 5 }] })
+  await publish(fake, 'shelves', { shelves: [{ syncId: 's', name: 'Holiday', createdAt: 1, updatedAt: 1 }] })
   await publish(fake, 'annotations', { annotations: [{
     syncId: 'a', bookSyncId: 'b', type: 'HIGHLIGHT', colorKey: 'yellow', locator: 'epubcfi(/6/2!/4/2/1:0)', selectedText: 'A quiet morning', createdAt: 1, updatedAt: 1,
   }] })
@@ -90,11 +91,31 @@ for (const scheme of ['light', 'dark'] as const) {
     })
     for (const width of [1000, 320]) {
       await page.setViewportSize({ width, height: 700 })
-      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/settings', '/book/none']) {
+      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/settings', '/deleted', '/book/none']) {
         await page.evaluate(path => { location.hash = path }, path)
         await expect(page.locator('h1')).toBeFocused()
         expect(await faults(page), `${path} at ${width}`).toEqual([])
       }
+    }
+    const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+    for (const [path, ...names] of [['/book/b', 'Shelves', 'Edit details', 'Delete', 'Edit'], ['/shelves', 'New shelf', 'Edit Holiday'], ['/notebook', 'Edit']]) {
+      await page.evaluate(path => { location.hash = path! }, path)
+      for (const name of names) {
+        await press(name)
+        await expect(page.getByRole('dialog')).toBeVisible()
+        expect(await faults(page), `${path}, ${name}`).toEqual([])
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+      }
+    }
+    await page.evaluate(() => { location.hash = '/books' })
+    await press('Select books')
+    await page.getByRole('checkbox', { name: 'A book' }).check()
+    expect(await faults(page), 'selecting').toEqual([])
+    for (const name of ['Put on a shelf', 'Add tags', 'Set status', 'Delete']) {
+      await press(name)
+      expect(await faults(page), name).toEqual([])
+      await page.keyboard.press('Escape')
     }
     await page.evaluate(() => { location.hash = '/settings' })
     await page.getByRole('button', { name: 'Disconnect' }).click()
@@ -119,7 +140,7 @@ test('from the library into a book and back with only the keyboard', async ({ co
     for (let count = 0; count < 40; count++) {
       await page.keyboard.press('Tab')
       const focused = page.locator(':focus')
-      if (await focused.count() && ((await focused.getAttribute('aria-label')) ?? await focused.innerText()).includes(name)) {
+      if (await focused.count() && await focused.evaluate(element => element.localName !== 'select') && ((await focused.getAttribute('aria-label')) ?? await focused.innerText()).includes(name)) {
         expect(await focused.evaluate(element => getComputedStyle(element).outlineStyle), name).not.toBe('none')
         return
       }

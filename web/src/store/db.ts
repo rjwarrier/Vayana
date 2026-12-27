@@ -24,6 +24,9 @@ export interface SavedConnection {
 }
 /** A change that is not known to be on GitHub. [id] is new each time the change is replaced by a later one. */
 export interface Waiting { id: string; change: Change }
+/** A change to one field of a book. */
+export type Edit = Extract<Change, { kind: 'detail' }>
+const MaxEdits = 500
 export interface SavedLibrary extends SavedHead { manifest: string; documents: Map<string, string> }
 
 const result = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
@@ -107,7 +110,10 @@ export class Store {
     await this.write(repository, ['outbox'], async store => {
       for (const change of changes) {
         const old: Waiting | undefined = await result(store('outbox').get(keyOf(change)))
-        if (!old || old.change.at <= change.at) store('outbox').put({ id: crypto.randomUUID(), change }, keyOf(change))
+        if (old && old.change.at > change.at) continue
+        // The library that is on GitHub still has what the user saw before the first of the two.
+        const from = old?.change.kind === 'detail' && change.kind === 'detail' ? { from: old.change.from } : {}
+        store('outbox').put({ id: crypto.randomUUID(), change: { ...change, ...from } }, keyOf(change))
       }
     })
   }
@@ -124,10 +130,29 @@ export class Store {
         const now: Waiting | undefined = await result(store('outbox').get(keyOf(change)))
         if (now?.id === id) store('outbox').delete(keyOf(change))
       }
+      const edits = sent.map(({ change }) => change).filter(change => change.kind === 'detail')
+      if (edits.length) {
+        const keys = new Set(edits.map(keyOf))
+        const older: Edit[] = await result(store('meta').get('edits')) ?? []
+        store('meta').put([...edits, ...older.filter(edit => !keys.has(keyOf(edit)))].slice(0, MaxEdits), 'edits')
+      }
       store('meta').put(saved, 'library')
       for (const path of await result(store('documents').getAllKeys())) {
         if (!paths.has(path as string)) store('documents').delete(path)
       }
+    })
+  }
+
+  /** The changes to titles and the like that were sent last, to notice when another device undoes one. */
+  edits(): Promise<Edit[]> {
+    return this.run(['meta'], 'readonly', async store => await result(store('meta').get('edits')) ?? [])
+  }
+
+  async forgetEdits(repository: string, gone: readonly Edit[]): Promise<void> {
+    const keys = new Set(gone.map(edit => `${keyOf(edit)} ${edit.at}`))
+    await this.write(repository, [], async store => {
+      const edits: Edit[] = await result(store('meta').get('edits')) ?? []
+      store('meta').put(edits.filter(edit => !keys.has(`${keyOf(edit)} ${edit.at}`)), 'edits')
     })
   }
 

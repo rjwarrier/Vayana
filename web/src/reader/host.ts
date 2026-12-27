@@ -1,8 +1,16 @@
-import type { ReaderEventName, ReaderEvents, VayanaReader } from './engine.ts'
+import type { EngineAnnotation, ReaderEventName, ReaderEvents, VayanaReader } from './engine.ts'
 import { bookCss, type PageColors, type ReaderSettings } from './style.ts'
 
 /** The app's own bars leave little to add above and below the text, so Android's larger margins are not used. */
 const BlockMargin = 24
+
+interface FoliateView extends HTMLElement {
+  book: { sections: { createDocument(): Promise<Document> }[] }
+  renderer: HTMLElement & { getContents(): { index: number; doc?: Document }[] }
+  /** Null, or throws, when there is no such place. */
+  resolveCFI(cfi: string): { index: number; anchor(page: Document): Range | null }
+  getCFI(index: number, range: Range): string
+}
 
 type Listener<K extends ReaderEventName> = (payload: ReaderEvents[K]) => void
 
@@ -24,6 +32,11 @@ export class ReaderHost {
 
   get engine(): VayanaReader {
     return this.frame.contentWindow!.VayanaReader
+  }
+
+  /** The part of the engine that shows the book. Only there once one is open. */
+  private get view(): FoliateView {
+    return this.frame.contentDocument!.querySelector<FoliateView>('foliate-view')!
   }
 
   on<K extends ReaderEventName>(type: K, listener: Listener<K>): () => void {
@@ -60,14 +73,77 @@ export class ReaderHost {
     // Around a PDF page, and wherever a page does not reach. recolor.ts reads both.
     document.documentElement.style.backgroundColor = colors.background
     document.documentElement.style.color = colors.ink
-    document.querySelector<HTMLElement & { renderer: HTMLElement }>('foliate-view')!.renderer
-      .setAttribute('max-column-count', settings.oneColumn ? '1' : '2')
+    this.view.renderer.setAttribute('max-column-count', settings.oneColumn ? '1' : '2')
     const fonts = new URL(`${import.meta.env.BASE_URL}engine/fonts/`, location.href).href
     engine.applyStyle(bookCss(settings, colors, fonts), settings.margin, BlockMargin, BlockMargin)
     engine.setBionicReading(settings.bionic)
     engine.setPageTurnAnimation(slide)
     engine.setPageColors(colors.background, colors.ink)
     engine.setPdfLayout({ cropMargins: settings.cropMargins, fitWidth: settings.fitWidth, darken: false, rotationDegrees: 0 })
+  }
+
+  /** Where [cfi] is, with its words when that part of the book is on the screen. Null when this copy has no such place. */
+  private find(cfi: string): { index: number; range: Range | null } | null {
+    const { view } = this
+    try {
+      const { index, anchor } = view.resolveCFI(cfi)
+      const page = view.renderer.getContents().find(content => content.index === index)?.doc
+      return view.book.sections[index] ? { index, range: page ? anchor(page) : null } : null
+    } catch {
+      return null // made in another version of the file, or not a CFI at all
+    }
+  }
+
+  /** Draws [marks]. The engine would stop at one that this copy has no place for, and leave out all that follow. */
+  mark(marks: readonly EngineAnnotation[]): void {
+    this.engine.renderAnnotations(marks.filter(({ value, popular }) => popular || this.find(value)))
+  }
+
+  /**
+   * What [cfi] becomes together with those of [others] that it overlaps or touches, or null when there are none. The
+   * engine has mergeRanges for this, but that compares the ends of the ranges the wrong way round and finds nothing.
+   */
+  merge(cfi: string, others: readonly string[]): { cfi: string; text: string; merged: string[] } | null {
+    const own = this.find(cfi)
+    if (!own?.range) return null
+    const union = own.range.cloneRange()
+    const merged: string[] = []
+    let left = others.map(value => ({ value, range: this.find(value)?.range }))
+    for (;;) {
+      // START_TO_END compares the end of the union with the start of the other one.
+      const next = left.find(({ range }) => range && union.compareBoundaryPoints(Range.START_TO_END, range) >= 0 &&
+        union.compareBoundaryPoints(Range.END_TO_START, range) <= 0)
+      if (!next) break
+      const range = next.range!
+      if (union.compareBoundaryPoints(Range.START_TO_START, range) > 0) union.setStart(range.startContainer, range.startOffset)
+      if (union.compareBoundaryPoints(Range.END_TO_END, range) < 0) union.setEnd(range.endContainer, range.endOffset)
+      merged.push(next.value)
+      left = left.filter(one => one !== next) // it may now reach one that the passage itself did not
+    }
+    return merged.length ? { cfi: this.view.getCFI(own.index, union), text: String(union).trim(), merged } : null
+  }
+
+  /**
+   * The ids of [marks] whose place does not hold their words: they were made in another version of the file. Only for
+   * books made of text. A place that has some of the words counts as found.
+   */
+  async lost(marks: readonly { id: string; locator: string; text: string }[]): Promise<Set<string>> {
+    const { view } = this
+    const letters = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+    const pages = new Map<number, Promise<Document>>()
+    const found = await Promise.all(marks.map(async ({ locator, text }) => {
+      if (!text) return true
+      try {
+        const { index, anchor } = view.resolveCFI(locator)
+        if (!pages.has(index)) pages.set(index, view.book.sections[index]!.createDocument())
+        const there = letters(String(anchor(await pages.get(index)!)))
+        const wanted = letters(text)
+        return there !== '' && (there.includes(wanted.slice(0, 12)) || wanted.includes(there.slice(0, 12)))
+      } catch {
+        return false
+      }
+    }))
+    return new Set(marks.filter((_, index) => !found[index]).map(({ id }) => id))
   }
 
   close(): void {

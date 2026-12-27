@@ -1,11 +1,13 @@
 import { createContext } from 'preact'
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import {
-  allTags, everything, selectBooks, shownPercent, Sorts, Statuses, statusOf, type Book, type LibraryView, type Selection,
+  allTags, everything, selectBooks, shownPercent, Sorts, Statuses, statusOf, type Book, type LibraryView, type Note, type Selection,
 } from '../library/books.ts'
 import type { Covers } from '../library/covers.ts'
 import type { Change } from '../sync/draft.ts'
 import { text } from '../text.ts'
+import { sends } from '../flags.ts'
+import { EditShelf, PickedBooks } from './manage.tsx'
 import { Page, Progress, Search, Select } from './parts.tsx'
 import { bookLink } from './router.ts'
 
@@ -18,6 +20,8 @@ export interface LibraryTools {
   unkeep: (assetIds: Iterable<string>) => Promise<void>
   /** Shows [changes] at once and sends them. */
   change: (changes: Change[]) => void
+  /** Deletes a note, and offers for a moment to take that back. */
+  remove: (note: Note) => void
 }
 export const LibraryContext = createContext<LibraryTools | null>(null)
 export const useLibrary = () => useContext(LibraryContext)!
@@ -75,19 +79,27 @@ export function StatusLine({ book }: { book: Book }) {
   )
 }
 
-export function BookList({ books, asList }: { books: Book[]; asList?: boolean }) {
+/** With [onPick], a list to choose from instead of links. */
+export function BookList({ books, asList, picked, onPick }: {
+  books: Book[]; asList?: boolean; picked?: ReadonlySet<string>; onPick?: (id: string) => void
+}) {
+  const inside = (book: Book) => (
+    <>
+      <Cover book={book} />
+      <span class="words">
+        <b>{book.title || text.book.untitled}</b>
+        <span>{book.author}</span>
+        <StatusLine book={book} />
+      </span>
+    </>
+  )
   return (
     <ul class={asList ? 'rows' : 'covers'}>
       {books.map(book => (
         <li key={book.id}>
-          <a href={bookLink(book.id)}>
-            <Cover book={book} />
-            <span class="words">
-              <b>{book.title || text.book.untitled}</b>
-              <span>{book.author}</span>
-              <StatusLine book={book} />
-            </span>
-          </a>
+          {onPick
+            ? <label class="pick"><input type="checkbox" checked={picked!.has(book.id)} onChange={() => onPick(book.id)} />{inside(book)}</label>
+            : <a href={bookLink(book.id)}>{inside(book)}</a>}
         </li>
       ))}
     </ul>
@@ -121,6 +133,7 @@ export function BooksPage({ list: { selection, asList, shown }, setList, select 
   const formats = useMemo(() => [...new Set(view.books.map(book => book.format))].sort(), [view])
   const { status, shelf, tag, format, sort, descending, query } = selection
   const narrowed = Boolean(query || status || shelf || tag || format)
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
   const [openAtFirst] = useState(() => matchMedia('(min-width: 48rem)').matches || Boolean(status || shelf || tag || format))
   const any: [string, string] = ['', words.any]
   // A tag can differ in case between books.
@@ -150,17 +163,33 @@ export function BooksPage({ list: { selection, asList, shown }, setList, select 
       {narrowed && (
         <button type="button" class="quiet" onClick={() => select({ ...everything, sort, descending })}>{words.clear}</button>
       )}
-      <BookList books={books.slice(0, shown * PageSize)} asList={asList} />
+      {picked
+        // Only those in the list: what a search hides must not be changed unseen.
+        ? <PickedBooks books={books.filter(({ id }) => picked.has(id))} all={books.length} onAll={() => setPicked(new Set(books.map(({ id }) => id)))}
+            onDone={() => setPicked(null)} />
+        : (['status', 'shelfBook', 'detail', 'deletion'] as const).some(kind => sends.has(kind)) && books.length > 0 &&
+          <p><button type="button" class="quiet" onClick={() => setPicked(new Set())}>{words.pick}</button></p>}
+      <BookList books={books.slice(0, shown * PageSize)} asList={asList} {...picked && {
+        picked,
+        onPick: (id: string) => {
+          const next = new Set(picked)
+          if (!next.delete(id)) next.add(id)
+          setPicked(next)
+        },
+      }} />
       {books.length > shown * PageSize && <MoreBooks key={shown} onNear={() => setList({ shown: shown + 1 })} />}
+      {view.deleted.length > 0 && <p><a href="#/deleted">{text.deleted.link(view.deleted.length)}</a></p>}
     </Page>
   )
 }
 
 export function ShelvesPage({ only }: { only: (changes: Partial<Selection>) => void }) {
   const { view } = useLibrary()
+  const edits = sends.has('shelf')
   return (
     <Page title={text.shelves.title}>
-      {!view.shelves.length && <p>{text.shelves.empty}</p>}
+      {!view.shelves.length && <p>{edits ? text.shelves.none : text.shelves.empty}</p>}
+      {edits && <p><EditShelf /></p>}
       <ul class="shelves">
         {view.shelves.map(shelf => (
           <li key={shelf.id}>
@@ -168,6 +197,7 @@ export function ShelvesPage({ only }: { only: (changes: Partial<Selection>) => v
               <span class="words"><b>{shelf.name}</b><span>{text.books(shelf.books.length)}</span></span>
               <span class="stack">{shelf.books.slice(0, 4).map(book => <Cover key={book.id} book={book} />)}</span>
             </a>
+            {edits && <EditShelf shelf={shelf} />}
           </li>
         ))}
       </ul>
