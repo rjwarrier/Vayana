@@ -21,13 +21,18 @@ export interface Pulled {
   parts: Parts
 }
 
+/** What a sync is doing, for who watches it. [done] of [total] files or requests. */
+export interface Step { stage: 'prepare' | 'read' | 'send' | 'save'; done?: number; total?: number }
+export type OnStep = (step: Step) => void
+
 const decode = (bytes: BufferSource) => new TextDecoder('utf-8', { fatal: true }).decode(bytes)
 
 /**
  * The library as it is now, or null when nothing changed since [etag]. Everything is read at one commit, so a publish
  * happening meanwhile cannot mix two versions. Any failure throws: the caller keeps showing what it had.
  */
-export async function pull(github: GitHub, cache: SliceCache, etag: string | null = null): Promise<Pulled | null> {
+export async function pull(github: GitHub, cache: SliceCache, etag: string | null = null, onStep: OnStep = () => undefined): Promise<Pulled | null> {
+  onStep({ stage: 'read' })
   const head = await github.head(etag)
   if (!head) return null
   const manifestText = decode(await github.file(ManifestPath, head.commit, MaxSliceBytes).catch(error => {
@@ -46,6 +51,7 @@ export async function pull(github: GitHub, cache: SliceCache, etag: string | nul
         await cache.put(path, text)
       }
       texts.set(key, text)
+      onStep({ stage: 'read', done: texts.size, total: manifest.paths.size })
     }
   }
   try {

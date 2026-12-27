@@ -1,5 +1,5 @@
 import type { TargetedSubmitEvent } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import { passphraseKey } from '../crypto/envelope.ts'
 import { sends } from '../flags.ts'
 import type { SavedConnection, Store } from '../store/db.ts'
@@ -8,6 +8,8 @@ import { GitHubError } from '../sync/github.ts'
 import { canSend, type Library } from '../sync/library.ts'
 import { text } from '../text.ts'
 import { DisconnectButton, Field, NewTabLink, Problem, Screen, Status, useWork } from './parts.tsx'
+import { Progress } from './sync.ts'
+import { Steps } from './syncing.tsx'
 
 const words = text.connect
 
@@ -46,6 +48,7 @@ export function ConnectScreen({ store, api, note, onConnected }: {
 }) {
   const [byFile, setByFile] = useState(true)
   const { busy, problem, form, run } = useWork(fieldFor)
+  const progress = useMemo(() => new Progress(), [])
   const isPublic = problem instanceof ConnectionError && problem.reason === 'publicRepository'
 
   function submit(event: TargetedSubmitEvent<HTMLFormElement>) {
@@ -54,13 +57,14 @@ export function ConnectScreen({ store, api, note, onConnected }: {
     const value = (name: string) => String(data.get(name) ?? '').trim()
     const allowPublic = (event.submitter as HTMLButtonElement | null)?.name === 'public'
     void run(async () => {
+      progress.start()
       const passphrase = await passphraseKey(String(data.get('passphrase')))
       const repository = byFile ? await readSetupFile(data.get('file') as File, passphrase)
         : { owner: value('owner'), repository: value('repository'), branch: value('branch'), token: '' }
       const { session, library } = await connect(store, {
         repository: { ...repository, token: value('token') || repository.token },
         passphrase, deviceName: value('deviceName'), keepUnlocked: data.has('keep'), allowPublic,
-      }, api)
+      }, api, progress.step)
       onConnected(session, library)
     })
   }
@@ -106,6 +110,7 @@ export function ConnectScreen({ store, api, note, onConnected }: {
           {isPublic && <button type="submit" class="danger" name="public">{words.publicAnyway}</button>}
         </div>
         <Status>{busy && words.busy}</Status>
+        {busy && <Steps progress={progress} />}
       </form>
     </Screen>
   )

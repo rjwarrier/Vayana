@@ -1,14 +1,20 @@
 import type { ComponentChildren } from 'preact'
 import { useMemo } from 'preact/hooks'
 import { sends } from '../flags.ts'
+import { fill } from './reader-tools.tsx'
 import { allNotes, canOpen, isOffline, selectNotes, stampFor, statusOf, type Book, type Selection } from '../library/books.ts'
 import { text } from '../text.ts'
 import { Cover, StatusLine, useLibrary } from './books.tsx'
 import { BookTools, ChooseRating } from './manage.tsx'
 import { Notes } from './notebook.tsx'
 import { DeleteSession } from './log.tsx'
-import { day, Page, Problem, Select, Status, useWork } from './parts.tsx'
+import { AddPassage } from './passage.tsx'
+import { day, Opener, Page, Problem, saveBlob, Select, Status, useWork } from './parts.tsx'
 import { readLink } from './router.ts'
+import { ShareCard } from './share.tsx'
+import { BookTimer } from './timer.tsx'
+import { finishPlan } from '../library/plans.ts'
+import { bookFile } from '../library/files.ts'
 
 const words = text.book
 const SessionsShown = 10
@@ -32,6 +38,29 @@ function ChooseStatus({ book }: { book: Book }) {
       onChange={value => change([{
         kind: 'status', at: stampFor(book), book: book.id, hash: book.fileHash, status: Chosen[value as keyof typeof Chosen],
       }])} />
+  )
+}
+
+/** What a day of reading has to bring, in words. */
+export function planText(book: Book, date: string, finishedFrom: number): string {
+  const plan = finishPlan(book, date, finishedFrom, new Date())
+  return 'days' in plan ? fill(words.plan[plan.kind], plan.amount, plan.days) : words.plan[plan.kind]
+}
+
+/** Without what a system does not allow in a name. */
+const fileName = (title: string, type: string) => `${title.replace(/[\\/:*?"<>|\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)}.${type}`
+
+function SaveFile({ book }: { book: Book }) {
+  const { store, session, covers } = useLibrary()
+  const { busy, problem, run } = useWork()
+  return (
+    <>
+      <button type="button" class="quiet" disabled={busy} onClick={() => void run(async () => {
+        const file = await bookFile(store, session, book, covers.commit)
+        saveBlob(fileName(book.title || words.untitled, file.type === 'application/pdf' ? 'pdf' : 'epub'), file)
+      })}>{words.saveFile}</button>
+      <Problem error={problem} />
+    </>
   )
 }
 
@@ -63,6 +92,7 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
   } : null, [view, book])
   if (!book || !own) return <Page title={text.bookList.title}><p>{words.missing}</p></Page>
 
+  const finishBy = view.finishBy.get(book.id)
   const links = (items: { name: string; to: Partial<Selection> }[]) => items.map(({ name, to }) =>
     <a key={name} class="chip" href="#/books" onClick={() => only(to)}>{name}</a>)
   const facts: [string, ComponentChildren][] = [
@@ -70,6 +100,7 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
     [words.shelves, own.shelves.length > 0 && links(own.shelves.map(({ id, name }) => ({ name, to: { shelf: id } })))],
     [words.tags, book.tags.length > 0 && links(book.tags.map(tag => ({ name: tag, to: { tag } })))],
     [words.format, text.formats[book.format] ?? book.format],
+    [words.finishBy, finishBy && `${new Date(`${finishBy}T12:00`).toLocaleDateString()} · ${planText(book, finishBy, view.finishedFrom)}`],
     [words.loan, book.borrowed && (book.returnAt > 0 ? words.dueBack(day(book.returnAt)) : words.borrowed)],
     [words.pages, book.pages > 0 && book.pages.toLocaleString()],
     [words.time, book.readSeconds > 0 && text.duration(book.readSeconds)],
@@ -95,6 +126,15 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
           : !isOffline(book) && <p class="hint">{book.file ? words.otherFormat : words.noFile}</p>}
       </div>
       <BookTools book={book} />
+      <div class="actions">
+        {sends.has('annotation') && book.format === 'PHYSICAL' && <Opener label={words.addPassage} title={words.addPassage}>{close => <AddPassage book={book} onDone={close} />}</Opener>}
+        <Opener label={text.reader.share} title={text.reader.share}>{() => (
+          <ShareCard book={book} card={{ passage: book.title || words.untitled, author: book.author, series: book.series && words.series(book.series, book.seriesNumber) }}
+            asText={[book.title, book.author].filter(Boolean).join(' — ')} />
+        )}</Opener>
+        {canOpen(book) && <SaveFile book={book} />}
+      </div>
+      {sends.has('log') && book.format === 'PHYSICAL' && <BookTimer book={book} />}
       <div class="cards">
         <dl class="panel">{facts.map(([name, value]) => value && <><dt>{name}</dt><dd>{value}</dd></>)}</dl>
         {own.description && <section class="panel"><h2>{words.description}</h2><p class="prose">{own.description}</p></section>}

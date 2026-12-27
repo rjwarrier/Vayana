@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { FakeGitHub } from '../fake-github.ts'
 import { epub } from './books.ts'
-import { openLibrary, publish, upload } from './connected.ts'
+import { openLibrary, publish, upload, ready } from './connected.ts'
 
 const Manifest = 'vayana/snapshot-latest.json'
 let fake: FakeGitHub
@@ -21,7 +21,7 @@ test.afterEach(() => fake.stop())
 
 const open = async (page: Page) => {
   await page.evaluate(() => { location.hash = '/read/b' })
-  await expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled({ timeout: 15_000 })
+  await ready(page)
   await expect(foot(page)).toContainText('%')
 }
 const foot = (page: Page) => page.locator('.foot p')
@@ -59,9 +59,9 @@ const again = async (context: BrowserContext) => {
 test('closing a book sends the place and the time read, in one commit', async ({ context }) => {
   const page = await openLibrary(context, port)
   await open(page)
-  await page.waitForTimeout(1200)
+  await page.waitForTimeout(2200) // sooner, a turn is only the page settling, as on the Kindle
   await turn(page, 2)
-  await expect(foot(page)).toContainText('Waiting to sync')
+  await expect(page.locator('.sync-link')).toHaveAttribute('aria-label', /Waiting to sync$/)
   expect(fake.pushed).toHaveLength(0)
   await page.keyboard.press('Escape')
   await expect.poll(() => fake.pushed.length).toBe(1)
@@ -80,11 +80,74 @@ test('closing a book sends the place and the time read, in one commit', async ({
   expect(fake.pushed).toHaveLength(1)
 })
 
+for (const [minutes, name] of [['5', 'every five minutes'], ['0', 'only at the end']]) test(`while reading it syncs ${name}, as chosen`, async ({ context }) => {
+  const page = await openLibrary(context, port, false, page => page.clock.install())
+  await page.evaluate(() => { location.hash = '/settings/sync' })
+  await page.getByLabel('Sync while reading').selectOption(minutes!)
+  await open(page)
+  await page.clock.runFor(3000)
+  await turn(page)
+  await page.clock.runFor(4 * 60_000)
+  expect(fake.pushed).toHaveLength(0)
+  await turn(page)
+  await page.clock.runFor(70_000)
+  if (minutes === '5') {
+    await expect.poll(() => fake.pushed.length).toBe(1)
+    await expect(page.locator('.sync-link')).toHaveAttribute('aria-label', /Sync now$/)
+    await turn(page)
+    await page.clock.runFor(4 * 60_000)
+    expect(fake.pushed).toHaveLength(1)
+    await page.clock.runFor(70_000)
+    await expect.poll(() => fake.pushed.length).toBe(2)
+  } else {
+    await page.clock.runFor(30 * 60_000)
+    expect(fake.pushed).toHaveLength(0)
+    await page.keyboard.press('Escape')
+    await page.clock.runFor(2000)
+    await expect.poll(() => fake.pushed.length).toBe(1)
+  }
+  // The long gap in between counted as one page, not as minutes.
+  expect(sent('reading-sessions').durationSeconds).toBeLessThan(120)
+})
+
+test('a window shows how far a sync is, what it did and what went wrong', async ({ context }) => {
+  const page = await openLibrary(context, port)
+  await open(page)
+  await page.waitForTimeout(2200)
+  await turn(page)
+  let release = () => {}
+  const held = new Promise<void>(resolve => { release = resolve })
+  let holding = true
+  fake.intercept = (request, response) => {
+    if (!holding || request.method !== 'POST') return false
+    holding = false
+    void held.then(() => response.writeHead(500).end('{}'))
+    return true
+  }
+  await page.getByRole('button', { name: /Waiting to sync/ }).press('Enter')
+  const window = page.getByRole('dialog', { name: 'GitHub sync' })
+  await expect(window.locator('.steps .running')).toContainText('Send your changes')
+  await expect(window.locator('.steps .done')).toHaveCount(2)
+  // It goes on behind a closed window.
+  await window.getByRole('button', { name: 'Hide' }).click()
+  await expect(window).toHaveCount(0)
+  await page.getByRole('button', { name: /Syncing…/ }).press('Enter')
+  release()
+  await expect(window.locator('.steps .failed')).toContainText('Send your changes')
+  await expect(window.getByRole('alert')).not.toBeEmpty()
+  await window.getByRole('button', { name: 'Try again' }).click()
+  await expect(window.locator('.steps')).toContainText(/Sent \d changes?\./)
+  await expect(window.locator('.steps .done')).toHaveCount(4)
+  expect(fake.pushed).toHaveLength(1)
+  await window.getByRole('button', { name: 'Close' }).last().click()
+  await expect(window).toHaveCount(0)
+})
+
 test('what was read without a network survives a restart and is sent once', async ({ context }) => {
   const page = await openLibrary(context, port, true)
   await open(page)
   unreachable()
-  await page.waitForTimeout(1200)
+  await page.waitForTimeout(2200) // sooner, a turn is only the page settling, as on the Kindle
   await turn(page, 3)
   const where = (await foot(page).textContent())!.split(' · ')[0]!
   await page.waitForTimeout(300) // closing in the middle of storing a page turn may lose that one

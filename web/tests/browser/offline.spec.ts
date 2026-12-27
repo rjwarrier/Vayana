@@ -5,7 +5,7 @@ import { expect, test, type BrowserContext, type BrowserType, type Page } from '
 import { preview, type PreviewServer } from 'vite'
 import { FakeGitHub } from '../fake-github.ts'
 import { epub, hostileBook, pdf } from './books.ts'
-import { passphrase, publish, setupFile, upload } from './connected.ts'
+import { passphrase, publish, setupFile, upload, ready } from './connected.ts'
 
 // A server of its own, so that it can be switched off and can publish a new version of the app.
 let folder: string
@@ -53,7 +53,6 @@ async function connect(): Promise<Page> {
   return page
 }
 const go = (page: Page, hash: string) => page.evaluate(hash => { location.hash = hash }, hash)
-const ready = (page: Page) => expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled({ timeout: 15_000 })
 
 test('kept books open with the network off, after a restart', async ({ playwright, browserName }) => {
   test.setTimeout(60_000)

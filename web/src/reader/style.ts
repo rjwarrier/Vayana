@@ -27,10 +27,29 @@ export interface ReaderSettings {
   /** Only for this browser: phones show one column anyway. */
   oneColumn: boolean
   letterKeys: boolean
+  /** Above and below the text, in pixels. The small signs of the reader lie there. */
+  top: number
+  bottom: number
+  /** Whether changing one of the two changes both. */
+  linked: boolean
+  showHeader: boolean
+  showFooter: boolean
+  autoHide: boolean
+  keepAwake: boolean
+  /** On a wide screen, the notes can be beside the book. */
+  notesBeside: boolean
+  notesOpen: boolean
+  /** An amber tint for the night, in percent. */
+  warm: number
+  /** Whether the time left goes by how fast this reader is. */
+  personalPace: boolean
+  /** Of the pages of a PDF, clockwise. */
+  rotation: number
 }
 
 export const Ranges = {
   fontSize: { min: 80, max: 250, step: 5 }, lineHeight: { min: 1.2, max: 4, step: 0.1 }, margin: { min: 0, max: 24, step: 2 },
+  top: { min: 16, max: 160, step: 4 }, bottom: { min: 16, max: 160, step: 4 }, warm: { min: 0, max: 60, step: 5 },
 } as const
 
 const oneOf = <T extends string>(allowed: readonly T[], fallback: T) => (value: unknown): T =>
@@ -58,6 +77,18 @@ const Known: { [K in keyof ReaderSettings]: [key: string | null, read: (value: u
   fitWidth: ['reader.pdf_fit_width', flag(false)],
   oneColumn: [null, flag(false)],
   letterKeys: [null, flag(true)],
+  top: ['reader.top_margin_dp', within(Ranges.top, 48)],
+  bottom: ['reader.bottom_margin_dp', within(Ranges.bottom, 48)],
+  linked: ['reader.link_vertical_margins', flag(true)],
+  showHeader: ['reader.show_headers', flag(true)],
+  showFooter: ['reader.show_footer', flag(true)],
+  autoHide: ['reader.auto_hide_indicators', flag(true)],
+  keepAwake: ['reader.keep_awake', flag(false)],
+  notesBeside: ['appearance.landscape_two_column_layout', flag(true)],
+  notesOpen: [null, flag(true)],
+  warm: ['reader.warm_light_percent', within(Ranges.warm, 0)],
+  personalPace: ['reader.personal_pace', flag(true)],
+  rotation: [null, value => [90, 180, 270].includes(value as number) ? value as number : 0],
 }
 
 /** Android's settings, with those the user changed in this browser on top. */

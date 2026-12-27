@@ -1,6 +1,6 @@
 // Writes src/translations: the texts of src/text.ts that the Android app has in the same words, in its other languages.
 // Run with `node scripts/import-translations.ts` after changing a text or a translation. A unit test compares the result.
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { text } from '../src/text.ts'
 
@@ -50,10 +50,10 @@ const Same: Record<string, string> = {
   'book.fields.description': 'library_edit_metadata_description_label',
   'reader.contents': 'reader_contents', 'reader.search': 'reader_search', 'reader.clearSearch': 'reader_search_clear', 'reader.notes': 'reader_notes',
   'reader.addNote': 'reader_note_dialog_title', 'reader.bookmark': 'notes_bookmark_without_text', 'reader.underline': 'reader_selection_underline',
-  'reader.appearance': 'settings_group_appearance', 'reader.fullScreen': 'settings_reader_full_screen_title',
+  'reader.fullScreen': 'settings_reader_full_screen_title',
   'reader.previous': 'eink_page_previous', 'reader.next': 'eink_page_next', 'reader.footnote': 'reader_footnote_title',
   'reader.close': 'reader_footnote_close', 'reader.passwordLabel': 'reader_pdf_password_label', 'reader.open': 'reader_pdf_password_open',
-  'appearance.theme': 'settings_theme_mode_title', 'appearance.themes.LIGHT': 'settings_reader_theme_light', 'appearance.themes.PAPER': 'settings_reader_theme_paper',
+  'appearance.theme': 'settings_reader_theme_title', 'appearance.themes.LIGHT': 'settings_reader_theme_light', 'appearance.themes.PAPER': 'settings_reader_theme_paper',
   'appearance.themes.SEPIA': 'settings_reader_theme_sepia', 'appearance.themes.MINT': 'settings_reader_theme_mint', 'appearance.themes.SKY': 'settings_reader_theme_sky',
   'appearance.themes.ROSE': 'settings_reader_theme_rose', 'appearance.themes.DARK': 'settings_reader_theme_dark',
   'appearance.font': 'settings_reader_font_family_title', 'appearance.fonts.SERIF': 'settings_reader_font_family_serif',
@@ -67,6 +67,77 @@ const Same: Record<string, string> = {
   'notebook.kinds.UNDERLINE': 'notes_filter_underlines', 'notebook.kinds.NOTE': 'notes_filter_notes', 'notebook.kinds.BOOKMARK': 'notes_filter_bookmarks',
   'notebook.popularTitle': 'library_goodreads_preview_quotes', 'notebook.types.HIGHLIGHT': 'search_match_highlight', 'notebook.types.NOTE': 'search_match_note',
   'notebook.types.BOOKMARK': 'notes_bookmark_without_text',
+  'reader.appearance': 'reader_style', 'reader.settings': 'reader_footer_open_settings', 'reader.more': 'reader_more_tools', 'reader.progress': 'reader_progress',
+  'reader.return': 'reader_return_to_previous_position_content_description', 'reader.bookmarks': 'notes_filter_bookmarks', 'reader.addBookmark': 'reader_bookmarks_add_current',
+  'reader.noBookmarks': 'reader_bookmarks_empty', 'reader.showNotes': 'reader_show_notes_panel', 'reader.hideNotes': 'reader_hide_notes_panel',
+  'reader.copy': 'reader_selection_copy', 'reader.share': 'reader_selection_share', 'reader.writeNote': 'reader_selection_note',
+  'reader.pageOf': 'reader_progress_page_of', 'reader.pageOfAbout': 'reader_progress_page_of_estimated', 'reader.pagesLeft': 'reader_progress_pages_left',
+  'reader.goToPage': 'reader_go_to_page_title', 'reader.pageNumber': 'reader_go_to_page_label', 'reader.pageRange': 'reader_go_to_page_range', 'reader.go': 'reader_pdf_page_jump_action',
+  'reader.session': 'reader_header_session_minutes', 'reader.minutes': 'reader_duration_minutes', 'reader.hours': 'reader_duration_hours_minutes',
+  'reader.leftInChapter': 'reader_footer_time_left_chapter', 'reader.leftInBook': 'reader_footer_time_left_book',
+  'reader.recap.title': 'reader_return_recap_title', 'reader.recap.days': 'reader_return_recap_days', 'reader.recap.hours': 'reader_return_recap_hours',
+  'reader.recap.chapter': 'reader_return_recap_chapter', 'reader.recap.highlight': 'reader_return_recap_highlight', 'reader.recap.due': 'reader_return_recap_due_words',
+  'reader.recap.review': 'reader_return_recap_review', 'reader.recap.journal': 'tools_journal',
+  'appearance.themes.SYSTEM': 'settings_reader_theme_system', 'appearance.themes.OLED': 'settings_reader_theme_oled',
+  'appearance.fonts.SANS': 'settings_reader_font_family_sans', 'appearance.fonts.MONO': 'settings_reader_font_family_mono',
+  'appearance.fontSize': 'settings_reader_font_size_title', 'appearance.lineHeight': 'settings_reader_line_height_title', 'appearance.margin': 'settings_reader_side_margin_title',
+  'appearance.top': 'settings_reader_top_margin_title', 'appearance.bottom': 'settings_reader_bottom_margin_title', 'appearance.pixels': 'settings_value_dp',
+  'appearance.linked': 'settings_reader_link_margins_title', 'appearance.linkedHint': 'settings_reader_link_margins_subtitle',
+  'appearance.ownFonts': 'reader_override_book_typography_title', 'appearance.ownFontsHint': 'reader_override_book_typography_subtitle',
+  'appearance.align': 'settings_reader_text_align_title', 'appearance.aligns.LEFT': 'settings_reader_text_align_left', 'appearance.aligns.CENTER': 'settings_reader_text_align_center',
+  'appearance.aligns.RIGHT': 'settings_reader_text_align_right', 'appearance.aligns.JUSTIFIED': 'settings_reader_text_align_justified',
+  'appearance.bionic': 'settings_reader_bionic_reading_title', 'appearance.bionicHint': 'settings_reader_bionic_reading_subtitle',
+  'appearance.showHeader': 'settings_reader_show_headers_title', 'appearance.showHeaderHint': 'settings_reader_show_headers_subtitle',
+  'appearance.showFooter': 'settings_reader_show_footer_title', 'appearance.showFooterHint': 'settings_reader_show_footer_subtitle',
+  'appearance.autoHide': 'settings_reader_auto_hide_indicators_title', 'appearance.autoHideHint': 'settings_reader_auto_hide_indicators_subtitle',
+  'appearance.keepAwake': 'settings_reader_keep_awake_title', 'appearance.keepAwakeHint': 'settings_reader_keep_awake_subtitle',
+  'appearance.forBook': 'reader_use_custom_style_for_book', 'appearance.pdf': 'reader_pdf_page_section_title', 'appearance.pdfHint': 'reader_pdf_page_section_subtitle',
+  'appearance.cropMargins': 'reader_pdf_crop_margins_title', 'appearance.cropMarginsHint': 'reader_pdf_crop_margins_subtitle',
+  'appearance.fitWidth': 'reader_pdf_fit_width_title', 'appearance.fitWidthHint': 'reader_pdf_fit_width_subtitle',
+  'appearance.darken': 'reader_pdf_darken_text_title', 'appearance.darkenHint': 'reader_pdf_darken_text_subtitle',
+  'appearance.rotation': 'reader_pdf_rotation_title', 'appearance.rotated': 'reader_pdf_rotation_value', 'appearance.rotate': 'reader_pdf_rotate_action',
+  'appearance.presets': 'tools_presets', 'appearance.bolder': 'settings_reader_bolder_text_title', 'appearance.bolderHint': 'settings_reader_bolder_text_subtitle',
+  'appearance.hyphens': 'settings_reader_hyphenation_title', 'appearance.hyphenation.BOOK': 'settings_reader_hyphenation_book',
+  'appearance.hyphenation.ON': 'settings_reader_hyphenation_on', 'appearance.hyphenation.OFF': 'settings_reader_hyphenation_off',
+  'appearance.warm': 'settings_reader_warm_light_title', 'appearance.personalPace': 'settings_reader_personal_pace_title',
+  'appearance.personalPaceHint': 'settings_reader_personal_pace_subtitle',
+  'reader.chapterWords.title': 'reader_words_title', 'reader.chapterWords.hint': 'reader_words_support', 'reader.chapterWords.none': 'reader_words_empty',
+  'reader.journalHint': 'tools_journal_hint', 'reader.translate.action': 'reader_selection_translate',
+  'reader.finished.title': 'reader_book_finished_title', 'reader.finished.body': 'reader_book_finished_body', 'reader.finished.rating': 'reader_book_finished_rating_label',
+  'reader.finished.reflection': 'reader_finished_reflection_label', 'reader.finished.reflectionHint': 'reader_finished_reflection_hint',
+  'reader.finished.saved': 'reader_finished_reflection_saved', 'reader.finished.confirm': 'reader_book_finished_confirm', 'reader.finished.dismiss': 'reader_book_finished_dismiss',
+  'aloud.pitch': 'reader_read_aloud_pitch_control', 'aloud.sleep': 'reader_read_aloud_sleep_off', 'aloud.sleepMinutes': 'reader_read_aloud_sleep_minutes',
+  'aloud.pronounce.title': 'reader_pronunciation_title', 'aloud.pronounce.hint': 'reader_pronunciation_description', 'aloud.pronounce.original': 'reader_pronunciation_original',
+  'aloud.pronounce.spoken': 'reader_pronunciation_spoken', 'aloud.pronounce.save': 'reader_pronunciation_save', 'aloud.pronounce.remove': 'reader_pronunciation_remove',
+  'share.title': 'share_quote_title', 'share.text': 'share_card_image_options_quote_text', 'share.layout': 'share_card_image_options_layout',
+  'share.layouts.CLASSIC': 'share_card_image_options_layout_classic', 'share.layouts.CENTERED': 'share_card_image_options_layout_centered',
+  'share.layouts.MINIMAL': 'share_card_image_options_layout_minimal', 'share.layouts.BACKDROP': 'share_card_image_options_layout_backdrop',
+  'share.shape': 'share_quote_shape', 'share.shapes.SQUARE': 'share_quote_shape_square', 'share.shapes.PORTRAIT': 'share_quote_shape_portrait', 'share.shapes.STORY': 'share_quote_shape_story',
+  'share.colors': 'share_quote_colors', 'share.palettes.APP': 'share_quote_palette_app', 'share.palettes.PAPER': 'share_quote_palette_paper',
+  'share.palettes.SEPIA': 'share_quote_palette_sepia', 'share.palettes.ROSE': 'share_quote_palette_rose', 'share.palettes.FOREST': 'share_quote_palette_forest',
+  'share.palettes.MIDNIGHT': 'share_quote_palette_midnight', 'share.palettes.INK': 'share_quote_palette_ink', 'share.font': 'share_quote_font',
+  'share.include': 'share_card_image_options_include', 'share.italic': 'share_quote_italic', 'share.cover': 'share_card_image_options_cover',
+  'share.mark': 'share_card_image_options_quote_mark', 'share.bookTitle': 'share_card_image_options_book_title', 'share.author': 'share_card_image_options_author',
+  'share.series': 'share_card_image_options_series', 'share.taglineName': 'share_card_image_options_tagline', 'share.watermark': 'share_card_watermark',
+  'share.tagline': 'share_card_tagline', 'share.shareImage': 'share_card_share_image', 'share.shareText': 'share_card_share_text',
+  'theme.title': 'settings_theme_mode_title', 'theme.hint': 'settings_theme_mode_subtitle', 'theme.modes.system': 'settings_theme_mode_system',
+  'theme.modes.light': 'settings_theme_mode_light', 'theme.modes.dark': 'settings_theme_mode_dark', 'theme.modes.amoled': 'settings_theme_mode_amoled',
+  'find.title': 'search_title', 'find.label': 'search_placeholder', 'find.phrase': 'search_phrase_hint', 'find.all': 'search_filter_all', 'find.books': 'search_filter_books',
+  'find.notes': 'search_filter_notes', 'find.inside': 'search_contents', 'find.book': 'photo_book', 'find.anyBook': 'search_all_books', 'find.anyShelf': 'search_all_shelves',
+  'find.emptyTitle': 'search_empty_title', 'find.empty': 'search_empty_body', 'find.noneTitle': 'search_no_matches_title', 'find.none': 'search_no_matches_body',
+  'find.booksTitle': 'search_books_header', 'find.notesTitle': 'search_notes_header', 'find.reading': 'search_indexing', 'find.noPassages': 'search_contents_empty',
+  'find.failed': 'search_index_errors', 'bookList.folders': 'library_group_series_folders',
+  'timer.title': 'physical_timer_title', 'timer.start': 'physical_timer_start', 'timer.pause': 'physical_timer_pause', 'timer.resume': 'physical_timer_resume',
+  'timer.stop': 'physical_timer_stop', 'timer.ready': 'physical_timer_ready', 'timer.paused': 'physical_timer_paused', 'timer.log': 'physical_timer_finish_log',
+  'timer.logHint': 'physical_timer_log_hint', 'timer.discard': 'physical_timer_discard', 'timer.other': 'physical_timer_other_book', 'timer.total': 'physical_timer_total_time',
+  'timer.speed': 'physical_timer_speed', 'timer.left': 'physical_timer_remaining', 'timer.basis': 'physical_timer_pace_basis',
+  'shelves.smart': 'tools_smart_shelves', 'shelves.smartNone': 'tools_no_matches', 'book.finishBy': 'tools_finish_by',
+  'book.plan.finished': 'tools_plan_finished', 'book.plan.overdue': 'tools_plan_overdue', 'book.plan.pages': 'tools_plan_pages', 'book.plan.minutes': 'tools_plan_minutes',
+  'book.plan.percent': 'tools_plan_percent', 'book.passage.page': 'photo_page', 'book.passage.pageTitle': 'photo_page_title', 'book.passage.save': 'photo_save',
+  'notebook.kindle': 'notes_import_kindle', 'notebook.kindleDone': 'notes_import_kindle_result', 'notebook.kindleNone': 'notes_import_kindle_empty',
+  'syncing.title': 'library_sync_progress_title', 'syncing.stages.prepare': 'library_sync_progress_prepare', 'syncing.stages.read': 'library_sync_progress_read_cloud',
+  'syncing.states.waiting': 'library_sync_progress_waiting', 'syncing.states.running': 'library_sync_progress_running',
+  'syncing.states.done': 'library_sync_progress_done', 'syncing.states.failed': 'library_sync_progress_failed', 'syncing.hide': 'library_sync_progress_hide',
   'sync.now': 'home_library_sync_now', 'sync.busy': 'home_library_status_syncing', 'sync.last': 'home_library_last_synced',
   'settings.title': 'settings_title', 'settings.repository': 'settings_github_health_repository', 'token.title': 'settings_github_token_title',
   'statistics.tags': 'statistics_genres_title', 'statistics.tagsHint': 'statistics_genres_support', 'statistics.authors': 'statistics_authors_title',
@@ -103,9 +174,12 @@ const Codes = ['de', 'es', 'fr', 'it', 'ml', 'pt', 'ru', 'ta']
 const Entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 
 async function strings(folder: string): Promise<Map<string, string>> {
-  const xml = await readFile(new URL(`../../core/resources/src/main/res/${folder}/strings.xml`, import.meta.url), 'utf8')
-  return new Map([...xml.matchAll(/<string name="([^"]+)"[^>]*>([^]*?)<\/string>/g)].map(([, name, value]) => [name!, value!
+  const files = new URL(`../../core/resources/src/main/res/${folder}/`, import.meta.url)
+  const xml = (await Promise.all((await readdir(files)).map(name => readFile(new URL(name, files), 'utf8')))).join('')
+  const all = new Map([...xml.matchAll(/<string name="([^"]+)"[^>]*>([^]*?)<\/string>/g)].map(([, name, value]) => [name!, value!
     .replace(/&(\w+);/g, (whole, entity) => Entities[entity] ?? whole).replace(/\\n/g, '\n').replace(/\\(.)/g, '$1')]))
+  // Some only point to another one.
+  return new Map([...all].map(([name, value]) => [name, all.get(value.replace(/^@string\//, '')) ?? value]))
 }
 
 /** The file of each language, as text. Throws when a text here and on Android are no longer the same. */

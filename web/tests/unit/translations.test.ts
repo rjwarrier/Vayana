@@ -12,7 +12,7 @@ test('the translations are what Android says in the same words', async () => {
     assert.equal((await readFile(new URL(`${code}.json`, folder), 'utf8')).replaceAll('\r\n', '\n'), json, `${code}: run node scripts/import-translations.ts`)
     for (const [path, value] of Object.entries(JSON.parse(json) as Record<string, string>)) {
       const english = path.split('.').reduce<any>((part, key) => part[key], text)
-      const gaps = (words: string) => words.match(/%\d?\$?[sd]|\\/g) ?? []
+      const gaps = (words: string) => (words.match(/%\d?\$?[sd]|\\/g) ?? []).sort() // other languages have another order
       assert.ok(value.trim(), `${code} ${path}`)
       assert.deepEqual(gaps(value), gaps(english), `${code} ${path}`)
     }

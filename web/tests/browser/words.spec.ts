@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { FakeGitHub } from '../fake-github.ts'
 import { epub } from './books.ts'
-import { openLibrary, publish, upload } from './connected.ts'
+import { openLibrary, publish, upload, ready } from './connected.ts'
 
 let fake: FakeGitHub
 let port: string
@@ -62,7 +62,7 @@ async function read(context: BrowserContext, answer: (word: string) => { status:
   await publish(fake, 'books', { books: [{ syncId: 'b', title: 'A book', format: 'EPUB', createdAt: 1, fileAsset: await upload(fake, epub(['one.xhtml'], { 'one.xhtml': chapter })) }] })
   const page = await openLibrary(context, port)
   await page.evaluate(() => { location.hash = '/read/b' })
-  await expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled({ timeout: 15_000 })
+  await ready(page)
   await page.waitForTimeout(300)
   return { page, asked }
 }
@@ -98,6 +98,8 @@ test('looks a word up only after asking, and saves it for review', async ({ cont
   await expect(sheet.getByRole('link', { name: /Open on the web/ })).toHaveAttribute('href', 'https://en.wiktionary.org/wiki/susurrus')
   await sheet.getByRole('button', { name: 'Add to vocabulary review' }).click()
   await expect(sheet.getByText('Saved to vocabulary')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /Waiting to sync/ }).press('Enter')
   await expect.poll(() => sent().susurrus, { timeout: 20_000 }).toMatchObject({ definition: 'A whispering sound.', bookSyncId: 'b', bookTitle: 'A book', known: false })
   expect(sent().susurrus.sentence).toBeUndefined()
   const counters = fake.pushed.flatMap(({ files }) => [...files]).findLast(([path]) => path.endsWith('/word-lookup-counters.json'))![1]

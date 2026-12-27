@@ -10,6 +10,8 @@ export interface ReaderEvents {
     cfi: string | null; fraction: number; tocLabel: string | null; tocHref: string | null
     currentPage: number | null; totalPages: number | null; totalPagesEstimated: boolean
     chapterMinutesLeft: number | null; bookMinutesLeft: number | null; restored: boolean
+    /** The first page of each entry of the contents. Only when that has changed. */
+    tocPages?: Record<string, number>
   }
   /** Null once nothing is selected. [top] and [bottom] are the edges of the end of it, as fractions of the height. */
   selection: { cfi: string; selectedText: string; tocLabel: string | null; top: number | null; bottom: number | null } | null
@@ -18,6 +20,7 @@ export interface ReaderEvents {
   footnote: { text: string; href: string }
   pageCounts: { book: string; layout: string; counts: unknown[] }
   pdfPasswordRequired: { incorrect: boolean }
+  /** Once, on the last page of the story. What comes after it, such as an index, does not count. */
   storyEnd: unknown
   fontSizeStep: { direction: number }
   /** From frame.ts, not from the engine. */
@@ -42,6 +45,8 @@ export interface VayanaReader {
   goLeft(): void
   goRight(): void
   goToFraction(fraction: number): void
+  /** Counted from 0. */
+  goToPage(index: number): Promise<void>
   goToSavedLocation(cfi: string, fraction: number, restore: boolean): Promise<void>
   goToHref(href: string): void
   applyStyle(css: string, sideMarginPercent: number, topMargin: number, bottomMargin: number): void
@@ -59,6 +64,10 @@ export interface VayanaReader {
   nextSpeechChunk(requestId: number): Promise<void>
   markSpeech(id: string, start: number, end: number): Promise<void>
   stopSpeech(): void
+  /** How often each word of at least so many letters is in the chapter. */
+  chapterWordCounts(requestId: number, minLength: number): Promise<void>
+  /** A small picture of a page of a PDF, as a data: address. */
+  pageThumbnail(requestId: number, index: number, maxWidth: number): Promise<void>
   refreshRecognizedText(): Promise<void>
 }
 

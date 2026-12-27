@@ -2,9 +2,6 @@ import type { Chunk, SpokenBook } from './aloud.ts'
 import type { EngineAnnotation, ReaderEventName, ReaderEvents, RecognizedPages, VayanaReader } from './engine.ts'
 import { bookCss, type PageColors, type ReaderSettings } from './style.ts'
 
-/** The app's own bars leave little to add above and below the text, so Android's larger margins are not used. */
-const BlockMargin = 24
-
 interface FoliateView extends HTMLElement {
   isFixedLayout: boolean
   book: { sections: { createDocument(): Promise<Document> }[] }
@@ -79,11 +76,11 @@ export class ReaderHost {
     document.documentElement.style.color = colors.ink
     this.view.renderer.setAttribute('max-column-count', settings.oneColumn ? '1' : '2')
     const fonts = new URL(`${import.meta.env.BASE_URL}engine/fonts/`, location.href).href
-    engine.applyStyle(bookCss(settings, colors, fonts), settings.margin, BlockMargin, BlockMargin)
+    engine.applyStyle(bookCss(settings, colors, fonts), settings.margin, settings.top, settings.bottom)
     engine.setBionicReading(settings.bionic)
     engine.setPageTurnAnimation(slide)
     engine.setPageColors(colors.background, colors.ink)
-    engine.setPdfLayout({ cropMargins: settings.cropMargins, fitWidth: settings.fitWidth, darken: false, rotationDegrees: 0 })
+    engine.setPdfLayout({ cropMargins: settings.cropMargins, fitWidth: settings.fitWidth, darken: settings.bold, rotationDegrees: settings.rotation })
   }
 
   /** Where [cfi] is, with its words when that part of the book is on the screen. Null when this copy has no such place. */
@@ -100,10 +97,11 @@ export class ReaderHost {
 
   /**
    * Draws [marks]. In an EPUB, the engine would stop at one that this copy has no place for, and leave out all that
-   * follow. In a PDF it skips such marks itself, and only it knows when the words of a page are there to be found.
+   * follow. In a PDF it skips such marks itself, and only it knows when the words of a page are there to be found. A mark
+   * without a place, from a Kindle, it finds by its words.
    */
   mark(marks: readonly EngineAnnotation[]): void {
-    this.engine.renderAnnotations(this.view.isFixedLayout ? [...marks] : marks.filter(({ value, popular }) => popular || this.find(value)))
+    this.engine.renderAnnotations(this.view.isFixedLayout ? [...marks] : marks.filter(({ value, popular }) => popular || value.startsWith('text:') || this.find(value)))
   }
 
   /**
@@ -139,7 +137,7 @@ export class ReaderHost {
     const letters = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
     const pages = new Map<number, Promise<Document>>()
     const found = await Promise.all(marks.map(async ({ locator, text }) => {
-      if (!text) return true
+      if (!text || locator.startsWith('text:')) return true
       try {
         const { index, anchor } = view.resolveCFI(locator)
         if (!pages.has(index)) pages.set(index, view.book.sections[index]!.createDocument())
@@ -163,6 +161,13 @@ export class ReaderHost {
       })
       void ask(id)
     })
+  }
+  async wordCounts(minLetters: number): Promise<Record<string, number>> {
+    return (await this.request(id => this.engine.chapterWordCounts(id, minLetters))).counts as Record<string, number>
+  }
+  /** Null when there is none. */
+  async thumbnail(page: number, width: number): Promise<string | null> {
+    return (await this.request(id => this.engine.pageThumbnail(id, page, width))).dataUrl as string | null
   }
   readonly spoken: SpokenBook = {
     start: cfi => this.request(id => this.engine.startSpeech(id, cfi)) as unknown as Promise<Chunk>,

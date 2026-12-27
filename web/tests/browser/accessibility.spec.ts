@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { FakeGitHub } from '../fake-github.ts'
 import { epub } from './books.ts'
-import { openLibrary, publish, upload } from './connected.ts'
+import { openLibrary, publish, upload, ready, tool } from './connected.ts'
 
 let fake: FakeGitHub
 let port: string
@@ -95,9 +95,9 @@ for (const scheme of ['light', 'dark'] as const) {
     })
     for (const width of [1280, 1000, 320]) {
       await page.setViewportSize({ width, height: 700 })
-      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/statistics', '/year', '/highlights', '/lookups', '/words', '/settings', '/settings/connection', '/settings/storage', '/settings/about', '/notebook/b', '/deleted', '/add', '/add/offline', '/book/p', '/book/none']) {
+      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/statistics', '/year', '/highlights', '/lookups', '/words', '/settings', '/settings/connection', '/settings/storage', '/settings/about', '/settings/sync', '/notebook/b', '/deleted', '/add', '/add/offline', '/book/p', '/book/none', '/find', '/settings/theme']) {
         await page.evaluate(path => { location.hash = path }, path)
-        await expect(page.locator('h1')).toBeFocused()
+        await expect(page.locator(path === '/find' ? 'input[type=search]' : 'h1')).toBeFocused()
         expect(await faults(page), `${path} at ${width}`).toEqual([])
       }
     }
@@ -107,8 +107,8 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: 'Delete word' }).click()
     expect(await faults(page), 'deleting a word').toEqual([])
     await page.keyboard.press('Escape')
-    const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
-    for (const [path, ...names] of [['/book/b', 'Shelves', 'Edit details', 'Change cover', 'Delete', 'Edit'], ['/book/p', 'Pages and dates', 'Add session manually'], ['/shelves', 'New shelf', 'Edit Holiday'], ['/notebook/b', 'Edit']]) {
+    const press = (name: string) => page.getByRole('button', { name, exact: true }).first().click()
+    for (const [path, ...names] of [['/book/b', 'Shelves', 'Edit details', 'Change cover', 'Delete', 'Edit', 'Share'], ['/book/p', 'Pages and dates', 'Add session manually', 'Add a passage'], ['/year', 'Share image'], ['/shelves', 'New shelf', 'Edit Holiday'], ['/notebook/b', 'Edit']]) {
       await page.evaluate(path => { location.hash = path! }, path)
       for (const name of names) {
         await press(name)
@@ -147,14 +147,19 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(await faults(page), 'disconnect').toEqual([])
     await page.keyboard.press('Escape')
     await page.evaluate(() => { location.hash = '/read/b' })
-    await expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled({ timeout: 15_000 })
+    await ready(page)
     expect(await faults(page), 'reader').toEqual([])
-    await press('Read aloud')
+    await tool(page, 'Read aloud')
     await expect(page.getByRole('group', { name: 'Read aloud' })).toBeVisible()
     expect(await faults(page), 'reading aloud').toEqual([])
+    await page.getByRole('group', { name: 'Read aloud' }).getByText('More', { exact: true }).click()
+    expect(await faults(page), 'more for reading aloud').toEqual([])
+    await page.getByRole('button', { name: 'Pronunciations for this book' }).click()
+    expect(await faults(page), 'pronunciations').toEqual([])
+    await page.keyboard.press('Escape')
     await page.getByRole('group', { name: 'Read aloud' }).getByRole('button', { name: /Stop|Close/ }).click()
-    for (const name of ['Contents', 'Search', 'Notes', 'Appearance']) {
-      await page.getByRole('button', { name, exact: true }).click()
+    for (const name of ['Contents', 'Search', 'Bookmarks', 'Style', 'Notes', 'Progress', 'Words in this chapter', 'Reading journal']) {
+      await tool(page, name)
       expect(await faults(page), name).toEqual([])
       await page.keyboard.press('Escape')
     }
@@ -184,7 +189,7 @@ test('from the library into a book and back with only the keyboard', async ({ co
   await expect(page.getByRole('heading', { level: 1, name: 'A book' })).toBeFocused()
   await reach('Read')
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled({ timeout: 15_000 })
+  await ready(page)
   await page.keyboard.press('t')
   await expect(page.getByRole('dialog', { name: 'Contents' })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -196,8 +201,8 @@ test('from the library into a book and back with only the keyboard', async ({ co
 test('nothing moves when the user asks for less motion', async ({ context }) => {
   const page = await openLibrary(context, port, false, page => page.emulateMedia({ reducedMotion: 'reduce' }))
   await page.evaluate(() => { location.hash = '/read/b' })
-  await expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled({ timeout: 15_000 })
-  await page.getByRole('button', { name: 'Contents' }).click()
+  await ready(page)
+  await tool(page, 'Contents')
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
   expect(await page.evaluate(() => [...document.querySelectorAll('*')]
     .filter(element => getComputedStyle(element).transitionDuration !== '0s' || getComputedStyle(element).animationName !== 'none').length)).toBe(0)

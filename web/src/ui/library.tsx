@@ -16,21 +16,24 @@ import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
 import { language, Languages, setLanguage } from '../language.ts'
 import { text } from '../text.ts'
+import { appTheme, setTheme, type AppTheme } from '../theme.ts'
 import { About } from './about.tsx'
 import { AddOfflinePage, AddPage } from './add.tsx'
 import { BookPage } from './book.tsx'
-import { BooksPage, LibraryContext, ShelvesPage, useLibrary, type LibraryTools, type ListState } from './books.tsx'
+import { BooksPage, LibraryContext, ShelvesPage, SmartShelfPage, useLibrary, type LibraryTools, type ListState } from './books.tsx'
 import { DeskPage } from './desk.tsx'
+import { FindPage, findNothing } from './find.tsx'
 import { HighlightsPage } from './highlights.tsx'
 import { DeletedPage, UndoneEdits } from './manage.tsx'
 import { BookNotesPage, NotebookPage } from './notebook.tsx'
 import {
-  clock, day, DisconnectButton, Field, Icon, Mark, NewTabLink, Page, PlaceContext, Problem, Select, Status, useMedia, useWork, type Place,
+  Chips, clock, day, DisconnectButton, Field, Icon, Mark, NewTabLink, Page, PlaceContext, Problem, Select, Status, useMedia, useWork, type Place,
 } from './parts.tsx'
 import { ReaderScreen } from './reader.tsx'
 import { useRoute } from './router.ts'
 import { StatisticsPage } from './statistics.tsx'
 import { syncLog, useSync, type Sync } from './sync.ts'
+import { AutoSync, SyncWindow } from './syncing.tsx'
 import { LookupsPage, WordsPage } from './words.tsx'
 import { YearPage } from './year.tsx'
 
@@ -39,14 +42,14 @@ const ViewKey = 'vayana.view'
 /** How the user last sorted the list. Nothing about the library itself is kept here. */
 function savedView(): ListState {
   try {
-    const { sort, descending, asList } = JSON.parse(localStorage.getItem(ViewKey)!)
+    const { sort, descending, asList, folders } = JSON.parse(localStorage.getItem(ViewKey)!)
     if (sort in text.bookList.sorts) {
-      return { selection: { ...everything, sort, descending: descending === true }, asList: asList === true, shown: 1 }
+      return { selection: { ...everything, sort, descending: descending === true }, asList: asList === true, folders: folders === true, shown: 1 }
     }
   } catch {
     // Nothing saved yet.
   }
-  return { selection: everything, asList: false, shown: 1 }
+  return { selection: everything, asList: false, folders: false, shown: 1 }
 }
 
 /** The screens of the menu, in the order of the app's rail. A phone has the first four, in a bar at the bottom. */
@@ -69,7 +72,8 @@ const Sizes = {
 
 /** The page to go back to from [path], where the menu does not lead to it. */
 function parentOf(path: string, rail: boolean): string | undefined {
-  if (/^\/(book|read)\//.test(path) || path === '/add') return '#/books'
+  if (/^\/(book|read)\//.test(path) || path === '/add' || path === '/find') return '#/books'
+  if (path.startsWith('/shelf/')) return '#/shelves'
   if (path === '/add/offline') return '#/add'
   if (path === '/year' || path === '/lookups') return '#/statistics'
   if (path === '/words' || path === '/highlights') return '#/'
@@ -82,9 +86,10 @@ function parentOf(path: string, rail: boolean): string | undefined {
 
 function menuItem(path: string, rail: boolean): MenuItem | undefined {
   const [, first = ''] = path.split('/')
+  if (first === 'shelf') return rail ? 'shelves' : 'books'
   if (['shelves', 'deleted'].includes(first)) return rail ? first as MenuItem : 'books'
   if (first === 'settings') return rail ? first : undefined
-  if (['book', 'books', 'read', 'add', 'search'].includes(first)) return 'books'
+  if (['book', 'books', 'read', 'add', 'search', 'find'].includes(first)) return 'books'
   if (['statistics', 'year', 'lookups'].includes(first)) return 'statistics'
   return first === 'notebook' ? first : 'desk'
 }
@@ -97,12 +102,12 @@ function lastSync({ busy, at }: Sync): string {
 }
 
 /** Says when it last synced. */
-function SyncState({ sync, asked }: { sync: Sync; asked: boolean }) {
+function SyncState({ sync }: { sync: Sync }) {
   return (
     <div class="sync-state">
       <p class="sync" role="status">{syncState(sync)}</p>
-      {/* Read out only to who has just pressed the button, not every five minutes. */}
-      <p class="last-sync" role={asked ? 'status' : undefined}>{lastSync(sync)}</p>
+      {/* Not read out: it changes every five minutes. */}
+      <p class="last-sync">{lastSync(sync)}</p>
     </div>
   )
 }
@@ -111,19 +116,14 @@ function Shell({ path, notice, sync, back, full, children }: {
   path: string; notice: ComponentChildren; sync: Sync; back: boolean; /** Its panes scroll, not the page. */ full: boolean; children: ComponentChildren
 }) {
   const rail = useMedia(Sizes.rail)
-  const [asked, setAsked] = useState(false)
   const here = menuItem(path, rail)
   const names = Object.keys(Menu) as MenuItem[]
   const place: Place = {
-    state: <SyncState sync={sync} asked={asked} />,
+    state: <SyncState sync={sync} />,
     back: back ? parentOf(path, rail) : undefined,
     tools: (
-      // Not disabled while busy: that would take the focus away.
-      <button type="button" class="tool sync-now" aria-label={text.sync.now} title={text.sync.now} aria-disabled={sync.busy}
-        onBlur={() => setAsked(false)} onClick={() => {
-          setAsked(true)
-          void sync.check()
-        }}><Icon path="M19 12a7 7 0 0 1-12.4 4.4M5 12a7 7 0 0 1 12.4-4.4M17.8 3.5v4.3h-4.3M6.2 20.5v-4.3h4.3" /></button>
+      // Also while it is busy: then it shows how far it is.
+      <button type="button" class="tool sync-now" aria-label={text.sync.now} title={text.sync.now} aria-busy={sync.busy} onClick={sync.show}><Icon path="M19 12a7 7 0 0 1-12.4 4.4M5 12a7 7 0 0 1 12.4-4.4M17.8 3.5v4.3h-4.3M6.2 20.5v-4.3h4.3" /></button>
     ),
     settings: !rail && !path.startsWith('/settings') &&
       <a class="tool" href="#/settings" aria-label={text.nav.settings} title={text.nav.settings}><Icon path={Menu.settings} /></a>,
@@ -207,15 +207,16 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
 
   // Kept here, so that a search is still there after looking at a book.
   const [list, setList] = useState(savedView)
-  const { selection, asList } = list
+  const { selection, asList, folders } = list
+  const [find, setFind] = useState(findNothing)
   const [notebook, setNotebook] = useState(allNotes)
   const [period, setPeriod] = useState<Period>('week')
   useEffect(() => {
     const { sort, descending } = selection
-    if (sort !== everything.sort || !descending || asList || localStorage.getItem(ViewKey)) {
-      localStorage.setItem(ViewKey, JSON.stringify({ sort, descending, asList }))
+    if (sort !== everything.sort || !descending || asList || folders || localStorage.getItem(ViewKey)) {
+      localStorage.setItem(ViewKey, JSON.stringify({ sort, descending, asList, folders }))
     }
-  }, [selection.sort, selection.descending, asList])
+  }, [selection.sort, selection.descending, asList, folders])
   const select = (changes: Partial<Selection>) =>
     setList(last => ({ ...last, shown: 1, selection: { ...last.selection, ...changes } }))
   /** For a link that shows only the books of one shelf or tag. */
@@ -259,7 +260,7 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
       const shown = id ? view.byId.get(id) : view.lastRead
       const page = id || shown ? <BookPage key={id || shown!.id} book={shown} only={only} /> : <Choose title={text.bookList.chooseTitle}>{text.bookList.chooseBody}</Choose>
       if (id && !twoPanes) return page
-      const books = <BooksPage list={list} open={twoPanes ? shown?.id : undefined} searching={first === 'search'} select={select}
+      const books = <BooksPage list={list} open={twoPanes ? shown?.id : undefined} searching={first === 'search'} select={select} onFind={query => setFind({ ...findNothing, query })}
         setList={changes => setList(last => ({ ...last, ...changes }))} />
       return twoPanes ? <Panes name="library" open={Boolean(id)} id={id || shown?.id || ''} list={books}>{page}</Panes> : books
     }
@@ -269,7 +270,9 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
       const books = <NotebookPage state={notebook} setState={setNotebook} open={id} />
       return twoPanes ? <Panes name="notebook" open={Boolean(id)} id={id} list={books}>{page}</Panes> : books
     }
+    if (first === 'shelf') return <SmartShelfPage key={id} id={id} />
     switch (path) {
+      case '/find': return <FindPage state={find} setState={setFind} commit={library!.commit} />
       case '/shelves': return <ShelvesPage only={only} />
       case '/add': return sends.has('book') ? <AddPage /> : <DeskPage />
       case '/add/offline': return sends.has('book') ? <AddOfflinePage /> : <DeskPage />
@@ -295,11 +298,13 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
       )}
     </div>
   )
+  const syncing = sync.shown && <SyncWindow sync={sync} last={lastSync(sync)} />
   const reading = view?.byId.get(/^\/read\/(.+)/.exec(path)?.[1] ?? '')
   if (reading && canOpen(reading)) {
     return (
       <LibraryContext.Provider value={tools}>
         <ReaderScreen key={reading.id} book={reading} store={store} session={session} library={library!} sync={sync} />
+        {syncing}
         {undo}
       </LibraryContext.Provider>
     )
@@ -307,6 +312,7 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
   return (
     <LibraryContext.Provider value={tools}>
       <Shell path={path} notice={notice} sync={sync} back={!twoPanes} full={twoPanes}>{page()}</Shell>
+      {syncing}
       {undo}
     </LibraryContext.Provider>
   )
@@ -330,6 +336,8 @@ interface ConnectionProps {
 function SettingsPage({ section, twoPanes, ...connection }: ConnectionProps & { section: string | undefined; twoPanes: boolean }) {
   const groups: Record<string, [title: string, hint: string, page: ComponentChildren]> = {
     connection: [text.settings.connection, lastSync(connection.sync), <Connection {...connection} />],
+    sync: [text.autoSync.title, text.autoSync.every(connection.sync.minutes), <AutoSync sync={connection.sync} />],
+    theme: [text.theme.title, text.theme.modes[appTheme()], <Theme />],
     language: [text.language.title, Languages[language()]!, <Language />],
     dictionary: [text.dictionary.setting, '', <Dictionary />],
     storage: [text.storage.title, '', <Storage />],
@@ -371,7 +379,7 @@ function Connection({ session: { connection }, sync, onLock, onDisconnect, onTok
       <Problem error={problem} />
       <Status>{sync.waiting > 0 && text.disconnect.waiting(sync.waiting)}</Status>
       <div class="actions">
-        <button type="button" disabled={sync.busy} onClick={() => void sync.check()}>{text.sync.now}</button>
+        <button type="button" onClick={sync.show}>{text.sync.now}</button>
         <button type="button" class="quiet" onClick={() => void run(onLock)}>{words.lock}</button>
         <DisconnectButton onDisconnect={onDisconnect} waiting={sync.waiting} />
       </div>
@@ -424,6 +432,20 @@ function Dictionary() {
         setAllowed(!allowed)
       }} /> {words.allow}</label>
       <p class="hint">{words.settingHint}</p>
+    </>
+  )
+}
+
+function Theme() {
+  const words = text.theme
+  const [theme, choose] = useState(appTheme)
+  return (
+    <>
+      <p class="hint">{words.hint}</p>
+      <Chips label={words.title} value={theme} options={Object.entries(words.modes)} onChange={mode => {
+        setTheme(mode as AppTheme)
+        choose(mode as AppTheme)
+      }} />
     </>
   )
 }

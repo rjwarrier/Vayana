@@ -32,6 +32,17 @@ export async function upload(fake: FakeGitHub, content: Buffer): Promise<AssetRe
   return asset
 }
 
+/** Waits until the book is open. */
+export const ready = (page: Page) => expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeEnabled({ timeout: 15_000 })
+/** Opens the tools over a book, and there the one called [name]. */
+export async function tool(page: Page, name: string): Promise<void> {
+  const tools = page.locator('dialog.tools')
+  // The button is only there for the keyboard once the signs have gone.
+  if (!await tools.count()) await page.getByRole('button', { name: 'Settings', exact: true }).press('Enter')
+  if (['Notes', 'Progress', 'Full screen', 'Words in this chapter', 'Reading journal'].includes(name)) await tools.getByRole('button', { name: 'More tools' }).click()
+  await tools.getByRole('button', { name, exact: true }).click()
+}
+
 /** The file that says which slices are current, and holds the settings of Android. */
 export const manifestOf = async (fake: FakeGitHub, port: string): Promise<any> => JSON.parse(await (await fetch(
   `http://127.0.0.1:${port}/repos/reader/library/contents/vayana/snapshot-latest.json?ref=${fake.commit}`,

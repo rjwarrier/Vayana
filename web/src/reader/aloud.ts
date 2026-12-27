@@ -2,6 +2,8 @@
  * Reading aloud with the voices of the browser. The engine cuts the book into sentences, marks what is being said and
  * turns the pages (startSpeech and the functions after it in bridge.js).
  */
+import type { Spoken } from './pronounce.ts'
+
 export interface Sentence { id: string; text: string; pauseBeforeMs: number }
 export interface Chunk { sentences: Sentence[]; endOfBook: boolean }
 export interface SpokenBook {
@@ -16,6 +18,9 @@ export interface SpokenBook {
 export type AloudState = 'off' | 'playing' | 'paused'
 export type AloudProblem = 'nothing' | 'failed'
 export const Rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+export const Pitches = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2]
+/** After how many minutes it stops by itself. */
+export const SleepSteps = [0, 15, 30, 60]
 
 /** Pictures and empty pages are passed over, but not a whole book of them. */
 const MaxEmpty = 10
@@ -36,6 +41,9 @@ export class ReadAloud {
   state: AloudState = 'off'
   private voice: SpeechSynthesisVoice | null = null
   private rate = 1
+  private pitch = 1
+  /** What is said for a sentence. Counts from the next one. */
+  pronounce: (text: string) => Spoken = text => ({ text, source: (start, end) => [start, end] })
   /** Another number means that an earlier reading is over. */
   private turn = 0
   private cut: (() => void) | null = null
@@ -51,10 +59,11 @@ export class ReadAloud {
   }
 
   /** Counts from now on: the sentence that is being said begins again. */
-  use(voice: SpeechSynthesisVoice, rate: number): void {
-    if (voice === this.voice && rate === this.rate) return
+  use(voice: SpeechSynthesisVoice, rate: number, pitch = 1): void {
+    if (voice === this.voice && rate === this.rate && pitch === this.pitch) return
     this.voice = voice
     this.rate = rate
+    this.pitch = pitch
     this.cut?.()
   }
 
@@ -117,12 +126,14 @@ export class ReadAloud {
   private say({ id, text, pauseBeforeMs }: Sentence): Promise<boolean> {
     if (this.state !== 'playing') return Promise.resolve(false)
     return new Promise((resolve, reject) => {
-      const speech = new SpeechSynthesisUtterance(text)
+      const spoken = this.pronounce(text)
+      const speech = new SpeechSynthesisUtterance(spoken.text)
       if (this.voice) {
         speech.voice = this.voice
         speech.lang = this.voice.lang
       }
       speech.rate = this.rate
+      speech.pitch = this.pitch
       const done = (said: boolean) => {
         clearTimeout(timer)
         this.cut = null
@@ -140,7 +151,7 @@ export class ReadAloud {
         this.book.mark(id, 0, text.length)
       }
       speech.onboundary = ({ name, charIndex, charLength }) => {
-        if (!over && name === 'word' && charLength) this.book.mark(id, charIndex, charIndex + charLength)
+        if (!over && name === 'word' && charLength) this.book.mark(id, ...spoken.source(charIndex, charIndex + charLength))
       }
       speech.onend = () => { if (!over) done(true) }
       speech.onerror = ({ error }) => {

@@ -2,12 +2,15 @@ import { useLayoutEffect, useState } from 'preact/hooks'
 
 function current(): string {
   try {
-    return decodeURIComponent(location.hash.slice(1)) || '/'
+    return decodeURIComponent(location.hash.slice(1).split('?')[0]!) || '/'
   } catch {
     return '/' // an address somebody typed
   }
 }
 export const readLink = (id: string) => `#/read/${encodeURIComponent(id)}`
+/** Opens the book at a passage. [locator]: of a note, or one that the engine finds by its words. */
+export const passageLink = (id: string, locator: string) => `${readLink(id)}?at=${encodeURIComponent(locator)}`
+export const passageInAddress = () => new URLSearchParams(location.hash.split('?')[1]).get('at')
 export const bookLink = (id: string) => `#/book/${encodeURIComponent(id)}`
 export const notesLink = (id: string) => `#/notebook/${encodeURIComponent(id)}`
 

@@ -3,7 +3,7 @@ import type { Store, Waiting } from '../store/db.ts'
 import { applyChanges, Draft, type Change, type ChangeKind } from './draft.ts'
 import type { GitHub } from './github.ts'
 import { publish, PublishError } from './publish.ts'
-import { pull } from './pull.ts'
+import { pull, type OnStep } from './pull.ts'
 import { assembleSnapshot, isRecord, parseManifest, parseParts, type JsonRecord, type Manifest, type Parts, type Snapshot } from './snapshot.ts'
 
 export interface Library {
@@ -55,7 +55,8 @@ export const canSend = (kinds: ReadonlySet<ChangeKind>, now = Date.now()) => ({ 
  * and leaves what is stored alone, the waiting changes included.
  * Tabs take turns: one that waited finds the other's result in the storage and only asks GitHub if it is still current.
  */
-export async function syncLibrary(store: Store, github: GitHub, shown: Library | null, sending?: Sending): Promise<Library | null> {
+export async function syncLibrary(store: Store, github: GitHub, shown: Library | null, sending?: Sending, onStep: OnStep = () => undefined): Promise<Library | null> {
+  onStep({ stage: 'prepare' })
   return navigator.locks.request('vayana-sync', async () => {
     const head = await store.head(github.id)
     const cache = {
@@ -72,10 +73,11 @@ export async function syncLibrary(store: Store, github: GitHub, shown: Library |
     // With nothing to show, "not changed" would be no answer: the stored library may be missing or unreadable.
     const saved = shown && head
     const pulled = waiting.length
-      ? await publish(github, cache, waiting.map(({ change }) => change), sending!.deviceName)
-      : await pull(github, cache, saved?.etag)
+      ? await publish(github, cache, waiting.map(({ change }) => change), sending!.deviceName, Date.now, onStep)
+      : await pull(github, cache, saved?.etag, onStep)
     if (!pulled) return saved!.commit === shown!.commit ? null : loadLibrary(store)
     const { commit, etag, manifest, manifestText, parts } = pulled
+    onStep({ stage: 'save' })
     await store.saveLibrary(github.id, { commit, etag, manifest: manifestText }, new Set(manifest.paths.values()), waiting)
     return library(commit, manifest, parts)
   })

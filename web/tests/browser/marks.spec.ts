@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { FakeGitHub } from '../fake-github.ts'
 import { epub, pdf } from './books.ts'
-import { openLibrary, publish, upload } from './connected.ts'
+import { openLibrary, publish, upload, ready, tool } from './connected.ts'
 
 let fake: FakeGitHub
 let port: string
@@ -21,7 +21,7 @@ async function read(context: BrowserContext, annotations: object[] = [], content
   await publish(fake, 'annotations', { annotations })
   const tab = await openLibrary(context, port)
   await tab.evaluate(() => { location.hash = '/read/b' })
-  await expect(tab.getByRole('button', { name: 'Contents' })).toBeEnabled({ timeout: 15_000 })
+  await ready(tab)
   await expect(tab.locator('.foot p')).toContainText('%')
   await tab.waitForTimeout(300)
   return tab
@@ -58,7 +58,13 @@ function sent(slice: string): any[] {
   const text = fake.pushed.flatMap(({ files }) => [...files]).findLast(([path]) => path.endsWith(`/${slice}.json`))?.[1]
   return text ? Object.values(JSON.parse(text)).find(Array.isArray) as any[] : []
 }
-const settled = (tab: Page) => expect(tab.locator('.foot p')).not.toContainText('Waiting to sync', { timeout: 20_000 })
+/** Syncs until nothing waits. By itself the reader does so every ten minutes. A deletion is held back for a few seconds. */
+const settled = (tab: Page) => expect(async () => {
+  await tab.locator('.sync-link').press('Enter')
+  await expect(tab.getByRole('dialog').locator('.steps .done')).toHaveCount(4)
+  await tab.keyboard.press('Escape')
+  await expect(tab.locator('.sync-link')).toHaveAttribute('aria-label', /Sync now$/, { timeout: 500 })
+}).toPass({ timeout: 25_000 })
 
 test('marks a passage, joins marks that overlap, and sends the result', async ({ context }) => {
   // Marks from another version of the file must not keep these from being drawn or joined.
@@ -95,7 +101,7 @@ test('marks a passage, joins marks that overlap, and sends the result', async ({
   await drag(tab, '#p1', 'nine', 'ten')
   await tab.keyboard.press('Escape')
   await expect(popup(tab)).toHaveCount(0)
-  await expect(tab.getByRole('button', { name: 'Contents' })).toBeVisible()
+  await expect(tab.locator('.reader')).toBeVisible()
 })
 
 const mark = (changes: object) => ({
@@ -128,7 +134,7 @@ test('changes a mark, and takes back its deletion', async ({ context }) => {
   await settled(tab)
   expect(sent('annotations')).toEqual([mark({ colorKey: 'blue', readerNote: 'A thought', reviewQuestion: 'What?', updatedAt: expect.any(Number) })])
 
-  await tab.getByRole('button', { name: 'Notes' }).click()
+  await tool(tab, 'Notes')
   await dialog.getByRole('button', { name: 'Edit' }).click()
   await dialog.getByRole('button', { name: 'Delete' }).click()
   await expect.poll(() => drawn(tab)).toBe(0)
@@ -153,17 +159,18 @@ test('bookmarks a page, and says which marks this copy does not have', async ({ 
     mark({ syncId: 'nowhere', locator: 'epubcfi(/6/40!/4/2/1:0)' }), mark({ syncId: 'elsewhere', selectedText: 'Words of another edition' }), mark({}),
   ])
   await tab.keyboard.press('b')
-  const button = tab.getByRole('button', { name: 'Bookmark' })
-  await expect(button).toHaveAttribute('aria-pressed', 'true')
-  await tab.getByRole('button', { name: 'Notes' }).click()
-  await expect(tab.getByText('Not found in this copy of the book.')).toHaveCount(2)
-  await expect(tab.getByRole('listitem').filter({ hasText: 'One two' }).filter({ hasText: 'Not found' })).toHaveCount(1) // the one that is nowhere
-  await expect(tab.getByRole('listitem').filter({ hasText: 'Bookmark' })).toHaveCount(1)
+  await expect(tab.getByRole('img', { name: 'Bookmark' })).toBeVisible()
+  await tool(tab, 'Notes')
+  const list = tab.getByRole('dialog')
+  await expect(list.getByText('Not found in this copy of the book.')).toHaveCount(2)
+  await expect(list.getByRole('listitem').filter({ hasText: 'One two' }).filter({ hasText: 'Not found' })).toHaveCount(1) // the one that is nowhere
+  await expect(list.getByRole('listitem').filter({ hasText: 'Bookmark' })).toHaveCount(1)
   await tab.keyboard.press('Escape')
   await settled(tab)
   expect(sent('annotations').find(({ type }) => type === 'BOOKMARK')).toMatchObject({ colorKey: 'bookmark', selectedText: '', locator: expect.stringMatching(/^epubcfi/) })
-  await button.click()
-  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await tool(tab, 'Bookmark')
+  await expect(tab.getByRole('button', { name: 'Bookmark', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await expect(tab.getByRole('img', { name: 'Bookmark' })).toHaveCount(0)
 })
 
 test('marks words in a PDF', async ({ context }) => {
@@ -187,7 +194,8 @@ test('marks words in a PDF', async ({ context }) => {
   await tab.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 6 })
   await tab.mouse.up()
   await popup(tab).getByRole('button', { name: 'Highlight in blue' }).click()
-  await expect.poll(() => sent('annotations').length, { timeout: 20_000 }).toBe(1)
+  await settled(tab)
+  expect(sent('annotations')).toHaveLength(1)
   const [record] = sent('annotations')
   expect(record).toMatchObject({ type: 'HIGHLIGHT', colorKey: 'blue', locator: expect.stringMatching(/^epubcfi\(\/6\/2!/) })
   expect(text).toContain(record.selectedText)

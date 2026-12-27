@@ -2,7 +2,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { FakeGitHub } from '../fake-github.ts'
 import { recognized, recognizedPage } from '../ocr.ts'
 import { epub, pdf } from './books.ts'
-import { openLibrary, passphrase, publish, upload } from './connected.ts'
+import { openLibrary, passphrase, publish, upload, ready, tool } from './connected.ts'
 
 let fake: FakeGitHub
 let port: string
@@ -22,7 +22,6 @@ async function read(context: BrowserContext, content: Buffer, more: object = {},
   return page
 }
 const foot = (page: Page) => page.locator('.foot p')
-const ready = (page: Page) => expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled()
 
 interface Fixed extends HTMLElement { renderer: HTMLElement & { getContents(): { doc: Document }[] } }
 /** The words of the page on the screen, and the colour of its top left corner. */
@@ -59,10 +58,10 @@ test('a PDF of 300 pages opens at the saved page and only reads what it shows', 
   const before = await foot(page).textContent()
   await page.keyboard.press('ArrowRight')
   await expect(foot(page)).not.toHaveText(before!)
-  await page.getByRole('button', { name: 'Contents' }).click()
+  await tool(page, 'Contents')
   await page.getByRole('button', { name: 'Halfway' }).click()
   await expect.poll(async () => (await drawn(page))?.words).toContain('Page number 151 of')
-  await page.getByRole('button', { name: 'Search' }).click()
+  await tool(page, 'Search')
   await page.getByLabel('Search in this book').fill('number 7 of')
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: /Page number 7 of the sample/ }).click()
@@ -73,11 +72,11 @@ test('PDF pages take the colours of the theme, and fit the width', async ({ cont
   const page = await read(context, pdf(5))
   await ready(page)
   await expect.poll(async () => (await drawn(page))?.color).toEqual([247, 241, 230]) // Paper
-  await page.getByRole('button', { name: 'Appearance' }).click()
-  await expect(page.getByLabel('Text size')).toHaveCount(0)
-  await page.getByLabel('Theme').selectOption('Dark')
+  await tool(page, 'Style')
+  await expect(page.getByLabel('Font size')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Dark', exact: true }).click()
   await expect.poll(async () => (await drawn(page))?.color).toEqual([17, 24, 39])
-  await page.getByLabel('Fit the page to the width').check()
+  await page.getByLabel('Fit width').check()
   await page.getByRole('button', { name: 'Close', exact: true }).click()
 
   // The page is now taller than the screen: the wheel moves down it first, then turns.
@@ -183,7 +182,7 @@ test('the words Android recognised on scanned pages can be searched', async ({ c
   })
   await ready(page)
   await expect.poll(async () => (await drawn(page))?.words, { timeout: 15_000 }).toContain('Hello reader')
-  await page.getByRole('button', { name: 'Search' }).click()
+  await tool(page, 'Search')
   await page.getByLabel('Search in this book').fill('last words')
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: /Last words/ }).click()
@@ -197,6 +196,6 @@ test('a scanned book opens when its recognised text is damaged, and the search s
   fake.files.set(`vayana/recognized-text/${asset.sha256}.json`, Buffer.from('{}'))
   const page = await read(context, file, { fileHash: asset.sha256, fileAsset: asset })
   await ready(page)
-  await page.getByRole('button', { name: 'Search' }).click()
+  await tool(page, 'Search')
   await expect(page.getByText('scanned pages are not searched')).toBeVisible()
 })

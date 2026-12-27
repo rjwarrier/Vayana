@@ -7,6 +7,7 @@ import type { Library } from '../sync/library.ts'
 import { progressStamp } from '../sync/overlay.ts'
 import { isRecord, type JsonRecord } from '../sync/snapshot.ts'
 import { toLookups, type LookedUp } from './lookups.ts'
+import { finishDates, smartShelves } from './plans.ts'
 import { toCards, type Card } from './words.ts'
 
 export interface Book {
@@ -65,7 +66,7 @@ export interface Note {
   /** Imported from Goodreads, not made by the user. */
   popular: boolean
 }
-export interface ReadingSession { id: string; bookId: string; startedAt: number; endedAt: number; seconds: number; listened: number; device: string; /** When it was not paused, if that is known: `start:end,…` */ intervals?: string }
+export interface ReadingSession { id: string; bookId: string; startedAt: number; endedAt: number; seconds: number; listened: number; device: string; /** When it was not paused, if that is known: `start:end,…` */ intervals?: string; /** Of a printed book. */ startPage?: number; endPage?: number }
 
 export interface LibraryView {
   books: Book[]
@@ -92,6 +93,10 @@ export interface LibraryView {
   /** The book beside the list before another is chosen, and whether the user wants one there. */
   lastRead: Book | undefined
   sideBySide: boolean
+  /** Shelves that fill themselves. */
+  smart: { id: string; name: string; books: Book[] }[]
+  /** The day a book should be finished by, by its id. */
+  finishBy: ReadonlyMap<string, string>
   /** What the user chose to see on the Desk. */
   desk: { today: boolean; week: boolean; next: boolean; nextCount: number }
 }
@@ -203,22 +208,26 @@ function setting(settings: JsonRecord, key: string, fallback: number, most: numb
   return Number.isInteger(value) && value >= 0 ? Math.min(value, most) : fallback
 }
 
-export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | 'settings'>): LibraryView {
+export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | 'settings'>, now = Date.now()): LibraryView {
   const books = snapshot.books.filter(record => record.isDeleted !== true && words(record.syncId)).map(toBook)
   const byId = new Map(books.map(book => [book.id, book]))
   const purged = new Set(snapshot.tombstones.filter(({ entityType }) => entityType === 'book_purge').map(({ syncId }) => syncId))
   const keepDays = Number(/^DAYS_(\d+)$/i.exec(words(settings['library.recently_deleted_retention']))?.[1] ?? 0)
   const members = group(snapshot.shelfMemberships, record => words(record.shelfSyncId))
+  const notes = snapshot.annotations.filter(record => record.isDeleted !== true).map(toNote).filter(note => byId.has(note.bookId))
+  const finishedFrom = finishThreshold(settings)
   return {
     books,
     byId,
+    smart: smartShelves({ books, notes, finishedFrom }, settings, now),
+    finishBy: finishDates(settings),
     shelves: snapshot.shelves.map(record => ({
       id: words(record.syncId),
       name: words(record.name),
       changedAt: count(record.updatedAt),
       books: (members.get(words(record.syncId)) ?? []).flatMap(member => byId.get(words(member.bookSyncId)) ?? []),
     })).sort((a, b) => compare(a.name.toLowerCase(), b.name.toLowerCase())),
-    notes: snapshot.annotations.filter(record => record.isDeleted !== true).map(toNote).filter(note => byId.has(note.bookId)),
+    notes,
     sessions: snapshot.readingSessions.map(record => ({
       id: words(record.syncId),
       bookId: words(record.bookSyncId),
@@ -228,6 +237,7 @@ export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | '
       listened: count(record.listenedSeconds),
       device: words(record.deviceName),
       ...typeof record.activeIntervals === 'string' && { intervals: record.activeIntervals },
+      ...typeof record.startPage === 'number' && typeof record.endPage === 'number' && { startPage: record.startPage, endPage: record.endPage },
     })),
     cards: toCards(snapshot.vocabularyCards),
     lookups: toLookups(snapshot.wordLookupCounters, snapshot.tombstones),
@@ -237,7 +247,7 @@ export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | '
         return { book: toBook(record), at, until: keepDays ? at + keepDays * 24 * 60 * 60 * 1000 : 0 }
       }).sort((a, b) => b.at - a.at),
     readNextLimit: Math.min(Math.max(Math.floor(Number(settings['library.read_next_capacity'])) || 10, 2), 50),
-    finishedFrom: finishThreshold(settings),
+    finishedFrom,
     goalMinutes: setting(settings, 'goals.daily_reading_minutes', 20, 180),
     yearGoal: setting(settings, 'goals.yearly_books', 12, 100),
     weekStart: settings['goals.week_start'] === 'MONDAY' ? 1 : 0,
@@ -310,11 +320,13 @@ export interface Selection {
   shelf: string
   tag: string
   format: string
+  /** As seriesKey makes it. */
+  series: string
   sort: Sort
   descending: boolean
 }
 export const everything: Selection = {
-  query: '', status: '', shelf: '', tag: '', format: '', sort: 'added', descending: true,
+  query: '', status: '', shelf: '', tag: '', format: '', series: '', sort: 'added', descending: true,
 }
 
 export const compare = <T extends string | number>(a: T, b: T) => a < b ? -1 : a > b ? 1 : 0
@@ -334,7 +346,7 @@ const SortKeys: Record<Sort, (book: Book) => string | number> = {
 }
 
 export function selectBooks({ books, shelves, finishedFrom }: LibraryView, selection: Selection): Book[] {
-  const { query, status, shelf, tag, format, sort, descending } = selection
+  const { query, status, shelf, tag, format, series, sort, descending } = selection
   const onShelf = shelf && new Set(shelves.find(({ id }) => id === shelf)?.books)
   const key = SortKeys[sort]
   return books.filter(book =>
@@ -342,11 +354,33 @@ export function selectBooks({ books, shelves, finishedFrom }: LibraryView, selec
     (!onShelf || onShelf.has(book)) &&
     (!tag || book.tags.some(other => sameTag(other, tag))) &&
     (!format || book.format === format) &&
+    (!series || seriesKey(book.series) === series) &&
     matches(query, book.title, book.author, book.series, book.seriesNumber, book.tags.join(','), book.description),
   ).map(book => ({ book, key: key(book), title: book.title.toLowerCase() })).sort((a, b) =>
     (descending ? compare(b.key, a.key) : compare(a.key, b.key)) ||
     (sort === 'title' ? b.book.createdAt - a.book.createdAt : compare(a.title, b.title)),
   ).map(({ book }) => book)
+}
+
+export const seriesKey = (series: string) => series.trim().toLowerCase()
+/** The books of a series one after the other, those without a number last. */
+export function inSeries(books: Book[]): Book[] {
+  const place = ({ seriesNumber }: Book) => seriesNumber && Number.isFinite(Number(seriesNumber)) ? Number(seriesNumber) : Infinity
+  return [...books].sort((a, b) => compare(place(a), place(b)) || compare(a.title.toLowerCase(), b.title.toLowerCase()) || compare(a.id, b.id))
+}
+export interface Series { key: string; name: string; books: Book[] }
+/** [books] with each series of two or more as one, where its first book was. */
+export function withSeries(books: Book[]): (Book | Series)[] {
+  const all = group(books.filter(({ series }) => seriesKey(series)), ({ series }) => seriesKey(series))
+  const seen = new Set<string>()
+  return books.flatMap((book): (Book | Series)[] => {
+    const key = seriesKey(book.series)
+    const members = all.get(key)
+    if (!members || members.length < 2) return [book]
+    if (seen.has(key)) return []
+    seen.add(key)
+    return [{ key, name: members[0]!.series, books: inSeries(members) }]
+  })
 }
 
 export function allTags(books: Book[]): string[] {

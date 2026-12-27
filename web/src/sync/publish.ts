@@ -1,7 +1,7 @@
 /** Sends the changes made in this browser to GitHub, all in one commit (DESIGN.md 6.4). */
 import { applyChanges, Draft, identity, type Change } from './draft.ts'
 import { GitHubError, type GitHub } from './github.ts'
-import { ManifestPath, pull, type Pulled, type SliceCache } from './pull.ts'
+import { ManifestPath, pull, type OnStep, type Pulled, type SliceCache } from './pull.ts'
 import { isRecord, parseManifest, SliceKinds, type JsonRecord } from './snapshot.ts'
 import { MaxSliceBytes } from './zip.ts'
 
@@ -28,10 +28,10 @@ export class PublishError extends Error {
  * The library with [changes] in it, once the branch has them. When this throws, they may or may not have arrived:
  * keep them and call this again. A change that is there already, or came too late, is not written a second time.
  */
-export async function publish(github: GitHub, cache: SliceCache, changes: readonly Change[], deviceName: string, now = Date.now): Promise<Pulled> {
+export async function publish(github: GitHub, cache: SliceCache, changes: readonly Change[], deviceName: string, now = Date.now, onStep: OnStep = () => undefined): Promise<Pulled> {
   let unknown: unknown
   for (let attempt = 0; attempt < Attempts; attempt++) {
-    const pulled = (await pull(github, cache))!
+    const pulled = (await pull(github, cache, null, onStep))!
     const { document } = pulled.manifest
     if (document.sliceVersion !== 2 || !pulled.manifest.paths.has('books')) throw new PublishError('old-format')
     const draft = new Draft(pulled.manifest, pulled.parts, now())
@@ -39,9 +39,11 @@ export async function publish(github: GitHub, cache: SliceCache, changes: readon
     if (draft.clockIsWrong) throw new PublishError('clock')
     if (draft.touched.size === 0) return pulled
 
+    onStep({ stage: 'send', done: 0, total: 2 })
     const files = write(pulled, draft, deviceName, now())
     check(pulled, draft, files)
     const commit = await github.commit(pulled.commit, files, `Sync ${deviceName}`, draft.blobs)
+    onStep({ stage: 'send', done: 1, total: 2 })
     try {
       if (!await github.advance(commit)) continue
     } catch (error) {

@@ -226,7 +226,25 @@ Independent tasks. Do only those that are wanted.
 - [x] **6.7 What was left out.** Tags, authors, series and vocabulary growth in the statistics; the year in books; highlight review; reading time entered by hand for books read outside the app, and deleting it (kind `log`); changing the kind of such a book.
   *Result:* tested with the cases of the Kotlin tests where there are any, in Chromium, and `WebGoldenLibraryTest.kt` reads a look-up and a session entered by hand. **Not yet tried with a phone.** When a highlight comes back is kept in the browser only, as Android does not sync it either.
 - [x] **6.8 Desk and layout.** The phone's Desk, the app's tablet layout on wide windows and its phone layout on narrow ones (DESIGN.md 8.1), a button to sync now and the time of the last sync.
-  *Result:* 100 browser tests pass in Chromium, with every screen checked for names, contrast and overflow at 1280, 1000 and 320 px. **Not yet tried on a real tablet or phone, or in Firefox and WebKit.** Not included: changing the daily goal or the Desk's cards from the web, a reading timer for printed books, finish-by dates, the floating bar.
+  *Result:* 100 browser tests pass in Chromium, with every screen checked for names, contrast and overflow at 1280, 1000 and 320 px. **Not yet tried on a real tablet or phone, or in Firefox and WebKit.** Not included: changing the daily goal or the Desk's cards from the web, the floating bar.
+- [x] **6.9 The rest of Android's features.** In the reader: words of the chapter, reading journal, the question at the end of a book, translate, share as a picture, search for a passage, pronunciations, pitch and sleep timer, presets, bolder text, hyphens, warm light, personal pace, previews of PDF pages. In the library: search across books, notes and kept EPUBs, series folders, smart shelves, finish-by dates, reading timer, passages of printed books, Kindle clippings, saving a book as a file, theme.
+  *Result:* the rules are tested with the cases of the Kotlin tests where there are any, and each feature in Chromium. Smart shelves, finish-by dates and presets are only shown: making them would mean writing Android's settings to the manifest. **Not yet tried on a phone, with real voices, or in Firefox and WebKit.**
+
+## Phase 7: Only on the web (scoped, not started)
+
+What a computer with a browser can do and the Android app does not. Size: S is about a day of a person's work, M a few days, L more than a week.
+
+| # | Feature | Size | Depends on | Limits |
+| --- | --- | --- | --- | --- |
+| 7.1 | A list of all keyboard shortcuts on `?`, and shortcuts for the library too | S | – | – |
+| 7.2 | Drop EPUB and PDF files anywhere in the window to add them | S | The add page | – |
+| 7.3 | Copy a link to a passage or note | S | `#/read/<id>?at=…` exists | Opens only in a browser that is connected to the same library |
+| 7.4 | Print notes, or save them as PDF, CSV or JSON | S | The notebook | – |
+| 7.5 | Two books, or a book and its notes, in windows side by side | M | Tabs already work next to each other | Reading time may count in only one of them |
+| 7.6 | A table of books, to edit many at once | M | Changes of details | Each book is a change of its own to be merged |
+| 7.7 | A desk for notes: many books at once, group by tag, drag into an order, write next to them | L | The notebook | The order needs a place in the sync format, or stays in this browser |
+| 7.8 | Keep Markdown notes up to date in a folder, such as an Obsidian vault | M | The Markdown export | Chrome and Edge on computers only; the browser may ask again for the folder |
+| 7.9 | Translate on the device, with nothing sent | M | The Translate sheet | Chrome on computers only; downloads a model for each language |
 
 ---
 

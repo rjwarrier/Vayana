@@ -1,12 +1,15 @@
 import type { ComponentChildren, TargetedSubmitEvent, TextareaHTMLAttributes } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import { sends } from '../flags.ts'
-import { Colors, selectNotes, type Note, type NoteSelection, type NoteType } from '../library/books.ts'
+import { canOpen, Colors, selectNotes, type Note, type NoteSelection, type NoteType } from '../library/books.ts'
 import { editNote, MaxNote, MaxQuestion, toMarkdown } from '../library/notes.ts'
 import { text } from '../text.ts'
 import { Cover, useLibrary } from './books.tsx'
-import { Chips, day, Page, Problem, saveFile, Search, Select, Sheet, Status, useWork } from './parts.tsx'
-import { bookLink, notesLink } from './router.ts'
+import { Chips, day, Opener, Page, Problem, saveFile, Search, Select, Sheet, Status, useWork } from './parts.tsx'
+import { bookLink, notesLink, passageLink } from './router.ts'
+import { quoteCard, ShareCard } from './share.tsx'
+import { importClippings, parseClippings } from '../library/clippings.ts'
+import { fill } from './reader-tools.tsx'
 
 const words = text.notebook
 /** A notebook can hold 100,000 notes, far more than anyone scrolls through. */
@@ -78,11 +81,16 @@ export function NoteEditor({ note, onDone }: { note: Note; onDone: () => void })
 /** One of the user's own notes, with a way to change it. */
 function EditableNote({ note }: { note: Note }) {
   const [open, setOpen] = useState(false)
+  const book = useLibrary().view.byId.get(note.bookId)!
   return (
     <NoteItem note={note}>
+      <p class="actions">
+        {canOpen(book) && note.locator && <a class="button quiet small" href={passageLink(book.id, note.locator)}>{text.highlights.open}</a>}
+        {note.text && <Opener label={text.reader.share} title={text.share.title}>{() => <ShareCard {...quoteCard(book, note.text)} />}</Opener>}
+        {sends.has('annotation') && !note.popular && <button type="button" class="quiet" onClick={() => setOpen(true)}>{words.edit}</button>}
+      </p>
       {sends.has('annotation') && !note.popular && (
         <>
-          <p class="actions"><button type="button" class="quiet" onClick={() => setOpen(true)}>{words.edit}</button></p>
           {open && <Sheet title={text.reader.note} onClose={() => setOpen(false)}><NoteEditor note={note} onDone={() => setOpen(false)} /></Sheet>}
         </>
       )}
@@ -121,6 +129,35 @@ function Export({ found }: { found: ReturnType<typeof selectNotes> }) {
       <Status>{copied === found && words.copied}</Status>
       <Problem error={problem} />
     </>
+  )
+}
+
+/** The file a Kindle keeps its highlights in. It is read here, and only what is new goes to the library. */
+function ImportClippings() {
+  const { view, change } = useLibrary()
+  const [done, setDone] = useState('')
+  const { busy, problem, run } = useWork()
+  return (
+    <section>
+      <div class="field">
+        <label for="clippings">{words.kindle}</label>
+        <input id="clippings" type="file" accept=".txt,text/plain" disabled={busy} aria-describedby="clippings-hint" onChange={event => {
+          const field = event.currentTarget
+          const file = field.files?.[0]
+          if (!file) return
+          void run(async () => {
+            const clippings = parseClippings(await file.text())
+            const found = importClippings(clippings, view.books, view.notes)
+            if (found.changes.length) change(found.changes)
+            setDone(clippings.length ? fill(words.kindleDone, found.changes.length, found.duplicates, found.unmatched) : words.kindleNone)
+            field.value = ''
+          })
+        }} />
+        <p class="hint" id="clippings-hint">{words.kindleHint}</p>
+      </div>
+      <Status>{done}</Status>
+      <Problem error={problem} />
+    </section>
   )
 }
 
@@ -181,6 +218,7 @@ export function NotebookPage({ state, setState, open }: NotebookProps & { open?:
       </ul>
       {found.length > shown * PageSize && <button type="button" class="quiet" onClick={() => setShown(shown + 1)}>{words.more}</button>}
       {total > 0 && !state.popular && <Export found={found} />}
+      {sends.has('annotation') && <ImportClippings />}
     </Page>
   )
 }

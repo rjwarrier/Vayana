@@ -82,7 +82,7 @@ Not tested yet: Safari on a Mac or iPhone, Chrome on Android, a real private rep
 | Move to Recently deleted, restore | Full | | 4 |
 | Permanent deletion | Not planned | Leave it on Android at first; it also removes cloud files | – |
 | Add EPUB and PDF, covers | Full | 60 MiB per book, the same cap as Android | 5 |
-| Physical books and audiobooks | Partial | Add, show and edit, reading sessions by hand; no timer, no Home Library mirroring | 5 |
+| Physical books and audiobooks | Partial | Add, show and edit, reading sessions by hand, a reading timer, passages typed in; no text from photos, no Home Library mirroring | 5 |
 | Statistics, vocabulary review | Full | | 6 |
 | In-book search | Full | Already in the engine | 1 |
 | Read aloud | Partial | Browser voices only; stops when the tab sleeps on phones | 6 |
@@ -90,6 +90,9 @@ Not tested yet: Safari on a Mac or iPhone, Chrome on Android, a real private rep
 | Text recognised from scanned PDFs | Read only | Uses text Android already recognised and synced | 6 |
 | Project Gutenberg | Link out | Its downloads do not allow browser access; the user saves the file, then adds it | 5 |
 | OPDS catalogues | Not planned | Depends on each server allowing browser access | – |
+| Smart shelves, finish-by dates, reading presets | Read only | Made in the Android app, which syncs them as settings. The web app does not write settings | 6 |
+| Search in books, notes and inside books | Partial | Inside EPUBs that are kept in the browser, not PDFs; the text is read for the search and not stored | 6 |
+| Share a quote as a picture, translate a passage, Kindle clippings, series folders, app theme | Full | Translating opens Google Translate in a new tab | 6 |
 | Goodreads, Kelvi, Home Library, Wear OS, widgets, folder scanning, volume keys, background sync while closed | No | Needs Android or a server | – |
 
 ## 3. Architecture
@@ -318,7 +321,7 @@ WebCrypto cannot stream GCM, so a whole book sits in memory while it is decrypte
 
 GitHub marks these responses cacheable (60 seconds for a branch reference), so every API call uses `cache: 'no-store'` and manages ETags itself. Otherwise the browser could return an old head.
 
-Pull on start, on returning to the tab (at most every 30 seconds), when coming online, every five minutes while visible, and just before publishing. None of these run before the time GitHub gives when its limit is reached. Being offline is shown as a quiet line; other problems as an alert.
+Pull on start, on returning to the tab (at most every 30 seconds), when coming online, every five minutes while visible, and just before publishing. While a book is open, the user chooses how often to sync, with the Kindle's intervals: 1, 5, 10 (the default) or 30 minutes, or not until the book is put down. Changes made meanwhile wait for that too. Closing the book or leaving the tab sends them at once. A sync that was asked for shows its steps in a window (`src/ui/syncing.tsx`); the others are silent. None of these run before the time GitHub gives when its limit is reached. Being offline is shown as a quiet line; other problems as an alert.
 
 ### 6.4 Publish
 
@@ -420,23 +423,27 @@ As on Android, the book is opened first, then styled, and only then moved to the
 
 Synced reader settings (`reader.font_size_percent`, `reader.line_height`, `reader.theme` and the rest of the portable list) are the starting values. Changes made on the web stay in this browser. A large monitor and a phone rarely want the same margins, and this avoids writing `settings`.
 
-On wide windows the engine shows two columns. The user can choose always one.
+On wide windows the engine shows two columns. The user can choose always one. A book can have a style of its own (size, line height, font, side margin), which like the rest stays in this browser.
 
 PDF pages take the colours of the theme too. pdf.js does that with a canvas filter, which WebKit does not have, so `recolor.ts` gets the same colours there by blending. Shades between black and white come out a little lighter than in other browsers.
 
-The app's own bars and sheets use the colours of the page. The bars always keep their room, so showing or hiding them does not move the text.
+The screen follows `ReaderScreen.kt`. The page fills the window. Small signs lie in its top and bottom margins, whose heights are Android's settings: session minutes, clock with the sync state and time left above; page, tools and percent below. They come with a tap in the middle and go after seven seconds, so showing them never moves the text. The keyboard and screen readers find them at any time.
+
+The tools are a panel at the bottom: contents, search, bookmarks, style, read aloud, and under "More" notes, progress, sync and full screen. The page stays in sight above it, so a change of style shows at once. On wide landscape windows the notes are beside the book. After twelve hours away, a card says where the reader was.
+
+All of these use the colours of the page. Not taken over from Android: words of the chapter, translation, quote cards, page thumbnails, the reading journal (only shown), brightness, volume keys and the measured reading pace. The time left is the engine's fixed estimate.
 
 ### 7.4 Input
 
 | Action | Keyboard | Mouse and touch |
 | --- | --- | --- |
 | Next, previous page | → ← ↓ ↑ Space Shift+Space PageDown PageUp | Click the left or right third, swipe, wheel |
-| Show or hide the bars | | Click the middle |
-| Contents, search | `T`, `/` or Ctrl+F | Toolbar |
-| Bookmark | `B` | Toolbar |
+| Show the signs, then the tools | `S` | Click the middle, and once more |
+| Contents, search | `T`, `/` or Ctrl+F | Tools |
+| Bookmark | `B` | Tools |
 | Highlight selection | `H`, or `1`–`4` for a colour | Popup by the selection |
 | Add note | `N` | Popup |
-| Full screen, close | `F`, Esc | Toolbar |
+| Full screen, close | `F`, Esc | Tools |
 
 Key presses inside a book section do not reach the app window. `input.ts` attaches listeners to each section document as it loads. The single-character keys can be turned off. `B` sets a bookmark. With text selected, `H` highlights it in the last colour, `1` to `4` in a certain one, and `N` adds a note.
 
@@ -460,12 +467,15 @@ Key presses inside a book section do not reach the app window. `input.ts` attach
 
 A session has `startedAt`, `endedAt`, `durationSeconds`, `activeIntervals`, `bookFileHash`, `deviceName` and optional pages.
 
-- Count only while the tab is visible, the window has focus, and there was activity in the last five minutes.
+- The rules are those of the Kindle companion (`readingtime.lua`). Only page turns count: a book that is opened and left adds nothing.
+- A gap of more than two minutes between turns counts as one typical page: the median of the last eight page times, or 30 seconds before there are any. A turn within two seconds of opening is only the page settling.
+- Time stops when the book is closed, the tab is hidden, the window loses the focus or the sync window is open. Each adds at most one typical page. It starts again on coming back, and counts from there to the next turn.
+- Reading aloud, which the Kindle does not have, counts all the time it speaks.
 - `activeIntervals` is `start:end,start:end` in milliseconds: ordered, not overlapping, inside the session.
 - `durationSeconds` must equal the sum of the intervals in whole seconds, with a minimum of 1. Android rejects the session otherwise.
-- A session keeps its id while it grows. Start a new one after a long break.
+- A session keeps its id while it grows. Start a new one after a break of 30 minutes. (The Kindle starts one after every pause.)
 - Two tabs never count the same moment, because only one can have the focus. No lock is needed.
-- Time begins when the book opens, and is only recorded once a page is turned. A gap of more than a minute between two looks at the clock means the computer slept; a clock that was set back ends the session.
+- A clock that was set back ends the session.
 - A book counts as started after five minutes of reading. The finish threshold comes from `library.finished_percent` (98 by default).
 
 ## 8. Library

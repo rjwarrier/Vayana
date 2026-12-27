@@ -1,7 +1,7 @@
 import { createContext } from 'preact'
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import {
-  allTags, everything, selectBooks, shownPercent, Sorts, Statuses, statusOf, type Book, type LibraryView, type Note, type Selection,
+  allTags, everything, inSeries, selectBooks, seriesKey, withSeries, shownPercent, Sorts, Statuses, statusOf, type Book, type LibraryView, type Note, type Selection, type Series,
 } from '../library/books.ts'
 import type { Covers } from '../library/covers.ts'
 import type { Store } from '../store/db.ts'
@@ -84,8 +84,8 @@ export function StatusLine({ book }: { book: Book }) {
 }
 
 /** With [onPick], a list to choose from instead of links. */
-export function BookList({ books, asList, open, picked, onPick }: {
-  books: Book[]; asList?: boolean; /** The one shown beside the list. */ open?: string; picked?: ReadonlySet<string>; onPick?: (id: string) => void
+export function BookList({ books, asList, open, picked, onPick, onSeries }: {
+  books: (Book | Series)[]; onSeries?: (key: string) => void; asList?: boolean; /** The one shown beside the list. */ open?: string; picked?: ReadonlySet<string>; onPick?: (id: string) => void
 }) {
   const inside = (book: Book) => (
     <>
@@ -99,7 +99,14 @@ export function BookList({ books, asList, open, picked, onPick }: {
   )
   return (
     <ul class={asList ? 'rows' : 'covers'}>
-      {books.map(book => (
+      {books.map(book => 'books' in book ? (
+        <li key={`series ${book.key}`}>
+          <button type="button" class="series" onClick={() => onSeries!(book.key)}>
+            <span class="stack">{book.books.slice(0, 3).map(one => <Cover key={one.id} book={one} />)}</span>
+            <span class="words"><b>{book.name}</b><span>{text.books(book.books.length)}</span></span>
+          </button>
+        </li>
+      ) : (
         <li key={book.id}>
           {onPick
             ? <label class="pick"><input type="checkbox" checked={picked!.has(book.id)} onChange={() => onPick(book.id)} />{inside(book)}</label>
@@ -127,27 +134,34 @@ function MoreBooks({ onNear }: { onNear: () => void }) {
 
 const canPick = (['status', 'shelfBook', 'detail', 'deletion'] as const).some(kind => sends.has(kind))
 
-export interface ListState { selection: Selection; asList: boolean; /** Counted in pages. */ shown: number }
+export interface ListState { selection: Selection; asList: boolean; /** One entry for each series. */ folders: boolean; /** Counted in pages. */ shown: number }
 
-export function BooksPage({ list: { selection, asList, shown }, open, searching, setList, select }: {
-  list: ListState; open?: string; searching?: boolean; setList: (changes: Partial<ListState>) => void; select: (changes: Partial<Selection>) => void
+export function BooksPage({ list: { selection, asList, folders, shown }, open, searching, setList, select, onFind }: {
+  list: ListState; open?: string; searching?: boolean; setList: (changes: Partial<ListState>) => void; onFind: (query: string) => void; select: (changes: Partial<Selection>) => void
 }) {
   const words = text.bookList
   const { view } = useLibrary()
-  const books = useMemo(() => selectBooks(view, selection), [view, selection])
+  const books = useMemo(() => {
+    const found = selectBooks(view, selection)
+    return selection.series ? inSeries(found) : found
+  }, [view, selection])
   const tags = useMemo(() => allTags(view.books), [view])
   const formats = useMemo(() => [...new Set(view.books.map(book => book.format))].sort(), [view])
-  const { status, shelf, tag, format, sort, descending, query } = selection
-  const narrowed = Boolean(query || status || shelf || tag || format)
+  const { status, shelf, tag, format, series, sort, descending, query } = selection
+  const narrowed = Boolean(query || status || shelf || tag || format || series)
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
   const [openAtFirst] = useState(() => Boolean(shelf || tag || format))
   const any: [string, string] = ['', words.any]
+  // Books are picked one by one, so then each has to be there.
+  const listed = useMemo(() => folders && !series && !picked ? withSeries(books) : books, [books, folders, series, picked])
+  const seriesName = series && view.books.find(book => seriesKey(book.series) === series)?.series
   // A tag can differ in case between books.
   const tagShown = tags.find(other => other.toLowerCase() === tag.toLowerCase()) ?? ''
 
   return (
     <Page title={words.title} tools={sends.has('book') && <a class="tool" href="#/add" aria-label={text.add.title} title={text.add.title}><Icon path="M12 5v14M5 12h14" /></a>}>
       <Search label={words.search} value={query} focus={searching} onChange={to => select({ query: to })} />
+      <p class="everything"><a href="#/find" onClick={() => onFind(query)}>{text.find.link}</a></p>
       <Chips label={words.status} value={status} onChange={to => select({ status: to as Selection['status'] })}
         options={[['', words.all], ...Statuses.map((one): [string, string] => [one, text.status[one]])]} />
       <details class="filters" open={openAtFirst}>
@@ -163,6 +177,7 @@ export function BooksPage({ list: { selection, asList, shown }, open, searching,
             options={Sorts.map((one): [string, string] => [one, words.sorts[one]])} />
           <label><input type="checkbox" checked={descending} onChange={() => select({ descending: !descending })} /> {words.descending}</label>
           <label><input type="checkbox" checked={asList} onChange={() => setList({ asList: !asList })} /> {words.asList}</label>
+          <label><input type="checkbox" checked={folders} onChange={() => setList({ folders: !folders })} /> {words.folders}</label>
         </div>
       </details>
       <div class="section-head count">
@@ -178,7 +193,8 @@ export function BooksPage({ list: { selection, asList, shown }, open, searching,
         <PickedBooks books={books.filter(({ id }) => picked.has(id))} all={books.length} onAll={() => setPicked(new Set(books.map(({ id }) => id)))}
           onDone={() => setPicked(null)} />
       )}
-      <BookList books={books.slice(0, shown * PageSize)} asList={asList} open={open} {...picked && {
+      {seriesName && <h2>{seriesName}</h2>}
+      <BookList books={listed.slice(0, shown * PageSize)} asList={asList} open={open} onSeries={key => select({ series: key })} {...picked && {
         picked,
         onPick: (id: string) => {
           const next = new Set(picked)
@@ -186,7 +202,7 @@ export function BooksPage({ list: { selection, asList, shown }, open, searching,
           setPicked(next)
         },
       }} />
-      {books.length > shown * PageSize && <MoreBooks key={shown} onNear={() => setList({ shown: shown + 1 })} />}
+      {listed.length > shown * PageSize && <MoreBooks key={shown} onNear={() => setList({ shown: shown + 1 })} />}
       {view.deleted.length > 0 && <p><a href="#/deleted">{text.deleted.link(view.deleted.length)}</a></p>}
     </Page>
   )
@@ -210,6 +226,34 @@ export function ShelvesPage({ only }: { only: (changes: Partial<Selection>) => v
           </li>
         ))}
       </ul>
+      {view.smart.length > 0 && (
+        <section>
+          <h2>{text.shelves.smart}</h2>
+          <p class="hint">{text.shelves.smartHint}</p>
+          <ul class="shelves">
+            {view.smart.map(({ id, name, books }) => (
+              <li key={id}>
+                <a class="panel" href={`#/shelf/${encodeURIComponent(id)}`}>
+                  <span class="words"><b>{name}</b><span>{text.books(books.length)}</span></span>
+                  <span class="stack">{books.slice(0, 4).map(book => <Cover key={book.id} book={book} />)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </Page>
+  )
+}
+
+/** A shelf that fills itself, by rules made in the Android app. */
+export function SmartShelfPage({ id }: { id: string }) {
+  const { view } = useLibrary()
+  const shelf = view.smart.find(one => one.id === id)
+  return (
+    <Page title={shelf?.name ?? text.shelves.smart}>
+      <p class="hint" role="status">{shelf?.books.length ? text.books(shelf.books.length) : text.shelves.smartNone}</p>
+      {shelf && <BookList books={shelf.books} />}
     </Page>
   )
 }

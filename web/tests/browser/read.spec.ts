@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { FakeGitHub } from '../fake-github.ts'
 import { epub } from './books.ts'
-import { openLibrary, publish, upload } from './connected.ts'
+import { openLibrary, publish, upload, ready, tool } from './connected.ts'
 
 let fake: FakeGitHub
 let port: string
@@ -35,7 +35,7 @@ async function openBook(context: BrowserContext, more: object = {}, prepare?: (p
   const page = await openLibrary(context, port, true, prepare)
   await page.evaluate(() => { location.hash = '#/book/b' })
   await page.getByRole('link', { name: 'Read', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled()
+  await ready(page)
   return page
 }
 const bar = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
@@ -57,7 +57,7 @@ test('opens at the place Android saved, and keeps the place read here', async ({
   await expect.poll(() => visible(page)).toContain('Second paragraph 40,')
   await expect(page.locator('.foot p')).toContainText('Chapter two')
   // Only looking is not reading: Android may still move the place.
-  await expect(page.locator('.foot p')).not.toContainText('Waiting to sync')
+  await expect(page.locator('.sync-link')).toHaveAttribute('aria-label', /Sync now$/)
 
   const before = await where(page)
   await page.keyboard.press('ArrowRight')
@@ -68,7 +68,7 @@ test('opens at the place Android saved, and keeps the place read here', async ({
   const first = (await visible(page)).split('\n')[0]!
   fake.requests.length = 0
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled()
+  await ready(page)
   await expect.poll(() => visible(page)).toContain(first)
   // The file was kept, still encrypted.
   expect(fake.requests.filter(request => request.includes('/assets/'))).toEqual([])
@@ -113,8 +113,8 @@ test('a highlight made on Android is on the same words, and opens its note', asy
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  await bar(page, 'Notes')
-  await page.getByRole('listitem').filter({ hasText: 'Bookmark' }).getByRole('button', { name: 'Go to this place' }).click()
+  await tool(page, 'Notes')
+  await page.getByRole('dialog').getByRole('listitem').filter({ hasText: 'Bookmark' }).getByRole('button', { name: 'Go to this place' }).click()
   await expect.poll(() => visible(page)).toContain('First paragraph 1,')
 })
 
@@ -132,10 +132,12 @@ test('contents, search, footnotes and links', async ({ context }) => {
   await page.getByRole('dialog').getByRole('listitem').getByRole('button').click()
   await expect.poll(() => visible(page)).toContain('Second paragraph 57,')
 
-  await bar(page, 'Contents')
+  await tool(page, 'Contents')
   await page.getByRole('button', { name: 'Last chapter' }).click()
   const section = () => page.frames().find(frame => frame.url().startsWith('blob:'))!
   await expect.poll(() => visible(page)).toContain('A claim')
+  // It is the last page too.
+  await page.getByRole('dialog', { name: 'Book finished' }).getByRole('button', { name: 'Not yet' }).click()
   await section().locator('#ref').click()
   await expect(page.getByRole('dialog').getByText('The source of the claim.')).toBeVisible()
   await bar(page, 'Close')
@@ -161,10 +163,21 @@ test('taps, the wheel and keys pressed inside the page', async ({ context }) => 
   await changes(() => page.mouse.wheel(0, 100))
   await changes(() => page.keyboard.press('PageUp'))
   await changes(() => page.mouse.click(x + width * 0.1, y + height / 2))
-  await page.mouse.click(x + width / 2, y + height / 2)
-  await expect(page.locator('.reader')).toHaveClass(/bare/)
+  // The signs go by themselves. A click brings them back, and one more opens the tools. A click beside those closes them.
+  await expect(page.locator('.reader')).toHaveClass(/bare/, { timeout: 10_000 })
+  const middle = () => page.mouse.click(x + width / 2, y + height / 4)
+  await middle()
+  await expect(page.locator('.reader')).not.toHaveClass(/bare/)
+  await middle()
+  await expect(page.getByRole('dialog', { name: 'Style' })).toBeVisible()
+  await middle()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await tool(page, 'Progress')
   await changes(() => page.getByRole('slider', { name: 'Place in the book' }).fill('500'))
   await expect.poll(() => visible(page)).toContain('Second')
+  await tool(page, 'Back to where you were')
+  await expect.poll(() => visible(page)).toContain('First')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   await page.keyboard.press('Escape')
   await expect(page.getByRole('heading', { level: 1, name: 'A made-up book' })).toBeFocused()
@@ -187,14 +200,53 @@ test('starts with the settings from Android, and changes stay in this browser', 
     return [parseFloat(fontSize), color, backgroundColor, fontFamily.split(',')[0]]
   })
   await expect.poll(look).toEqual([24, 'rgb(43, 33, 21)', 'rgb(238, 211, 163)', 'sans-serif'])
-  await bar(page, 'Appearance')
-  await page.getByLabel('Theme').selectOption('Dark')
-  await page.getByLabel('Text size').fill('100')
+  await tool(page, 'Style')
+  await page.getByRole('button', { name: 'Dark' }).click()
+  await page.getByLabel('Font size').fill('100')
   // The colours of the app follow the page, not the light mode of the device.
-  await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCSS('color', 'rgb(130, 213, 201)')
+  await expect(page.getByRole('button', { name: 'Style', exact: true })).toHaveCSS('background-color', 'rgb(130, 213, 201)')
   await expect.poll(look).toEqual([16, 'rgb(248, 244, 236)', 'rgb(17, 24, 39)', 'sans-serif'])
   await page.getByRole('button', { name: 'Use the settings of the Android app' }).click()
   await expect.poll(look).toEqual([24, 'rgb(43, 33, 21)', 'rgb(238, 211, 163)', 'sans-serif'])
+})
+
+test('comes back with a recap, goes to a page, and keeps a style for one book', async ({ context }) => {
+  await publish(fake, 'annotations', { annotations: [
+    { syncId: 'h', bookSyncId: 'b', type: 'HIGHLIGHT', colorKey: 'green', locator: `epubcfi(${Paragraph},/1:7,/1:19)`, selectedText: 'paragraph 40', createdAt: 1, updatedAt: 1 },
+  ] })
+  const page = await openBook(context, { lastReadAt: Date.now() - 50 * 3_600_000, lastLocator: `epubcfi(${Paragraph}/1:0)`, readingPercent: 0.4 })
+  await expect(page.locator('.recap')).toContainText('Last read 2 days ago')
+  await expect(page.locator('.recap')).toContainText('You were in Chapter two')
+  await expect(page.locator('.recap')).toContainText('“paragraph 40”')
+  await page.locator('.recap').click()
+  await expect(page.locator('.recap')).toHaveCount(0)
+
+  // On a wide window the notes are beside the book, as on a tablet.
+  await expect(page.getByRole('complementary', { name: 'Notes' })).toContainText('paragraph 40')
+  await page.getByRole('button', { name: 'Hide notes panel' }).click()
+  await expect(page.getByRole('complementary')).toHaveCount(0)
+
+  await page.getByRole('button', { name: /^Page \d+ of/ }).press('Enter')
+  await page.getByLabel('Page number').fill('1')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => visible(page)).toContain('First paragraph 1,')
+  await expect.poll(() => where(page)).toMatch(/^Page 1 of/)
+
+  await tool(page, 'Style')
+  await page.getByLabel('Side margin').fill('4')
+  await page.getByLabel('Custom style for this book').check()
+  await page.getByLabel('Font size').fill('130')
+  await page.getByLabel('Top margin').fill('80')
+  await expect(page.getByLabel('Bottom margin')).toHaveValue('80') // linked, as on Android
+  await page.getByLabel('Show footer').uncheck()
+  const stored = (key: string) => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key)
+  expect(await stored('vayana.reader')).toEqual({ notesOpen: false, margin: 4, top: 80, bottom: 80, showFooter: false })
+  expect((await stored('vayana.reader.books')).b).toMatchObject({ own: true, fontSize: 130, margin: 4 })
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: /^Page \d+ of/ })).toHaveCount(0)
+  await tool(page, 'Style')
+  await page.getByLabel('Custom style for this book').uncheck()
+  await expect(page.getByLabel('Font size')).toHaveValue('100')
 })
 
 test('a file that is missing, or is no book, says so', async ({ context }) => {
@@ -214,7 +266,7 @@ test('a file that is missing, or is no book, says so', async ({ context }) => {
   await expect(page.getByRole('alert')).not.toBeEmpty()
   missing = false
   await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled()
+  await ready(page)
   await page.evaluate(() => { location.hash = '#/read/text' })
   await expect(page.getByRole('alert')).toContainText('not an EPUB or a PDF')
   await page.evaluate(() => { location.hash = '#/read/mobi' })

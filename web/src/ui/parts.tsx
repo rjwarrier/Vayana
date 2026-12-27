@@ -254,9 +254,10 @@ export function Opener({ label, name, title, danger, children }: {
 }
 
 /** Lets the user keep [content] as a file. */
-export function saveFile(name: string, type: string, content: string): void {
+export const saveFile = (name: string, type: string, content: string) => saveBlob(name, new Blob([content], { type }))
+export function saveBlob(name: string, content: Blob): void {
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([content], { type }))
+  link.href = URL.createObjectURL(content)
   link.download = name
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000)

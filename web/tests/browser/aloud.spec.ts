@@ -1,7 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { FakeGitHub } from '../fake-github.ts'
 import { epub } from './books.ts'
-import { openLibrary, publish, upload } from './connected.ts'
+import { openLibrary, publish, upload, ready, tool } from './connected.ts'
 
 let fake: FakeGitHub
 let port: string
@@ -36,7 +36,7 @@ async function read(context: BrowserContext, voices: [name: string, lang: string
     const list = voices.map(([name, lang, localService]) => ({ name, lang, localService, voiceURI: name }))
   }, voices))
   await page.evaluate(() => { location.hash = '/read/b' })
-  await expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled({ timeout: 15_000 })
+  await ready(page)
   await page.waitForTimeout(300)
   return page
 }
@@ -44,7 +44,7 @@ const said = (page: Page) => page.evaluate(() => (window as unknown as Voices).s
 const last = (page: Page) => page.evaluate(() => (window as unknown as Voices).said.at(-1))
 const finish = (page: Page) => page.evaluate(() => (window as unknown as Voices).finish())
 const bar = (page: Page) => page.getByRole('group', { name: 'Read aloud' })
-const start = (page: Page) => page.getByRole('button', { name: 'Read aloud' }).click()
+const start = (page: Page) => tool(page, 'Read aloud')
 
 test('reads on into the next chapter, marks the sentence, pauses and changes speed', async ({ context }) => {
   const page = await read(context, [['Cloud', 'en-US', false], ['Own', 'en-GB', true], ['Other', 'de-DE', true]])
@@ -81,6 +81,7 @@ test('a voice that needs the internet is only used when it is chosen, and kept',
   await bar(page).getByRole('button', { name: 'Play' }).click()
   await expect.poll(() => last(page)).toMatchObject({ text: 'First sentence.', voice: 'Cloud' })
   // Going elsewhere in the book ends the reading.
+  await tool(page, 'Progress')
   await page.getByRole('slider').press('End')
   await expect(bar(page)).toHaveCount(0)
 })

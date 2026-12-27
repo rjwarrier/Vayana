@@ -7,11 +7,12 @@ import { canStart, desk, deskFormat, DeskFormats, inOrder, readingWeek, sessions
 import { dueHighlights, reviewable, savedReviews } from '../library/highlights.ts'
 import { dueCards } from '../library/words.ts'
 import { text } from '../text.ts'
-import { Chosen } from './book.tsx'
+import { Chosen, planText } from './book.tsx'
 import { BookList, Cover, useLibrary } from './books.tsx'
 import { LogSession } from './log.tsx'
 import { clock, Icon, Opener, Page, Progress, Search, Sheet, useMedia } from './parts.tsx'
 import { bookLink, readLink } from './router.ts'
+import { RunningTimer } from './timer.tsx'
 
 const words = text.desk
 const ChartKey = 'vayana.chart'
@@ -166,6 +167,8 @@ type Open = (book: Book, sheet: 'menu' | 'log') => void
 
 /** The whole card does the one thing that is likely wanted. The rest is in its menu. */
 function DeskCard({ book, onOpen }: { book: Book; onOpen: Open }) {
+  const { view } = useLibrary()
+  const finishBy = view.finishBy.get(book.id)
   const percent = shownPercent(book)
   const title = titleOf(book)
   const main = (label: string, href?: string) => {
@@ -184,6 +187,7 @@ function DeskCard({ book, onOpen }: { book: Book; onOpen: Open }) {
           <b>{book.format === 'PHYSICAL' && book.pages > 0 ? words.pages(Math.floor(book.pages * percent), book.pages) : words.read(text.percent(percent))}</b>
         </p>
         <Progress fraction={percent} />
+        {finishBy && <p class="hint">{planText(book, finishBy, view.finishedFrom)}</p>}
         {canOpen(book) ? main(words.continue, readLink(book.id))
           : sends.has('log') && isOffline(book) ? main(book.format === 'AUDIOBOOK' ? words.logListening : words.log)
             : main(words.details, bookLink(book.id))}
@@ -286,6 +290,7 @@ export function DeskPage() {
     <Page title={text.nav.desk} class="desk" tools={(
       <a class="tool" href="#/search" aria-label={text.bookList.search} title={text.bookList.search}><Icon path="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20" /></a>
     )}>
+      <RunningTimer />
       {wide ? (
         <div class={today || reading ? 'columns' : undefined}>
           <div>{books}{news}</div>

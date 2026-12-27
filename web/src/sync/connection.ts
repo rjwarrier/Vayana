@@ -8,6 +8,7 @@ import type { SavedConnection, Store } from '../store/db.ts'
 import { text } from '../text.ts'
 import { checkRepository, GitHub, GitHubError, type Repository } from './github.ts'
 import { syncLibrary, type Library } from './library.ts'
+import type { OnStep } from './pull.ts'
 import { isRecord, type JsonRecord } from './snapshot.ts'
 
 const TokenAad = 'vayana.web.token.v1'
@@ -92,7 +93,7 @@ export interface ConnectRequest {
 
 /** Checks everything, downloads the library and only then remembers the connection. After a failure nothing is kept. */
 export async function connect(
-  store: Store, request: ConnectRequest, api?: string,
+  store: Store, request: ConnectRequest, api?: string, onStep?: OnStep,
 ): Promise<{ session: Session; library: Library }> {
   const { repository, passphrase, keepUnlocked } = request
   const deviceName = checkDeviceName(request.deviceName)
@@ -108,7 +109,7 @@ export async function connect(
   }
   await store.useRepository(github.id)
   try {
-    const library = (await syncLibrary(store, github, null))!
+    const library = (await syncLibrary(store, github, null, undefined, onStep))!
     await checkPassphrase(github, library, passphrase)
     const connection: SavedConnection = {
       owner: repository.owner,

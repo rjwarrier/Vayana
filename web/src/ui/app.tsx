@@ -6,6 +6,7 @@ import { onLanguage, startLanguage } from '../language.ts'
 import { startOffline } from '../offline.ts'
 import type { Library } from '../sync/library.ts'
 import { text } from '../text.ts'
+import { applyTheme } from '../theme.ts'
 import { ConnectScreen, UnlockScreen } from './connect.tsx'
 import { LibraryScreen } from './library.tsx'
 import { Screen } from './parts.tsx'
@@ -88,5 +89,6 @@ function App({ api }: { api?: string }) {
 }
 
 export function start(root: HTMLElement, api?: string): void {
+  applyTheme()
   void startLanguage().then(() => render(<App api={api} />, root))
 }

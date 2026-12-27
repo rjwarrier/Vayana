@@ -4,7 +4,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { assetPath, decryptAsset, passphraseKey, type AssetReference } from '../../src/crypto/envelope.ts'
 import { FakeGitHub } from '../fake-github.ts'
 import { pdf, png, zip } from './books.ts'
-import { openLibrary, passphrase, publish, upload } from './connected.ts'
+import { openLibrary, passphrase, publish, upload, ready } from './connected.ts'
 
 let fake: FakeGitHub
 let port: string
@@ -78,7 +78,7 @@ test('adds an EPUB with corrected details, and it can be read at once', async ({
   expect((await content(record.fileAsset)).equals(book)).toBe(true)
   expect((await content(record.coverAsset)).equals(cover)).toBe(true)
   await tab.getByRole('link', { name: 'Read', exact: true }).click()
-  await expect(tab.getByRole('button', { name: 'Contents' })).toBeEnabled(Soon)
+  await ready(tab)
 })
 
 test('PDFs: the first page is the cover, and one with a password is named after its file', async ({ context }) => {

@@ -11,6 +11,8 @@ interface FoliateView extends HTMLElement {
 
 const TapMillis = 500
 const TapPixels = 12
+/** So long a tap in the middle waits, as it may be the first half of a double click that selects a word. */
+const DoubleMillis = 300
 const SwipePixels = 50
 /** Wheel events closer together than this are one movement: a trackpad sends dozens for each. */
 const WheelPauseMillis = 150
@@ -54,9 +56,10 @@ export function createInput(emit: (type: 'action' | 'externalLink', payload: unk
       const frameLeft = doc.defaultView?.frameElement?.getBoundingClientRect().left ?? 0
       const across = (event.clientX + (doc === document ? 0 : frameLeft)) / innerWidth
       // The engine reports a tap on a highlight from its own click listener, which may run after this one.
+      const middle = across >= 1 / 3 && across <= 2 / 3
       setTimeout(() => {
-        if (!markTapped) act(across < 1 / 3 ? 'left' : across > 2 / 3 ? 'right' : 'bars')
-      })
+        if (!markTapped && !(middle && selected())) act(middle ? 'bars' : across < 1 / 3 ? 'left' : 'right')
+      }, middle ? DoubleMillis : 0)
     })
 
     doc.addEventListener('wheel', event => {
