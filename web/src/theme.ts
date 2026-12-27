@@ -59,13 +59,14 @@ export function dateStyle(): DateStyle {
   const saved = localStorage.getItem(DatesKey) ?? syncedDates
   return DateStyles.find(style => style === saved) ?? 'SYSTEM'
 }
-calm.addEventListener('change', () => { document.documentElement.dataset.motion = appMotion() })
 export function appIcon(): AppColor {
   const saved = localStorage.getItem(IconKey)
   return AppColors.find(color => color === saved) ?? 'teal'
 }
-/** Drawn by scripts/icons.mjs. Teal is in index.html, and has no colour in its name. */
-/** Not in a folder named icons: many Apache hosts serve their own pictures at that address. */
+/**
+ * Drawn by scripts/icons.mjs. Teal is in index.html, and has no colour in its name. Not in a folder named icons: many
+ * Apache hosts serve their own pictures at that address.
+ */
 export const iconFile = (color: AppColor, end = '.svg') => `${import.meta.env.BASE_URL}app-icons/icon${color === 'teal' ? '' : `-${color}`}${end}`
 /** A colour of style.css as it is now, for where styles do not reach. */
 export function shownColor(name: 'page' | 'ink' | 'soft-ink' | 'panel' | 'accent', scheme = ''): string {
@@ -112,9 +113,14 @@ export const setTheme = (theme: AppTheme) => keep(Key, theme)
 export const setColor = (color: AppColor) => keep(ColorKey, color)
 function keep(key: string, value: string): void {
   localStorage.setItem(key, value)
+  readTheme()
+}
+/** Once what is stored has changed, or been cleared. */
+export function readTheme(): void {
   applyTheme()
   for (const listener of listeners) listener()
 }
+calm.addEventListener('change', readTheme)
 
 /** What is chosen, on every part of the page that shows it. */
 const chosenNow = () => [appTheme(), appColor(), appIcon(), appMotion(), appFont(), textSize(), menuLabels(), dateStyle()] as const

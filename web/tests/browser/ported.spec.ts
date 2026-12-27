@@ -303,7 +303,7 @@ test('the icon of the installed app can be chosen, for one and the same app', as
 })
 
 test('screens move to the side of their tab, and a cover goes along to the page of its book', async ({ context }) => {
-  const page = await library(context, [base])
+  const page = await library(context, [{ ...base, readingDisposition: 'READING', readingPercent: 0.4, lastReadAt: 5 }])
   /** What moves right after [path] was opened. */
   const moving = async (path: string) => {
     const found = await page.evaluate(path => new Promise<string[]>(resolve => {
@@ -323,6 +323,12 @@ test('screens move to the side of their tab, and a cover goes along to the page 
   const book = (await page.locator('main a[href^="#/book/"], main a[href^="#/read/"]').first().getAttribute('href'))!.replace(/^#.(read|book)/, '/book')
   await moving('/books')
   expect((await moving(book)).map(one => one.split(' ')[0])).toEqual(['cover'])
+  // On its way back nothing cuts it off, as the edges of its card otherwise do.
+  expect(await page.evaluate(() => new Promise(resolve => {
+    addEventListener('hashchange', () => requestAnimationFrame(() => resolve(getComputedStyle(document.querySelector('.desk-cards li')!).contentVisibility)), { once: true })
+    location.hash = '/'
+  }))).toBe('visible')
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.desk-cards li')!).contentVisibility)).toBe('auto')
 
   await to(page, '/settings/theme')
   const chosen = page.getByRole('group', { name: 'Animations' })
@@ -460,4 +466,33 @@ test('taps at the sides can be turned off, the page can be darker, and selecting
   await page.waitForTimeout(500)
   await mark(13, 40)
   await expect(page.locator('aside blockquote')).toHaveText(['travellers saw the lightho'])
+})
+
+test('page turns slide only while the app is animated, and all choices go with the library', async ({ context }) => {
+  const page = await library(context, [{ ...base, fileAsset: await file() }], {}, true)
+  const slides = () => page.evaluate(() => [...document.querySelectorAll('iframe')].flatMap(({ contentDocument }) =>
+    [...contentDocument!.querySelectorAll('foliate-view')].flatMap(view => [...(view as any).renderer.getAttributeNames()])).includes('animated'))
+  await read(page)
+  expect(await slides()).toBe(true)
+  await page.evaluate(() => { location.hash = '/settings/theme' })
+  await page.getByRole('group', { name: 'Animations' }).getByRole('button', { name: 'Off' }).click()
+  await press(page, 'Dark')
+  await read(page)
+  expect(await slides()).toBe(false)
+  await to(page, '/settings/connection')
+  await press(page, 'Disconnect')
+  await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click()
+  await expect(page.getByText('Setup file from Android')).toBeVisible()
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme')
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'full')
+})
+
+test('the tools fit on a small phone with large text', async ({ context }) => {
+  const page = await library(context, [{ ...base, fileAsset: await file() }])
+  await page.setViewportSize({ width: 320, height: 640 })
+  await to(page, '/settings/theme')
+  await press(page, 'Larger')
+  await read(page)
+  await tool(page, 'Style')
+  expect(await page.locator('dialog.tools').evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)).toBe(0)
 })

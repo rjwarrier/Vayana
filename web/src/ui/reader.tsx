@@ -21,7 +21,7 @@ import type { Session } from '../sync/connection.ts'
 import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
 import { readingPresets } from '../library/plans.ts'
-import { useDark } from '../theme.ts'
+import { useDark, useTheme } from '../theme.ts'
 import { text } from '../text.ts'
 import { useLibrary } from './books.tsx'
 import { Lookup } from './lookup.tsx'
@@ -133,7 +133,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   const settings = useMemo(() => readerSettings(library.settings, { ...own, ...ofBook }), [library.settings, own, ofBook])
   const colors = pageColors(settings.theme, useDark())
   const wide = useMedia('(min-width: 60rem) and (orientation: landscape)') && settings.notesBeside
-  const slide = !useMedia('(prefers-reduced-motion: reduce)') && settings.slide
+  const slide = useTheme()[3] === 'full' && settings.slide
   const notes = useMemo(() => view.notes.filter(note => note.bookId === book.id && !(note.type === 'NOTE' && note.color === 'journal'))
     .sort((a, b) => a.createdAt - b.createdAt), [view, book.id])
   const marks = useMemo(() => notes.filter(note => note.type !== 'BOOKMARK').map(toMark), [notes])

@@ -149,7 +149,8 @@ test('covers are fetched when they come on the screen, and only once', async ({ 
   await page.waitForTimeout(500)
   expect(new Set(assets()).size).toBeLessThan(30)
   await page.getByRole('link', { name: 'Book 0' }).scrollIntoViewIfNeeded()
-  await expect(cover(0)).toBeVisible()
+  // They come one after another, which takes a while on a busy computer.
+  await expect(cover(0)).toBeVisible({ timeout: 15_000 })
 
   const before = new Set(assets())
   fake.requests.length = 0

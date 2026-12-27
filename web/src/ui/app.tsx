@@ -6,7 +6,7 @@ import { onLanguage, startLanguage } from '../language.ts'
 import { startOffline } from '../offline.ts'
 import type { Library } from '../sync/library.ts'
 import { text } from '../text.ts'
-import { applyTheme } from '../theme.ts'
+import { applyTheme, readTheme } from '../theme.ts'
 import { ConnectScreen, UnlockScreen } from './connect.tsx'
 import { readFontsAgain } from './fonts.ts'
 import { LibraryScreen } from './library.tsx'
@@ -57,6 +57,7 @@ function App({ api }: { api?: string }) {
   async function disconnect() {
     await store.current!.wipe()
     localStorage.clear()
+    readTheme()
     void readFontsAgain(store.current!)
     history.replaceState(null, '', location.pathname + location.search)
     tellOtherTabs()

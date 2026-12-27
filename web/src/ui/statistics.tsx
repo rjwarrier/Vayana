@@ -3,13 +3,13 @@ import { topLookups } from '../library/lookups.ts'
 import { breakdown, DayParts, Periods, periodStats, summarize, yearInBooks, yearReview, type Breakdown, type Period } from '../library/statistics.ts'
 import { text } from '../text.ts'
 import { BookList, useLibrary } from './books.tsx'
-import { Page, Progress, Select, weekday } from './parts.tsx'
+import { dates, Page, Progress, Select, weekday } from './parts.tsx'
 import { bookLink } from './router.ts'
 
 const words = text.statistics
 
-const dayAndMonth = (date: Date) => date.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
-const monthAndYear = (date: Date) => date.toLocaleDateString([], { month: 'short', year: 'numeric' })
+const dayAndMonth = dates({ weekday: 'short', day: 'numeric', month: 'short' })
+const monthAndYear = dates({ month: 'short', year: 'numeric' })
 interface Bar { name: string; short: string; value: number; future?: boolean }
 
 /** The bars are a picture of the table under them, which holds every number. */

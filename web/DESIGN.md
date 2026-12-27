@@ -510,6 +510,8 @@ The icon of the installed app comes in the same seven colours (`vayana.icon`, ch
 
 The letters of the app (`vayana.font`), their size, the words of the menu and the form of dates are chosen under "Appearance" and stay in this browser. Dates start as they are on Android; the letters start as those of the device.
 
+Cards and rows are only drawn near the screen (`content-visibility` in `style.css`), as a library can have thousands. That cuts them off at their edges, so whatever has to reach over them, such as a cover on its way in, takes it off for that long.
+
 Motion follows Material 3 and Android's `MotionExtensions.kt`. `ui/motion.css` has the timing and all that styles can do; `ui/motion.ts` moves the new screen in (to the side of its tab, deeper, or back out), lets the cover of a book travel between a list and its page, and shows a picture of a closed dialog leaving: the dialog itself is gone at once. The new screen can be used at once: nothing waits for a movement. Animations are Full, Reduced (fades only) or Off, kept in this browser (`vayana.motion`); until one is chosen, `prefers-reduced-motion` decides.
 
 Selecting several books allows bulk shelf, tag, status and delete. A bulk action is one commit.

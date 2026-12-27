@@ -445,6 +445,11 @@ a:hover .words b { text-decoration: underline; }
 .settings .panel { min-height: 4rem; }
 [aria-pressed=true].quiet:not(.chips *) { background-color: var(--accent); color: var(--on-accent); }
 .desk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: .75rem; margin: 0; }
+/* Only drawn near the screen: nobody waits for what is far below it. The sizes are guesses until then. Not the covers: they come a hundred at a time, and scroll better without. */
+:is(.desk-cards, .rows) > li { content-visibility: auto; contain-intrinsic-block-size: auto 12rem; }
+.rows > li { contain-intrinsic-block-size: auto 6rem; }
+/* These are cut off at their edges, which the mark of the open book reaches over. So does a cover on its way in. */
+:is(.desk-cards, .rows) > li:is(:has([aria-current]), .arriving) { content-visibility: visible; }
 .desk-card { position: relative; display: flex; gap: 1rem; border-radius: 1.5rem; }
 .desk-card:hover { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
 .desk-card > .cover { flex: none; align-self: start; width: 5.5rem; }
@@ -679,7 +684,8 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
   .tools-title, .tools-row { display: flex; align-items: center; justify-content: space-between; }
   .tools-title h2 { flex: 1; margin: 0 .5rem; overflow: hidden; font-size: 1.0625rem; white-space: nowrap; text-overflow: ellipsis; }
   .tools-row { position: relative; margin-top: .25rem; }
-  .tools-row .tool { border-radius: 1rem; }
+  /* With large text they do not all fit on a small phone at their full width. */
+  .tools-row .tool { flex: 0 1 2.75rem; min-width: 0; border-radius: 1rem; }
   .tools-row > :is([aria-pressed=true], .chosen) { background: var(--accent); color: var(--page); }
   .tools .tools-row [aria-pressed=true] svg { fill: none; }
   .tools-more { position: absolute; top: 3rem; inset-inline-end: 0; z-index: 2; width: min(17rem, 100%); padding: .375rem; border-radius: 1.5rem; background: var(--page); box-shadow: 0 .5rem 2rem #0006; }

@@ -12,13 +12,21 @@ import { dateStyle } from '../theme.ts'
 import { farewell } from './motion.ts'
 import { goBack } from './router.ts'
 
-export const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+/** Made once: a long page has hundreds of dates, and toLocaleDateString makes a new one for each. */
+export function dates(options: Intl.DateTimeFormatOptions): (date: Date) => string {
+  const { format } = new Intl.DateTimeFormat([], options)
+  return format
+}
+const time = dates({ hour: 'numeric', minute: '2-digit' })
+const mediumDay = dates({ dateStyle: 'medium' })
+const shortMonth = dates({ month: 'short' })
+export const clock = (at: number) => time(new Date(at))
 /** As chosen in the settings: 4 Jul 2026, Jul 4, 2026 or 2026-07-04. */
 export function day(at: number): string {
   const date = new Date(at)
   const style = dateStyle()
-  if (style === 'SYSTEM') return date.toLocaleDateString([], { dateStyle: 'medium' })
-  const [year, month, of] = [date.getFullYear(), date.toLocaleDateString([], { month: 'short' }), date.getDate()]
+  if (style === 'SYSTEM') return mediumDay(date)
+  const [year, month, of] = [date.getFullYear(), shortMonth(date), date.getDate()]
   const two = (number: number) => String(number).padStart(2, '0')
   return style === 'ISO' ? `${year}-${two(date.getMonth() + 1)}-${two(of)}` : style === 'DAY_FIRST' ? `${of} ${month} ${year}` : `${month} ${of}, ${year}`
 }

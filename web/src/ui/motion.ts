@@ -44,10 +44,13 @@ export function arrive({ path: last, panes, cover }: Before, path: string, back:
   const place = target?.getBoundingClientRect()
   const shared = place && inSight(place)
   if (shared) {
-    target!.animate({
+    const item = target!.closest('li')
+    item?.classList.add('arriving')
+    const flight = target!.animate({
       transformOrigin: ['0 0', '0 0'], zIndex: [1, 1],
       transform: [`translate(${cover!.x - place.x}px, ${cover!.y - place.y}px) scale(${cover!.width / place.width}, ${cover!.height / place.height})`, 'none'],
     }, { duration: 400, easing: Spatial })
+    flight.onfinish = flight.oncancel = () => item?.classList.remove('arriving')
   }
   const tab = Tabs.indexOf(path)
   const between = tab >= 0 && Tabs.includes(last)
