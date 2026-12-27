@@ -25,7 +25,7 @@ test('the app changes its language at once, keeps it, and changes back', async (
     await page.evaluate(() => { location.hash = '/settings/language' })
     await page.locator('#language').selectOption(code)
     await expect(page.locator('html')).toHaveAttribute('lang', code)
-    for (const path of ['/', '/books', '/book/reading', '/shelves', '/notebook', '/statistics', '/year', '/highlights', '/lookups', '/words', '/settings', '/settings/connection', '/notebook/reading', '/deleted', '/add']) {
+    for (const path of ['/', '/books', '/book/reading', '/shelves', '/notebook', '/statistics', '/year', '/highlights', '/lookups', '/words', '/settings', '/settings/connection', '/settings/about', '/notebook/reading', '/deleted', '/add']) {
       await page.evaluate(path => { location.hash = path }, path)
       await expect(page.locator('h1')).toBeFocused()
       expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} in ${code}`).toBeLessThanOrEqual(320)

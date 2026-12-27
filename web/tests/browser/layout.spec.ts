@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { FakeGitHub } from '../fake-github.ts'
-import { manifestOf, openLibrary, publish } from './connected.ts'
+import { manifestOf, openLibrary, publish, upload } from './connected.ts'
 
 let fake: FakeGitHub
 let port: string
@@ -89,4 +89,57 @@ test('notes and settings open beside their lists', async ({ context }) => {
   await page.getByRole('link', { name: 'App language' }).click()
   await expect(title(page, 'App language')).toBeFocused()
   await expect(page.getByRole('link', { name: 'Storage' })).toBeVisible()
+})
+
+test('Read and Keep offline are in one row, on a phone too', async ({ context }) => {
+  await publish(fake, 'books', { books: [{ syncId: 'b', fileHash: 'h', title: 'A book', format: 'EPUB', createdAt: 1, updatedAt: 1, fileAsset: await upload(fake, Buffer.from('x')) }] })
+  const page = await openLibrary(context, port)
+  await to(page, '/book/b')
+  for (const width of [1280, 700, 390, 360]) {
+    await page.setViewportSize({ width, height: 700 })
+    // The menu takes its new place a moment after the window has its new size.
+    await expect.poll(() => page.locator('.about .actions > *').evaluateAll(buttons =>
+      new Set(buttons.map(button => button.getBoundingClientRect().top)).size), `at ${width}`).toBe(1)
+  }
+})
+
+test('one book being read leaves no hole on a wide desk', async ({ context }) => {
+  await publish(fake, 'books', { books: Array.from({ length: 12 }, (_, id) =>
+    ({ syncId: `b${id}`, fileHash: `b${id}`, title: `Book ${id}.`, format: 'EPUB', createdAt: 1, updatedAt: 1, ...id === 0 && { readingDisposition: 'READING', lastReadAt: 5 } })) })
+  const page = await openLibrary(context, port)
+  await page.setViewportSize({ width: 1800, height: 930 })
+  const added = page.locator('.added')
+  await expect(page.locator('.columns .desk-card')).toHaveCount(1)
+  const card = (await page.locator('.current').boundingBox())!
+  const news = (await added.boundingBox())!
+  expect(news.x).toBe(card.x)
+  expect(news.y - card.y - card.height).toBeLessThan(60)
+  await page.setViewportSize({ width: 390, height: 800 })
+  await expect(page.locator('.page > section h2')).toHaveText(['Today', /^Currently reading/, 'Read next', 'Recently added'])
+})
+
+test('About names the maker, the build and the other apps', async ({ context }) => {
+  const page = await openLibrary(context, port)
+  await to(page, '/settings')
+  await page.getByRole('link', { name: /^About/ }).click()
+  await expect(title(page, 'About')).toBeFocused()
+  await expect(page.getByText('From the Labs of RJ')).toBeVisible()
+  await expect(page.getByText(/^Build [0-9a-f]{7,}\+?$/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Support Dev' })).toHaveAttribute('href', 'https://www.buymeacoffee.com/ranjithj')
+  await expect(page.locator('.apps a')).toHaveCount(4)
+})
+
+test('a menu of the desk stays open while the window changes its shape', async ({ context }) => {
+  await publish(fake, 'books', { books: [{ syncId: 'b1', fileHash: 'h1', title: 'Turned', format: 'EPUB', createdAt: 1, updatedAt: 1, readingDisposition: 'READING', lastReadAt: 5 }] })
+  const page = await openLibrary(context, port)
+  const menu = page.getByRole('dialog', { name: 'Turned' })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(page.locator('.columns')).toHaveCount(1)
+  await page.locator('.desk-card .more').click()
+  await expect(menu).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 800 })
+  await expect(page.locator('.columns')).toHaveCount(0)
+  await expect(menu.getByRole('button', { name: 'Pause book' })).toBeVisible()
+  // On a phone it is at the bottom.
+  await expect.poll(async () => { const box = (await menu.boundingBox())!; return Math.round(box.y + box.height) }).toBe(800)
 })

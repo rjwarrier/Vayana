@@ -35,14 +35,17 @@ function ChooseStatus({ book }: { book: Book }) {
   )
 }
 
-function KeepOffline({ book }: { book: Book }) {
+function OpenBook({ book }: { book: Book }) {
   const { kept, keep, unkeep } = useLibrary()
   const { busy, problem, run } = useWork()
   const here = kept.has(book.file!.id)
   return (
     <>
-      <button type="button" class="quiet" disabled={busy}
-        onClick={() => void run(() => here ? unkeep([book.file!.id]) : keep(book))}>{here ? words.unkeep : words.keep}</button>
+      <div class="actions">
+        <a class="button" href={readLink(book.id)}>{words.read}</a>
+        <button type="button" class="quiet" disabled={busy}
+          onClick={() => void run(() => here ? unkeep([book.file!.id]) : keep(book))}>{here ? words.unkeep : words.keep}</button>
+      </div>
       <Status>{busy ? words.keeping : here && words.kept}</Status>
       <Problem error={problem} />
     </>
@@ -88,7 +91,7 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
         {sends.has('status') && book.fileHash && <ChooseStatus book={book} />}
         {sends.has('rating') && <ChooseRating book={book} />}
         {canOpen(book)
-          ? <><p class="actions"><a class="button" href={readLink(book.id)}>{words.read}</a></p><KeepOffline book={book} />{!sends.has('position') && <p class="hint">{words.onlyHere}</p>}</>
+          ? <><OpenBook book={book} />{!sends.has('position') && <p class="hint">{words.onlyHere}</p>}</>
           : !isOffline(book) && <p class="hint">{book.file ? words.otherFormat : words.noFile}</p>}
       </div>
       <BookTools book={book} />

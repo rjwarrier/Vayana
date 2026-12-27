@@ -476,7 +476,7 @@ A session has `startedAt`, `endedAt`, `durationSeconds`, `activeIntervals`, `boo
 2. **Books:** cover grid or list; search over title, author, series and tags; filters for status, shelf, tag and format; sorting. Books are added to the page 100 at a time as the user nears the end. `content-visibility` was tried and removed: in WebKit it made scrolling two to four times slower and covers did not load.
 3. **Book:** cover, details, progress, status, rating, shelves, sessions, highlights, Read, Keep offline.
 4. **Notes:** the books with notes, and the notes of one of them. **Statistics**, **Shelves**, **Words**, **Recently deleted**.
-5. **Settings:** a list of groups: connection, language, dictionary, storage, sync log.
+5. **Settings:** a list of groups: connection, language, dictionary, storage, sync log, about (the maker, links, and the commit of the build).
 
 The layout follows the window as the app's follows the screen (`Sizes` in `library.tsx`):
 

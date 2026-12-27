@@ -16,6 +16,7 @@ import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
 import { language, Languages, setLanguage } from '../language.ts'
 import { text } from '../text.ts'
+import { About } from './about.tsx'
 import { AddOfflinePage, AddPage } from './add.tsx'
 import { BookPage } from './book.tsx'
 import { BooksPage, LibraryContext, ShelvesPage, useLibrary, type LibraryTools, type ListState } from './books.tsx'
@@ -333,6 +334,7 @@ function SettingsPage({ section, twoPanes, ...connection }: ConnectionProps & { 
     dictionary: [text.dictionary.setting, '', <Dictionary />],
     storage: [text.storage.title, '', <Storage />],
     ...syncLog().length > 0 && { log: [text.log.title, '', <Log />] },
+    about: [text.about.title, 'Vayana', <About />],
   }
   const shown = groups[section ?? ''] ? section! : 'connection'
   const [title, , inside] = groups[shown]!

@@ -236,7 +236,7 @@ Independent tasks. Do only those that are wanted.
 - [ ] Unknown paths return 404, not the app page.
 - [ ] Hostile-book test passes against the deployed build.
 - [ ] Dependency audit clean; versions locked.
-- [ ] Build commit shown in About; licences for Vayana, Foliate, pdf.js and fonts included.
+- [ ] Build commit shown in About (done); licences for Vayana, Foliate, pdf.js and fonts included.
 - [ ] User guide: creating a separate token, unlocking, what is and is not encrypted, removing access.
 - [ ] `docs/GITHUB_SYNC_SETUP.md` and `docs/FEATURES.md` mention the web app.
 - [ ] A way back: the previous build can be redeployed at once.

@@ -89,6 +89,14 @@ const Same: Record<string, string> = {
   'words.others': 'vocabulary_export_other_words', 'book.log': 'physical_manual_add', 'book.logFields.hours': 'physical_manual_hours',
   'book.logFields.minutes': 'physical_manual_minutes', 'book.logFields.startPage': 'physical_manual_start_page',
   'book.logFields.endPage': 'physical_timer_end_page', 'book.logMoves': 'physical_manual_update_progress',
+  'about.title': 'settings_about_section_title', 'about.tagline': 'app_tagline',
+  'about.credit': 'about_credit',
+  'about.source': 'about_link_source', 'about.guide': 'about_link_guide',
+  'about.releases': 'about_link_releases', 'about.support': 'about_support_dev',
+  'about.share': 'about_share', 'about.shareText': 'about_share_text',
+  'about.otherApps': 'about_other_apps', 'about.apps.ultra.1': 'about_app_ultra_tagline',
+  'about.apps.yaja.1': 'about_app_yaja_tagline', 'about.apps.yata.1': 'about_app_yata_tagline',
+  'about.apps.assetrack.1': 'about_app_assetrack_tagline',
   'tryAgain': 'gutenberg_retry', 'disconnect.cancel': 'library_edit_metadata_cancel',
 }
 const Codes = ['de', 'es', 'fr', 'it', 'ml', 'pt', 'ru', 'ta']

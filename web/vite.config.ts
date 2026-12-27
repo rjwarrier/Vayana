@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { request } from 'node:http'
@@ -60,10 +61,20 @@ const fakeGitHub: Plugin = {
   },
 }
 
+/** For the About page. Marked when the build has changes that no commit holds. */
+function commit(): string {
+  try {
+    return execFileSync('git', ['describe', '--always', '--exclude=*', '--dirty=+'], { encoding: 'utf8' }).trim()
+  } catch {
+    return 'unknown' // built from a copy without its history
+  }
+}
+
 /** `--mode test` adds the page the browser tests drive. It is never part of a release. */
 export default defineConfig(({ mode }) => ({
   appType: 'mpa', // unknown paths must be 404: the engine probes /page-cache/ and /ocr/
   plugins: [headersFile, serviceWorker, mode === 'test' && fakeGitHub],
+  define: { __COMMIT__: JSON.stringify(commit()) },
   build: {
     target: 'es2023',
     // The first with light-dark(). For older ones it is rewritten in a way that ignores the theme of the reader.

@@ -10,7 +10,7 @@ import { text } from '../text.ts'
 import { Chosen } from './book.tsx'
 import { BookList, Cover, useLibrary } from './books.tsx'
 import { LogSession } from './log.tsx'
-import { clock, Icon, Opener, Page, Progress, Search, Sheet } from './parts.tsx'
+import { clock, Icon, Opener, Page, Progress, Search, Sheet, useMedia } from './parts.tsx'
 import { bookLink, readLink } from './router.ts'
 
 const words = text.desk
@@ -128,6 +128,8 @@ function CardMenu({ book, onLog, onDone }: { book: Book; onLog: () => void; onDo
     change([{ kind: 'status', at: stampFor(book), book: book.id, hash: book.fileHash, status: Chosen[status] }])
     onDone()
   }
+  const action = (label: string, icon: string, onClick: () => void) =>
+    <li><button type="button" onClick={onClick}><Icon path={icon} />{label}</button></li>
   if (finishing) return (
     <>
       <p>{words.finishConfirm}</p>
@@ -139,28 +141,37 @@ function CardMenu({ book, onLog, onDone }: { book: Book; onLog: () => void; onDo
   )
   return (
     <ul class="menu">
-      <li><a href={bookLink(book.id)}>{words.details}</a></li>
-      {sends.has('log') && isOffline(book) && <li><button type="button" onClick={onLog}>{words.log}</button></li>}
+      <li><a href={bookLink(book.id)}><Icon path={Icons.details} />{words.details}</a></li>
+      {sends.has('log') && isOffline(book) && action(words.log, Icons.log, onLog)}
       {sends.has('status') && book.fileHash && (
         <>
-          <li><button type="button" onClick={() => set('notReading')}>{text.status.notReading}</button></li>
-          <li><button type="button" onClick={() => set('paused')}>{words.pause}</button></li>
-          <li><button type="button" onClick={() => setFinishing(true)}>{words.finish}</button></li>
+          {action(text.status.notReading, Icons.notReading, () => set('notReading'))}
+          {action(words.pause, Icons.pause, () => set('paused'))}
+          {action(words.finish, Icons.finish, () => setFinishing(true))}
         </>
       )}
     </ul>
   )
 }
 
+const Icons = {
+  details: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8v.01',
+  log: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2',
+  notReading: 'M7 4h10v16l-5-4-5 4zM10 8l4 4M14 8l-4 4',
+  pause: 'M9 5v14M15 5v14',
+  finish: 'M5 12.5l4.5 4.5L19 7.5',
+}
+
+type Open = (book: Book, sheet: 'menu' | 'log') => void
+
 /** The whole card does the one thing that is likely wanted. The rest is in its menu. */
-function DeskCard({ book }: { book: Book }) {
-  const [open, setOpen] = useState<'menu' | 'log' | null>(null)
+function DeskCard({ book, onOpen }: { book: Book; onOpen: Open }) {
   const percent = shownPercent(book)
   const title = titleOf(book)
   const main = (label: string, href?: string) => {
     const name = `${label}: ${title}`
     return href ? <a class="button small main" href={href} aria-label={name}>{label}</a>
-      : <button type="button" class="small main" aria-label={name} onClick={() => setOpen('log')}>{label}</button>
+      : <button type="button" class="small main" aria-label={name} onClick={() => onOpen(book, 'log')}>{label}</button>
   }
   return (
     <li class={`panel desk-card ${deskFormat(book)}`}>
@@ -177,11 +188,9 @@ function DeskCard({ book }: { book: Book }) {
           : sends.has('log') && isOffline(book) ? main(book.format === 'AUDIOBOOK' ? words.logListening : words.log)
             : main(words.details, bookLink(book.id))}
       </div>
-      <button type="button" class="tool more" aria-label={words.more(title)} title={words.more(title)} onClick={() => setOpen('menu')}>
+      <button type="button" class="tool more" aria-label={words.more(title)} title={words.more(title)} onClick={() => onOpen(book, 'menu')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v.01M12 12v.01M12 19v.01" /></svg>
       </button>
-      {open === 'menu' && <Sheet title={title} onClose={() => setOpen(null)}><CardMenu book={book} onLog={() => setOpen('log')} onDone={() => setOpen(null)} /></Sheet>}
-      {open === 'log' && <Sheet title={text.book.log} onClose={() => setOpen(null)}><LogSession book={book} onDone={() => setOpen(null)} /></Sheet>}
     </li>
   )
 }
@@ -200,7 +209,7 @@ function ChooseBook({ books, onDone }: { books: Book[]; onDone: () => void }) {
             <button type="button" onClick={() => {
               change([{ kind: 'status', at: stampFor(book), book: book.id, hash: book.fileHash, status: Chosen.reading }])
               onDone()
-            }}>{titleOf(book)}{book.author && <span class="hint under">{book.author}</span>}</button>
+            }}><Cover book={book} /><span>{titleOf(book)}{book.author && <span class="hint under">{book.author}</span>}</span></button>
           </li>
         ))}
       </ul>
@@ -208,7 +217,7 @@ function ChooseBook({ books, onDone }: { books: Book[]; onDone: () => void }) {
   )
 }
 
-function Current({ books }: { books: Book[] }) {
+function Current({ books, onOpen }: { books: Book[]; onOpen: Open }) {
   const { view } = useLibrary()
   // A card stays where it is while this page is open, also when another device reads on.
   const order = useRef<string[]>([])
@@ -232,7 +241,7 @@ function Current({ books }: { books: Book[] }) {
         </div>
       )}
       {cards.length === 0 ? <div class="panel"><h3>{words.empty}</h3><p>{words.emptyHint}</p><p><a href="#/books">{words.openLibrary}</a></p></div>
-        : <ul class="desk-cards">{cards.filter(book => !filter || deskFormat(book) === filter).map(book => <DeskCard key={book.id} book={book} />)}</ul>}
+        : <ul class="desk-cards">{cards.filter(book => !filter || deskFormat(book) === filter).map(book => <DeskCard key={book.id} book={book} onOpen={onOpen} />)}</ul>}
     </section>
   )
 }
@@ -256,20 +265,39 @@ function Next({ next, suggestions }: { next: Book[]; suggestions: Book[] }) {
 
 export function DeskPage() {
   const { view } = useLibrary()
+  // Each column is as long as what is in it: one book being read leaves no hole beside a long day.
+  const wide = useMedia('(min-width: 58.5rem) and (orientation: landscape)')
+  // Kept here, not in its card: turning a tablet moves the cards, and what was typed must outlive that.
+  const [open, setOpen] = useState<{ book: Book; sheet: 'menu' | 'log' } | null>(null)
+  const close = () => setOpen(null)
   const { current, next, suggestions } = useMemo(() => desk(view), [view])
   const added = useMemo(() => recentlyAdded(view, 12), [view])
   if (view.books.length === 0) return <Page title={text.nav.desk}><p>{text.home.empty}</p></Page>
+  const today = view.desk.today && <Today />
+  const books = <Current books={current} onOpen={(book, sheet) => setOpen({ book, sheet })} />
+  const reading = view.desk.next && <Next next={next} suggestions={suggestions} />
+  const news = (
+    <section class="added">
+      <h2>{text.home.added}</h2>
+      <BookList books={added} />
+    </section>
+  )
   return (
     <Page title={text.nav.desk} class="desk" tools={(
       <a class="tool" href="#/search" aria-label={text.bookList.search} title={text.bookList.search}><Icon path="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20" /></a>
     )}>
-      {view.desk.today && <Today />}
-      <Current books={current} />
-      {view.desk.next && <Next next={next} suggestions={suggestions} />}
-      <section class="added">
-        <h2>{text.home.added}</h2>
-        <BookList books={added} />
-      </section>
+      {wide ? (
+        <div class={today || reading ? 'columns' : undefined}>
+          <div>{books}{news}</div>
+          {(today || reading) && <div>{today}{reading}</div>}
+        </div>
+      ) : <>{today}{books}{reading}{news}</>}
+      {open?.sheet === 'menu' && (
+        <Sheet key="menu" title={titleOf(open.book)} lead={<Cover book={open.book} />} hint={open.book.author} onClose={close}>
+          <CardMenu book={open.book} onLog={() => setOpen({ ...open, sheet: 'log' })} onDone={close} />
+        </Sheet>
+      )}
+      {open?.sheet === 'log' && <Sheet key="log" title={text.book.log} onClose={close}><LogSession book={open.book} onDone={close} /></Sheet>}
     </Page>
   )
 }

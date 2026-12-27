@@ -95,7 +95,7 @@ for (const scheme of ['light', 'dark'] as const) {
     })
     for (const width of [1280, 1000, 320]) {
       await page.setViewportSize({ width, height: 700 })
-      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/statistics', '/year', '/highlights', '/lookups', '/words', '/settings', '/settings/connection', '/settings/storage', '/notebook/b', '/deleted', '/add', '/add/offline', '/book/p', '/book/none']) {
+      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/statistics', '/year', '/highlights', '/lookups', '/words', '/settings', '/settings/connection', '/settings/storage', '/settings/about', '/notebook/b', '/deleted', '/add', '/add/offline', '/book/p', '/book/none']) {
         await page.evaluate(path => { location.hash = path }, path)
         await expect(page.locator('h1')).toBeFocused()
         expect(await faults(page), `${path} at ${width}`).toEqual([])

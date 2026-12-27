@@ -382,6 +382,16 @@ export const text = {
   },
   sync: { now: 'Sync now', busy: 'Syncing…', last: 'Last synced %1$s', never: 'Not synced yet' },
   state: { waiting: 'Waiting to sync', offline: 'Offline', failed: 'Not synced' },
+  about: {
+    title: 'About', tagline: 'read, undisturbed.', what: 'Your Vayana library from the Android app, in the browser.', build: 'Build',
+    credit: 'From the Labs of RJ | Vibe Coded', madeIn: 'Made in India', // Windows has no flags to draw
+    source: 'Source', guide: 'Guide', releases: 'Releases', support: 'Support Dev', share: 'Share Vayana',
+    shareText: 'Vayana is a calm Android reader for books, notes, highlights, vocabulary, and reading progress — check it out!',
+    otherApps: 'Other apps by the developer',
+    apps: {
+      ultra: ['Ultra', 'Smart reminders'], yaja: ['yaja', 'Journaling app'], yata: ['yata', 'Task manager'], assetrack: ['Assetrack', 'Track your assets'],
+    },
+  },
   log: {
     title: 'What was synced', received: 'Brought changes from your other devices.',
     sent: (count: number) => count === 1 ? 'Sent 1 change.' : `Sent ${count.toLocaleString()} changes.`,

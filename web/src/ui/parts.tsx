@@ -186,9 +186,9 @@ export const Status = ({ children }: { children: ComponentChildren }) => <p clas
 export const NewTabLink = ({ href, children }: { href: string; children: ComponentChildren }) =>
   <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
 
-/** A dialog that is open for as long as it is drawn. [side]: along the edge of the window, for long lists. */
-export function Sheet({ title, side = false, onClose, children }: {
-  title: string; side?: boolean; onClose: () => void; children: ComponentChildren
+/** A dialog that is open for as long as it is drawn. [side]: along the edge of the window, for long lists. [lead] and [hint] say what it is about. */
+export function Sheet({ title, lead, hint, side = false, onClose, children }: {
+  title: string; lead?: ComponentChildren; hint?: string | null; side?: boolean; onClose: () => void; children: ComponentChildren
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
@@ -205,8 +205,12 @@ export function Sheet({ title, side = false, onClose, children }: {
       onClick={event => { if (event.target === dialog.current) onClose() }}>
       <div class="sheet">
         <div class="sheet-title">
-          <h2 id="sheet-title">{title}</h2>
-          <button type="button" class="quiet" onClick={onClose}>{text.reader.close}</button>
+          {lead}
+          <div>
+            <h2 id="sheet-title">{title}</h2>
+            {hint && <p class="hint">{hint}</p>}
+          </div>
+          <button type="button" class="tool" aria-label={text.reader.close} title={text.reader.close} onClick={onClose}><Icon path="M6 6l12 12M18 6 6 18" /></button>
         </div>
         {children}
       </div>
