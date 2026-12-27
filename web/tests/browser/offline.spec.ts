@@ -1,0 +1,122 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, test, type BrowserContext, type BrowserType, type Page } from '@playwright/test'
+import { preview, type PreviewServer } from 'vite'
+import { FakeGitHub } from '../fake-github.ts'
+import { epub, hostileBook, pdf } from './books.ts'
+import { passphrase, publish, setupFile, upload } from './connected.ts'
+
+// A server of its own, so that it can be switched off and can publish a new version of the app.
+let folder: string
+let server: PreviewServer
+let address: string
+let fake: FakeGitHub
+let context: BrowserContext
+
+test.beforeEach(async ({ playwright, browserName }) => {
+  folder = await mkdtemp(join(tmpdir(), 'vayana-'))
+  await cp('dist-test', join(folder, 'site'), { recursive: true })
+  fake = new FakeGitHub()
+  const github = new URL(await fake.start()).port
+  server = await preview({
+    mode: 'test', logLevel: 'silent', build: { outDir: join(folder, 'site') },
+    preview: { port: 20_000 + Math.floor(Math.random() * 20_000), strictPort: false },
+  })
+  address = `${server.resolvedUrls!.local[0]}tests/browser/app.html?${github}`
+  context = await launch(playwright[browserName], browserName)
+})
+test.afterEach(async () => {
+  await context.close()
+  await stop()
+  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+})
+
+const launch = (type: BrowserType, name: string) => type.launchPersistentContext(join(folder, 'profile'), {
+  viewport: { width: 1000, height: 700 }, serviceWorkers: 'allow',
+  executablePath: name === 'firefox' ? process.env.FIREFOX_EXE : undefined,
+})
+async function stop() {
+  fake.stop()
+  const { httpServer } = server
+  if ('closeAllConnections' in httpServer) httpServer.closeAllConnections()
+  await server.close().catch(() => undefined)
+}
+async function connect(): Promise<Page> {
+  const page = await context.newPage()
+  await page.goto(address)
+  await page.getByLabel('Setup file from Android').setInputFiles(setupFile)
+  await page.getByLabel('Sync passphrase').fill(passphrase)
+  await page.getByLabel('Keep this browser unlocked').check()
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible({ timeout: 15_000 })
+  return page
+}
+const go = (page: Page, hash: string) => page.evaluate(hash => { location.hash = hash }, hash)
+const ready = (page: Page) => expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled({ timeout: 15_000 })
+
+test('kept books open with the network off, after a restart', async ({ playwright, browserName }) => {
+  test.setTimeout(60_000)
+  const chapter = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body><p>Read on the train.</p></body></html>'
+  await publish(fake, 'books', { books: [
+    { syncId: 'e', title: 'Kept', format: 'EPUB', createdAt: 1, fileAsset: await upload(fake, epub(['one.xhtml'], { 'one.xhtml': chapter })) },
+    { syncId: 'p', title: 'Kept PDF', format: 'PDF', createdAt: 1, fileAsset: await upload(fake, pdf(3)) },
+    { syncId: 'h', title: 'Hostile', format: 'EPUB', createdAt: 1, fileAsset: await upload(fake, hostileBook()) },
+    { syncId: 'n', title: 'Not kept', format: 'EPUB', createdAt: 1, fileAsset: await upload(fake, epub(['one.xhtml'], { 'one.xhtml': chapter + ' ' })) },
+  ] })
+  const page = await connect()
+  for (const id of ['e', 'p', 'h']) {
+    await go(page, `#/book/${id}`)
+    await page.getByRole('button', { name: 'Keep offline' }).click()
+    await expect(page.getByText('In this browser, also without a network.')).toBeVisible({ timeout: 15_000 })
+  }
+  await go(page, '#/settings')
+  await expect(page.getByText(/^3 \(/)).toBeVisible()
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+
+  await context.close()
+  await stop()
+  context = await launch(playwright[browserName], browserName)
+  const later = await context.newPage()
+  await later.goto(address)
+  await expect(later.getByText('GitHub cannot be reached.')).toBeVisible()
+
+  const section = () => later.frames().find(frame => frame.url().startsWith('blob:'))!
+  await go(later, '#/read/e')
+  await ready(later)
+  await expect(section().getByText('Read on the train.')).toBeVisible()
+  await go(later, '#/read/p')
+  await ready(later)
+  await expect(later.locator('.foot p')).toContainText('Page 1 of 3')
+  // The app's own policy comes from the kept files too.
+  await go(later, '#/read/h')
+  await ready(later)
+  expect(await later.evaluate(() => (window as unknown as { ran?: string[] }).ran ?? [])).toEqual([])
+  expect(await later.evaluate(async () => (await fetch('/reader.html')).headers.get('content-security-policy'))).toContain("script-src 'self'")
+  await go(later, '#/read/n')
+  await expect(later.getByRole('alert')).toContainText('could not be reached')
+
+  await go(later, '#/settings')
+  await later.getByRole('button', { name: 'Remove kept books' }).click()
+  await expect(later.getByText('None')).toBeVisible()
+})
+
+test('a new version waits until the user agrees', async () => {
+  const page = await connect()
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  const worker = join(folder, 'site', 'sw.js')
+  const script = await readFile(worker, 'utf8')
+  await writeFile(worker, script.replace(/const Version = '\w+'/, "const Version = 'next'"))
+  await page.evaluate(() => navigator.serviceWorker.getRegistration().then(registration => registration!.update()).then(() => undefined))
+  const caches = () => page.evaluate(() => window.caches.keys())
+  await expect(page.getByText('A new version of Vayana is ready.')).toBeVisible({ timeout: 15_000 })
+  expect(await caches()).toHaveLength(2)
+  await page.evaluate(() => { (window as unknown as { old: boolean }).old = true })
+  await page.getByRole('button', { name: 'Update now' }).click()
+  await expect.poll(() => page.evaluate(() => 'old' in window).catch(() => true)).toBe(false)
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  await expect(page.getByText('A new version of Vayana is ready.')).toHaveCount(0)
+  await expect.poll(caches).toEqual(['vayana-next'])
+})

@@ -1,10 +1,11 @@
 import type { ComponentChildren } from 'preact'
 import { useMemo } from 'preact/hooks'
-import { canOpen, isOffline, selectNotes, type Book, type Selection } from '../library/books.ts'
+import { sends } from '../flags.ts'
+import { canOpen, isOffline, selectNotes, statusOf, type Book, type Selection } from '../library/books.ts'
 import { text } from '../text.ts'
 import { Cover, StatusLine, useLibrary } from './books.tsx'
 import { Notes } from './notebook.tsx'
-import { day, Page } from './parts.tsx'
+import { day, Page, Problem, Select, Status, useWork } from './parts.tsx'
 import { readLink } from './router.ts'
 
 const words = text.book
@@ -15,6 +16,35 @@ function plain(description: string): string {
   if (!/[<&]/.test(description)) return description
   const spaced = description.replace(/<(br|\/p|\/div|\/li)\b[^>]*>/gi, '\n')
   return (new DOMParser().parseFromString(spaced, 'text/html').body.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+const Chosen = { reading: 'READING', paused: 'PAUSED', dnf: 'DNF', notReading: 'NOT_READING', finished: 'FINISHED' } as const
+
+function ChooseStatus({ book }: { book: Book }) {
+  const { view, change } = useLibrary()
+  const status = statusOf(book, view.finishedFrom)
+  const names: Record<string, string> = { ...text.status, reading: book.percent >= 1 && status !== 'reading' ? words.again : text.status.reading }
+  return (
+    <Select id="status" label={text.bookList.status} value={status}
+      options={[...status === 'notStarted' ? [status] : [], ...Object.keys(Chosen)].map((value): [string, string] => [value, names[value]!])}
+      onChange={value => change([{
+        kind: 'status', at: Math.max(Date.now(), book.changedAt + 1), book: book.id, hash: book.fileHash, status: Chosen[value as keyof typeof Chosen],
+      }])} />
+  )
+}
+
+function KeepOffline({ book }: { book: Book }) {
+  const { kept, keep, unkeep } = useLibrary()
+  const { busy, problem, run } = useWork()
+  const here = kept.has(book.file!.id)
+  return (
+    <>
+      <button type="button" class="quiet" disabled={busy}
+        onClick={() => void run(() => here ? unkeep([book.file!.id]) : keep(book))}>{here ? words.unkeep : words.keep}</button>
+      <Status>{busy ? words.keeping : here && words.kept}</Status>
+      <Problem error={problem} />
+    </>
+  )
 }
 
 export function BookPage({ book, only }: { book: Book | undefined; only: (changes: Partial<Selection>) => void }) {
@@ -51,8 +81,9 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
         {book.author && <p class="author">{book.author}</p>}
         {book.series && <p class="hint">{words.series(book.series, book.seriesNumber)}</p>}
         <p><StatusLine book={book} /></p>
+        {sends.has('status') && book.fileHash && <ChooseStatus book={book} />}
         {canOpen(book)
-          ? <><a class="button" href={readLink(book.id)}>{words.read}</a><p class="hint">{words.onlyHere}</p></>
+          ? <><p class="actions"><a class="button" href={readLink(book.id)}>{words.read}</a></p><KeepOffline book={book} />{!sends.has('position') && <p class="hint">{words.onlyHere}</p>}</>
           : !isOffline(book) && <p class="hint">{book.file ? words.otherFormat : words.noFile}</p>}
       </div>
       <dl class="panel">{facts.map(([name, value]) => value && <><dt>{name}</dt><dd>{value}</dd></>)}</dl>

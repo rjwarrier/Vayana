@@ -19,6 +19,7 @@ main { max-width: 34rem; margin-inline: auto; padding: clamp(1.5rem, 6vh, 4rem) 
 h1 { margin: 1rem 0 .5rem; font-size: 1.875rem; line-height: 1.15; text-wrap: balance; }
 h1:focus { outline: none; }
 h2 { margin: 0; font-size: 1.25rem; }
+h2 > a { display: inline-block; }
 p { margin: .5rem 0; overflow-wrap: break-word; }
 a { color: var(--accent); }
 .mark { display: block; width: 3rem; color: var(--accent); }
@@ -76,6 +77,9 @@ header { position: sticky; top: 0; z-index: 1; display: flex; align-items: cente
 header .mark { width: 2rem; }
 header .fold { stroke: var(--panel); }
 nav { display: flex; gap: .25rem; }
+.sync { margin: 0 0 0 auto; font-size: .875rem; color: var(--soft-ink); white-space: nowrap; }
+.log li { padding: .375rem 0; }
+.about .select { display: block; max-width: 16rem; margin-top: .75rem; }
 nav a {
   display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: 0 .75rem;
   border-radius: 1.375rem; color: var(--ink); text-decoration: none;
@@ -163,6 +167,11 @@ th { color: var(--soft-ink); font-weight: 600; }
 .foot { padding-bottom: env(safe-area-inset-bottom); }
 .bare .bar { opacity: 0; }
 .bare .bar:focus-within, .bare .bar:hover { opacity: 1; }
+.offer {
+  position: absolute; inset: auto 0 4.5rem; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; width: fit-content;
+  max-width: min(34rem, 100% - 2rem); margin-inline: auto; padding: .75rem 1.25rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--panel);
+}
+.offer p { flex: 1 1 14rem; margin: 0; }
 .bar h1 { flex: 1; margin: 0 .5rem; overflow: hidden; font-size: 1rem; white-space: nowrap; text-overflow: ellipsis; }
 .bar > div { flex: 1; padding: 0 .5rem; text-align: center; }
 .bar p { height: 1.25rem; margin: 0; overflow: hidden; font-size: .8125rem; line-height: 1.25rem; white-space: nowrap; text-overflow: ellipsis; color: var(--soft-ink); }
@@ -195,6 +204,8 @@ main.pages { width: 100%; max-width: none; padding: 0; overflow: hidden; }
   /* The menu moves to where a thumb reaches it. */
   header { position: fixed; inset: auto 0 0; padding: 0 0 env(safe-area-inset-bottom); }
   .brand { display: none; }
+  .sync { position: fixed; inset: .25rem .5rem auto auto; padding: .125rem .5rem; border-radius: .5rem; background: var(--panel); }
+  .sync:empty { display: none; }
   .book > h1 { font-size: 1.5rem; }
   nav { width: 100%; gap: 0; }
   nav a { flex: 1; flex-direction: column; justify-content: center; gap: .125rem; min-height: 3.5rem; padding: 0; border-radius: 0; font-size: .8125rem; }

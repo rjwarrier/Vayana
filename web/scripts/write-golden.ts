@@ -1,8 +1,13 @@
 // Writes tests/golden/from-web: files made by the web app that WebGoldenLibraryTest.kt opens with Android's own code.
 // Run with `node scripts/write-golden.ts` after changing the envelope or the zip writer.
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { encryptAsset, passphraseKey } from '../src/crypto/envelope.ts'
+import { ReadingTime } from '../src/reader/time.ts'
+import type { Change } from '../src/sync/draft.ts'
+import { GitHub } from '../src/sync/github.ts'
+import { publish } from '../src/sync/publish.ts'
 import { zipSlice } from '../src/sync/zip.ts'
+import { FakeGitHub } from '../tests/fake-github.ts'
 
 const folder = new URL('../tests/golden/from-web/', import.meta.url)
 const passphrase = 'golden-passphrase-\u263a'
@@ -13,3 +18,34 @@ await mkdir(folder, { recursive: true })
 await writeFile(new URL('asset.bin', folder), envelope)
 await writeFile(new URL('slice.zip', folder), await zipSlice(JSON.stringify({ books: [{ syncId: 'book-web', title: text }] })))
 await writeFile(new URL('about.json', folder), JSON.stringify({ passphrase, text, asset }, null, 2) + '\n')
+
+// The sample library after changes of every kind, as the web app publishes them.
+const Start = 1_800_000_000_000
+const time = new ReadingTime(Start)
+for (let minute = 1; minute <= 12; minute++) for (const second of [0, 20, 40]) {
+  if (minute !== 6) time.update(Start + minute * 60_000 + second * 1000, minute < 4 || minute > 5)
+  if (second === 0 && minute % 2 === 0) time.active(Start + minute * 60_000)
+}
+const read = time.session()!
+const at = Start + 800_000
+const change = (id: string) => ({ at, book: id, hash: `hash-${id}` })
+const changes: Change[] = [
+  { kind: 'session', at, session: { ...read, syncId: 'session-web', bookSyncId: 'reading', bookFileHash: 'hash-reading', deviceName: 'Web' } },
+  { kind: 'position', ...change('reading'), locator: 'epubcfi(/6/20!/4/2/1:0)', fraction: 0.8 },
+  { kind: 'status', ...change('paused'), status: 'READING' },
+  { kind: 'status', ...change('rated'), status: 'FINISHED' },
+  { kind: 'status', ...change('finished'), status: 'DNF' },
+  { kind: 'status', ...change('stale-progress'), status: 'FINISHED' },
+  { kind: 'status', ...change('stale-progress'), at: at + 1, status: 'READING' },
+]
+const fake = new FakeGitHub()
+const github = new GitHub({ owner: 'reader', repository: 'library', branch: 'main', token: 'golden-token-not-real' }, await fake.start())
+await publish(github, { get: async () => undefined, put: async () => undefined }, changes, 'Web', () => at)
+fake.stop()
+const published = new URL('published/', folder)
+await rm(published, { recursive: true, force: true })
+for (const [path, content] of fake.pushed[0]!.files) {
+  const file = new URL(path, published)
+  await mkdir(new URL('./', file), { recursive: true })
+  await writeFile(file, content)
+}

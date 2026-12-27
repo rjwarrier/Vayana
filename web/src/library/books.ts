@@ -4,6 +4,7 @@
  */
 import type { AssetReference } from '../crypto/envelope.ts'
 import type { Library } from '../sync/library.ts'
+import { progressStamp } from '../sync/overlay.ts'
 import { isRecord, type JsonRecord } from '../sync/snapshot.ts'
 
 export interface Book {
@@ -25,6 +26,10 @@ export interface Book {
   /** Where the user is in the book: a CFI, or something only the device that wrote it understands. */
   locator: string
   lastReadAt: number
+  /** When the place was last decided, on any device. */
+  placeAt: number
+  /** The newest time in the record. A change must be later to count. */
+  changedAt: number
   startedAt: number
   finishedAt: number
   readSeconds: number
@@ -50,7 +55,7 @@ export interface Note {
   /** Imported from Goodreads, not made by the user. */
   popular: boolean
 }
-export interface ReadingSession { id: string; bookId: string; startedAt: number; seconds: number; device: string }
+export interface ReadingSession { id: string; bookId: string; startedAt: number; endedAt: number; seconds: number; device: string }
 
 export interface LibraryView {
   books: Book[]
@@ -86,6 +91,8 @@ export function toBook(record: JsonRecord): Book {
     createdAt: count(record.createdAt),
     locator: words(record.lastLocator),
     lastReadAt: count(record.lastReadAt),
+    placeAt: progressStamp(record),
+    changedAt: Math.max(...['updatedAt', 'lastReadAt', 'dispositionUpdatedAt', 'readNextUpdatedAt', 'ratingUpdatedAt'].map(field => count(record[field]))),
     startedAt: count(record.startedReadingAt),
     finishedAt: count(record.finishedReadingAt),
     readSeconds: count(record.totalReadingSeconds),
@@ -125,11 +132,16 @@ function group<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
   return groups
 }
 
-export function viewLibrary({ snapshot, settings }: Library): LibraryView {
+/** The fraction of a book from which it counts as finished, from the settings Android shares. */
+export function finishThreshold(settings: JsonRecord): number {
+  const percent = Number(settings['library.finished_percent'])
+  return percent >= 90 && percent <= 100 ? percent / 100 : 0.98
+}
+
+export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | 'settings'>): LibraryView {
   const books = snapshot.books.filter(record => record.isDeleted !== true && words(record.syncId)).map(toBook)
   const byId = new Map(books.map(book => [book.id, book]))
   const members = group(snapshot.shelfMemberships, record => words(record.shelfSyncId))
-  const finishedPercent = Number(settings['library.finished_percent'])
   return {
     books,
     byId,
@@ -143,10 +155,11 @@ export function viewLibrary({ snapshot, settings }: Library): LibraryView {
       id: words(record.syncId),
       bookId: words(record.bookSyncId),
       startedAt: count(record.startedAt),
+      endedAt: count(record.endedAt),
       seconds: count(record.durationSeconds),
       device: words(record.deviceName),
     })),
-    finishedFrom: finishedPercent >= 90 && finishedPercent <= 100 ? finishedPercent / 100 : 0.98,
+    finishedFrom: finishThreshold(settings),
     goalMinutes: count(Number(settings['goals.daily_reading_minutes'])) || 20,
   }
 }

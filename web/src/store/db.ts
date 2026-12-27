@@ -1,12 +1,13 @@
 /**
- * Everything this browser keeps (DESIGN.md 5). It is a copy of what is on GitHub: wiping it loses nothing.
+ * Everything this browser keeps (DESIGN.md 5). All but the outbox is a copy of what is on GitHub: wiping it loses nothing.
  * All of it belongs to one repository, and every write names the one it is for. A sync that was still running when the
  * user disconnected or changed repository is then refused, instead of bringing the old data back.
  */
 import type { Bytes } from '../bytes.ts'
+import { keyOf, type Change } from '../sync/draft.ts'
 
-const Version = 2 // 1: meta, documents, files. 2: covers
-const Stores = ['meta', 'documents', 'files', 'covers'] as const
+const Version = 3 // 1: meta, documents, files. 2: covers. 3: outbox
+const Stores = ['meta', 'documents', 'files', 'covers', 'outbox'] as const
 type StoreName = typeof Stores[number]
 
 /** The version of the library that is on this device. */
@@ -21,6 +22,8 @@ export interface SavedConnection {
   /** Only while the user keeps this browser unlocked. Script can use this key but not read the passphrase from it. */
   key: CryptoKey | null
 }
+/** A change that is not known to be on GitHub. [id] is new each time the change is replaced by a later one. */
+export interface Waiting { id: string; change: Change }
 export interface SavedLibrary extends SavedHead { manifest: string; documents: Map<string, string> }
 
 const result = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
@@ -95,9 +98,32 @@ export class Store {
     })
   }
 
-  /** Switches to a new version whose slices are all here, and drops the slices it no longer uses. */
-  async saveLibrary(repository: string, saved: SavedHead & { manifest: string }, paths: ReadonlySet<string>): Promise<void> {
-    await this.write(repository, ['documents'], async store => {
+  outbox(): Promise<Waiting[]> {
+    return this.run(['outbox'], 'readonly', store => result(store('outbox').getAll()))
+  }
+
+  /** Keeps changes until they are sent. One about the same thing takes the place of an earlier one. */
+  async putChanges(repository: string, changes: readonly Change[]): Promise<void> {
+    await this.write(repository, ['outbox'], async store => {
+      for (const change of changes) {
+        const old: Waiting | undefined = await result(store('outbox').get(keyOf(change)))
+        if (!old || old.change.at <= change.at) store('outbox').put({ id: crypto.randomUUID(), change }, keyOf(change))
+      }
+    })
+  }
+
+  /**
+   * Switches to a new version whose slices are all here, and drops the slices it no longer uses. With it go the changes
+   * that are now [sent], unless a later one took their place meanwhile.
+   */
+  async saveLibrary(
+    repository: string, saved: SavedHead & { manifest: string }, paths: ReadonlySet<string>, sent: readonly Waiting[] = [],
+  ): Promise<void> {
+    await this.write(repository, ['documents', 'outbox'], async store => {
+      for (const { id, change } of sent) {
+        const now: Waiting | undefined = await result(store('outbox').get(keyOf(change)))
+        if (now?.id === id) store('outbox').delete(keyOf(change))
+      }
       store('meta').put(saved, 'library')
       for (const path of await result(store('documents').getAllKeys())) {
         if (!paths.has(path as string)) store('documents').delete(path)
@@ -120,6 +146,26 @@ export class Store {
 
   async putFile(repository: string, assetId: string, envelope: Bytes): Promise<void> {
     await this.write(repository, ['files'], async store => void store('files').put(envelope, assetId))
+  }
+
+  /** The books that are here without a network. */
+  async fileIds(): Promise<Set<string>> {
+    return new Set(await this.run(['files'], 'readonly', store => result(store('files').getAllKeys())) as string[])
+  }
+
+  async removeFiles(repository: string, assetIds: Iterable<string>): Promise<void> {
+    await this.write(repository, ['files'], async store => {
+      for (const id of assetIds) store('files').delete(id)
+    })
+  }
+
+  /** Drops books and covers that the library no longer has. */
+  async keepOnly(repository: string, assetIds: ReadonlySet<string>): Promise<void> {
+    await this.write(repository, ['files', 'covers'], async store => {
+      for (const name of ['files', 'covers'] as const) {
+        for (const id of await result(store(name).getAllKeys())) if (!assetIds.has(id as string)) store(name).delete(id)
+      }
+    })
   }
 
   /** A cover as a small JPEG, decrypted. */

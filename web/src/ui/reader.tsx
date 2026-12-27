@@ -8,17 +8,22 @@ import type { EngineAnnotation, ReaderEvents, TocEntry } from '../reader/engine.
 import { ReaderHost } from '../reader/host.ts'
 import { pageColors, Ranges, readerSettings, type ReaderSettings } from '../reader/style.ts'
 import type { Store } from '../store/db.ts'
+import { ReadingTime } from '../reader/time.ts'
 import type { Session } from '../sync/connection.ts'
+import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
 import { text } from '../text.ts'
 import { useLibrary } from './books.tsx'
 import { NoteItem } from './notebook.tsx'
-import { describe, NewTabLink, Select } from './parts.tsx'
+import { clock, describe, NewTabLink, Select } from './parts.tsx'
 import { leaveReader } from './router.ts'
+import type { Sync } from './sync.ts'
 
 const words = text.reader
 const SettingsKey = 'vayana.reader'
-const placeKey = (id: string) => `vayana.place.${id}`
+const Tick = 15_000
+/** A place and a session that end this close together come from the same device. */
+const SameSitting = 10 * 60_000
 const ResultsShown = 200
 const Colors: Record<string, string> = { yellow: '#F6C453', green: '#7BAE7F', blue: '#5B8DEF', pink: '#D77FA1' }
 
@@ -40,13 +45,6 @@ function stored(key: string): Record<string, unknown> {
   } catch {
     return {}
   }
-}
-
-/** Where to open the book: the place kept in this browser, or the synced one if that is newer. */
-function savedPlace(book: Book): { cfi: string; fraction: number } | null {
-  const { cfi, fraction, at } = stored(placeKey(book.id))
-  if (typeof cfi === 'string' && typeof fraction === 'number' && Number(at) > book.lastReadAt) return { cfi, fraction }
-  return book.locator && book.percent > 0.001 ? { cfi: book.locator, fraction: book.percent } : null
 }
 
 /** What Android draws on the page, as ReaderViewModel.toReaderAnnotation does it. */
@@ -73,7 +71,9 @@ function useMedia(query: string): boolean {
   return matches
 }
 
-export function ReaderScreen({ book, store, session, library }: { book: Book; store: Store; session: Session; library: Library }) {
+export function ReaderScreen({ book, store, session, library, sync }: {
+  book: Book; store: Store; session: Session; library: Library; sync: Sync
+}) {
   const { view } = useLibrary()
   const root = useRef<HTMLDivElement>(null)
   const pages = useRef<HTMLDivElement>(null)
@@ -81,6 +81,9 @@ export function ReaderScreen({ book, store, session, library }: { book: Book; st
   const host = useRef<ReaderHost>(null)
   /** Opening a book, or turning the phone, is no reading: another device may have a newer place. */
   const moved = useRef(false)
+  /** When the newest place was set that this reader knows of: its own, or one from elsewhere that was offered. */
+  const knownAt = useRef(book.placeAt)
+  const time = useRef<ReadingTime>(null)
   const [opened, setOpened] = useState<ReaderEvents['opened'] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -97,8 +100,8 @@ export function ReaderScreen({ book, store, session, library }: { book: Book; st
     .sort((a, b) => a.createdAt - b.createdAt), [view, book.id])
   const marks = useMemo(() => notes.filter(note => note.type !== 'BOOKMARK').map(toMark), [notes])
   // For listeners that outlive the drawing they were made in.
-  const latest = useRef({ settings, colors, slide, notes, marks, sheet })
-  latest.current = { settings, colors, slide, notes, marks, sheet }
+  const latest = useRef({ settings, colors, slide, notes, marks, sheet, sync, session })
+  latest.current = { settings, colors, slide, notes, marks, sheet, sync, session }
 
   function change(changes: Partial<ReaderSettings> | null) {
     const next = changes ? { ...stored(SettingsKey), ...changes } : {}
@@ -106,10 +109,24 @@ export function ReaderScreen({ book, store, session, library }: { book: Book; st
     setOwn(next)
   }
 
+  /** The time read so far, to be stored: with it closing the browser loses a few seconds at most. */
+  function timeRead(): Change[] {
+    const read = time.current?.session()
+    return read ? [{ kind: 'session', at: read.endedAt as number, session: {
+      ...read, bookSyncId: book.id, bookFileHash: book.fileHash, deviceName: latest.current.session.connection.deviceName,
+    } }] : []
+  }
+  async function goToPlace({ locator, percent }: Book, isPdf: boolean) {
+    const { engine } = host.current!
+    if (!isPdf && locator.startsWith('epubcfi(')) await engine.goToSavedLocation(locator, percent, true)
+    else engine.goToFraction(Math.min(percent, 0.999))
+  }
+
   function act(action: ReaderAction) {
     const engine = opened && host.current?.engine
     if (action === 'close') return leave()
     if (!engine) return
+    time.current?.active(Date.now())
     if (Moves.includes(action)) moved.current = true
     switch (action) {
       case 'left': return engine.goLeft()
@@ -156,9 +173,13 @@ export function ReaderScreen({ book, store, session, library }: { book: Book; st
     reader.frame.title = words.pages
     reader.on('relocate', next => {
       setPlace(next)
-      if (moved.current && !next.restored && next.cfi) {
-        localStorage.setItem(placeKey(book.id), JSON.stringify({ cfi: next.cfi, fraction: next.fraction, at: Date.now() }))
-      }
+      if (!moved.current || next.restored || !next.cfi) return
+      time.current?.active(Date.now())
+      const at = knownAt.current = Math.max(Date.now(), knownAt.current + 1)
+      void latest.current.sync.change([
+        { kind: 'position', at, book: book.id, hash: book.fileHash, locator: next.cfi, fraction: Math.min(Math.max(next.fraction, 0), 1) },
+        ...timeRead(),
+      ], 'later')
     })
     reader.on('action', action => {
       if (typeof action === 'string') actNow.current(action)
@@ -186,14 +207,12 @@ export function ReaderScreen({ book, store, session, library }: { book: Book; st
       // Double clicks zoom a PDF page. In other books they select a word, which the browser does by itself.
       reader.engine.setReaderControlsGesture(3, false, !result.fixedLayout)
       reader.style(settings, colors, slide)
-      const saved = savedPlace(book)
-      if (saved && file.type !== 'application/pdf' && saved.cfi.startsWith('epubcfi(')) {
-        await reader.engine.goToSavedLocation(saved.cfi, saved.fraction, true)
-      } else if (saved) reader.engine.goToFraction(Math.min(saved.fraction, 0.999))
+      if (book.locator && book.percent > 0.001) await goToPlace(book, file.type === 'application/pdf')
       if (gone) return
       reader.engine.renderAnnotations(marks)
       setSheet(null)
       setOpened(result)
+      time.current = new ReadingTime(Date.now())
     }
     open().catch(error => {
       if (gone) return
@@ -206,6 +225,29 @@ export function ReaderScreen({ book, store, session, library }: { book: Book; st
       reader.close()
     }
   }, [attempt, book.file!.id])
+
+  useEffect(() => {
+    const look = (present: boolean) => time.current?.update(Date.now(), present)
+    const tick = () => {
+      look(document.visibilityState === 'visible' && document.hasFocus())
+      void latest.current.sync.change(timeRead(), 'later')
+    }
+    // The last moment that is sure to come: a closed tab does not say goodbye.
+    const stop = () => {
+      look(false)
+      void latest.current.sync.change(timeRead(), 'soon')
+    }
+    const hidden = () => document.visibilityState === 'hidden' ? stop() : tick()
+    const timer = setInterval(tick, Tick)
+    document.addEventListener('visibilitychange', hidden)
+    addEventListener('pagehide', stop)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', hidden)
+      removeEventListener('pagehide', stop)
+      stop()
+    }
+  }, [])
 
   useEffect(() => {
     if (opened) host.current?.style(settings, colors, slide)
@@ -226,6 +268,16 @@ export function ReaderScreen({ book, store, session, library }: { book: Book; st
     else engine.clearSearch()
     setSearch({ query, busy: Boolean(query), results: null })
   }
+
+  const [, redraw] = useState(0)
+  const elsewhere = opened && place && book.placeAt > knownAt.current && book.locator && Math.abs(book.percent - place.fraction) > 0.001
+  function answer(follow: boolean) {
+    knownAt.current = book.placeAt
+    if (follow) void goToPlace(book, book.format === 'PDF')
+    redraw(count => count + 1)
+  }
+  const device = elsewhere ? view.sessions.find(({ bookId, endedAt, device }) =>
+    bookId === book.id && device && Math.abs(endedAt - book.placeAt) < SameSitting)?.device ?? '' : ''
 
   const close = () => setSheet(null)
   const style = { '--page': colors.background, '--ink': colors.ink, colorScheme: colors.dark ? 'dark' : 'light' }
@@ -257,7 +309,15 @@ export function ReaderScreen({ book, store, session, library }: { book: Book; st
           ) : <p role="status">{words.opening}</p>}
         </div>
       )}
-      <Footer place={opened && place} onGo={fraction => {
+      {elsewhere && (
+        <div class="offer" role="status">
+          <p>{words.elsewhere(
+            place.totalPages ? words.onPage(Math.max(1, Math.round(book.percent * place.totalPages))) : text.percent(book.percent), device, clock(book.placeAt))}</p>
+          <button type="button" onClick={() => answer(true)}>{words.follow}</button>
+          <button type="button" class="quiet" onClick={() => answer(false)}>{words.stay}</button>
+        </div>
+      )}
+      <Footer place={opened && place} state={sync.problem ? text.state.failed : sync.waiting ? text.state.waiting : ''} onGo={fraction => {
         moved.current = true
         host.current!.engine.goToFraction(fraction)
       }} act={act} />
@@ -307,7 +367,7 @@ const Icons = {
 }
 const Icon = ({ name }: { name: keyof typeof Icons }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={Icons[name]} /></svg>
 
-function Footer({ place, onGo, act }: { place: Place | null; onGo: (fraction: number) => void; act: (action: ReaderAction) => void }) {
+function Footer({ place, state, onGo, act }: { place: Place | null; state: string; onGo: (fraction: number) => void; act: (action: ReaderAction) => void }) {
   const [dragged, setDragged] = useState<number | null>(null)
   const fraction = dragged ?? place?.fraction ?? 0
   const page = place?.currentPage && place.totalPages && dragged === null
@@ -326,7 +386,7 @@ function Footer({ place, onGo, act }: { place: Place | null; onGo: (fraction: nu
             setDragged(null)
             onGo(Number(event.currentTarget.value) / 1000)
           }} />
-        <p>{place && where}</p>
+        <p>{place && [where, state].filter(Boolean).join(' · ')}</p>
       </div>
       <button type="button" class="tool" aria-label={words.next} title={words.next} disabled={!place} onClick={() => act('next')}>
         <Icon name="next" />

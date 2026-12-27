@@ -1,10 +1,11 @@
 import type { TargetedSubmitEvent } from 'preact'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { passphraseKey } from '../crypto/envelope.ts'
+import { sends } from '../flags.ts'
 import type { SavedConnection, Store } from '../store/db.ts'
 import { connect, ConnectionError, readSetupFile, unlock, type Session } from '../sync/connection.ts'
 import { GitHubError } from '../sync/github.ts'
-import type { Library } from '../sync/library.ts'
+import { canSend, type Library } from '../sync/library.ts'
 import { text } from '../text.ts'
 import { DisconnectButton, Field, NewTabLink, Problem, Screen, Status, useWork } from './parts.tsx'
 
@@ -35,7 +36,7 @@ const Passphrase = ({ hint }: { hint?: string }) =>
 
 const Token = ({ optional }: { optional: boolean }) => (
   <Field name="token" type="password" autocomplete="off" required={!optional} maxLength={1024}
-    label={optional ? words.ownToken : words.token} hint={optional ? words.ownTokenHint : words.tokenHint}>
+    label={optional ? words.ownToken : words.token} hint={optional ? words.ownTokenHint : sends.size > 0 ? words.tokenHintWrite : words.tokenHint}>
     <NewTabLink href="https://github.com/settings/personal-access-tokens/new">{words.makeToken}</NewTabLink>
   </Field>
 )
@@ -71,7 +72,7 @@ export function ConnectScreen({ store, api, note, onConnected }: {
           {note} <NewTabLink href="https://github.com/settings/personal-access-tokens">{text.disconnect.tokens}</NewTabLink>
         </p>
       )}
-      <p>{words.intro}</p>
+      <p>{words.intro} {sends.size === 0 && words.onlyReads}</p>
       <form ref={form} onSubmit={submit}>
         <fieldset class="choice" disabled={busy}>
           <legend>{words.method}</legend>
@@ -115,6 +116,8 @@ export function UnlockScreen({ store, api, connection, onUnlocked, onDisconnect 
   onUnlocked: (session: Session) => void; onDisconnect: () => Promise<void>
 }) {
   const { busy, problem, form, run } = useWork(fieldFor)
+  const [waiting, setWaiting] = useState(0)
+  useEffect(() => void store.outbox().then(all => setWaiting(all.filter(canSend(sends)).length)), [])
 
   function submit(event: TargetedSubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -136,7 +139,7 @@ export function UnlockScreen({ store, api, connection, onUnlocked, onDisconnect 
         <Problem error={problem} />
         <div class="actions">
           <button type="submit" disabled={busy}>{text.unlock.submit}</button>
-          <DisconnectButton onDisconnect={onDisconnect} />
+          <DisconnectButton onDisconnect={onDisconnect} waiting={waiting} />
         </div>
         <Status>{busy && text.unlock.busy}</Status>
       </form>

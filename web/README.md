@@ -1,6 +1,6 @@
 # Vayana Web
 
-A reader for the library that Vayana syncs to your own private GitHub repository. In progress: you can connect to a repository, look through your books, shelves and notes, and read EPUB and PDF books. Nothing is written to the repository: your place in a book stays in the browser. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
+A reader for the library that Vayana syncs to your own private GitHub repository. In progress: you can connect to a repository, look through your books, shelves and notes, and read EPUB and PDF books, also without a network. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
 
 Needs Node 24 or newer.
 
@@ -12,6 +12,18 @@ Needs Node 24 or newer.
 | `npm run build` | Builds the site into `dist/`, with the security headers in `dist/_headers` |
 
 The browser tests finish sooner with one run per browser at the same time: after `npx vite build --mode test`, start `npx playwright test --project=<browser> --workers=1 --output=<own folder>` for each, with a different `PORT`.
+
+## Sending changes
+
+A normal build only reads: your place in a book stays in the browser. To send changes to GitHub, name their kinds when building. In PowerShell:
+
+```powershell
+$env:VITE_SEND = 'position,session,status'; npm run build
+```
+
+`all` stands for every kind. None has been tried with real devices yet (the exit checks in PLAN.md), so use such a build only with a separate private repository of made-up books.
+
+## The reader engine
 
 The reader engine is not kept here. `scripts/copy-reader.mjs` copies it from `reader/engine-web` into `public/engine`, which Git ignores.
 

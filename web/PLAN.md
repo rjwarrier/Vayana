@@ -77,32 +77,38 @@ Goal: a read-only Vayana that works offline.
 - [x] **1.7 PDF.** Page layout, theme colours, password prompt, loaded only when needed.
   *Done when* a 300-page PDF opens without loading the whole file into the page.
   *Result:* pdf.js read 6 of 30 MB to open a 300-page sample at page 150. A PDF that keeps all its pages in one flat list, with their contents in between, is still read whole, because pdf.js visits every page before the one it looks for. In both cases the file is first downloaded and decrypted as a whole.
-- [ ] **1.8 Offline and install.** Service worker, manifest, Keep offline, storage display, update prompt.
+- [x] **1.8 Offline and install.** Service worker, manifest, Keep offline, storage display, update prompt.
   *Done when* a kept book opens with the network off after a restart.
-- [ ] **1.9 Accessibility pass.** Keyboard only, screen reader names, contrast, reduced motion.
+  *Result:* holds in the three desktop engines, for an EPUB and a PDF. Every book that is opened is kept as well. The code for PDF pages (5 MB) is only kept once there is a PDF. A new version waits until every tab is closed or the user chooses “Update now”.
+- [x] **1.9 Accessibility pass.** Keyboard only, screen reader names, contrast, reduced motion.
+  *Result:* a test checks names, heading order, target size, contrast and overflow on every screen, light and dark, at 1000 and 320 pixels, and walks from the library into a book with only the keyboard. Nobody has listened to it with a real screen reader yet.
 
-**Exit check.** Use it read-only against the throwaway repository. The commit list must show no commit made by the web app.
+**Exit check.** Use it read-only against the throwaway repository. The commit list must show no commit made by the web app. *Not done yet.*
 
 ## Phase 2: position, status, time
 
 Goal: the first writes, limited to the files the Kindle already writes.
 
-- [ ] **2.0 Token for writing.** The connect screen asks for a read-only token until now. Ask for Read and write, and let a connected browser replace its token, because disconnecting would lose unsent changes.
-  *Done when* an expired token can be replaced without losing anything stored.
-- [ ] **2.1 Outbox.** Durable entries, replay over fresh documents, removal only when confirmed.
-  *Done when* closing the browser at any step loses nothing and sends nothing twice.
-- [ ] **2.2 Publisher.** Patch, unchanged-records check, single commit, retry after a race, unknown result after a timeout (6.4).
-  *Done when* these pass on the fake server: branch moved once, moved three times, timeout after success, timeout before success, token revoked midway.
-- [ ] **2.3 Position patch.** One `readingProgress` entry, all others kept.
-  *Done when* output matches `protocol.lua`'s `progressDocument` in meaning, and an older position never replaces a newer one.
-- [ ] **2.4 Newer position elsewhere.** Offer to jump, with device name and time.
-- [ ] **2.5 Reading sessions.** Visibility, focus and idle rules, interval encoding, one tab per book (7.6).
-  *Done when* the Kotlin interval rules accept generated sessions, including sleep, clock change and a tab left open overnight.
-- [ ] **2.6 Status.** Reading, Paused, Did not finish, Not reading, Finished, restart.
-- [ ] **2.7 Sync state.** Synced, waiting, offline, failed, with a readable log and no secrets in it.
-- [ ] **2.8 Kotlin check.** A JVM test in `core/backup` that reads web output from `web/tests/golden`.
+**Switched off by default.** A build sends nothing unless `VITE_SEND` names the kinds of changes (`position`, `session`, `status`, or `all`). Until the exit check below has passed, use such a build only with the throwaway repository.
 
-**Exit check on devices**
+- [x] **2.0 Token for writing.** The connect screen asks for a read-only token until now. Ask for Read and write, and let a connected browser replace its token, because disconnecting would lose unsent changes.
+  *Done when* an expired token can be replaced without losing anything stored.
+- [x] **2.1 Outbox.** Durable entries, replay over fresh documents, removal only when confirmed.
+  *Done when* closing the browser at any step loses nothing and sends nothing twice.
+  *Result:* tested by closing the tab while GitHub cannot be reached. A tab closed in the same instant as a page turn can lose that one turn.
+- [x] **2.2 Publisher.** Patch, unchanged-records check, single commit, retry after a race, unknown result after a timeout (6.4).
+  *Done when* these pass on the fake server: branch moved once, moved three times, timeout after success, timeout before success, token revoked midway.
+- [x] **2.3 Position patch.** One `readingProgress` entry, all others kept.
+  *Done when* output matches `protocol.lua`'s `progressDocument` in meaning, and an older position never replaces a newer one.
+- [x] **2.4 Newer position elsewhere.** Offer to jump, with device name and time.
+  *Result:* the entry with the position does not say which device wrote it. The name comes from a reading session that ended at the same time, and is left out when there is none.
+- [x] **2.5 Reading sessions.** Visibility, focus and idle rules, interval encoding (7.6).
+  *Done when* the Kotlin interval rules accept generated sessions, including sleep, clock change and a tab left open overnight.
+- [x] **2.6 Status.** Reading, Paused, Did not finish, Not reading, Finished, restart.
+- [x] **2.7 Sync state.** Synced, waiting, offline, failed, with a readable log and no secrets in it.
+- [x] **2.8 Kotlin check.** A JVM test that reads web output from `web/tests/golden`. It is `WebGoldenLibraryTest` in `core/sync`, which already had the sample library.
+
+**Exit check on devices.** *Not done yet: it needs a phone and a throwaway repository.*
 
 1. Read on the web; the phone opens at that page.
 2. Read on the phone; the web offers that page.

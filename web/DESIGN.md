@@ -255,13 +255,12 @@ IndexedDB database `vayana`:
 | `meta` | name | Repository identity, device name, encrypted token, and the last commit with its ETag and library index |
 | `documents` | repository path | Slice files as unzipped text. Paths are immutable, so a cached one is never stale |
 | `files` | asset id | Downloaded books, **still encrypted**, exactly as fetched |
-| `outbox` | sequence | User actions not yet confirmed in a commit |
-| `sessions` | `syncId` | Reading time in progress |
+| `outbox` | repository and what it changes | User actions not yet confirmed in a commit, reading time in progress among them. A newer change to the same thing replaces the older one |
 | `covers` | asset id | Decrypted covers, as JPEGs of at most 480 pixels high |
 | `pageCounts` | file hash and layout | Saved for `bridge.js`, so page numbers appear at once |
 | `prefs` | key | Settings for this browser only |
 
-Built so far: `meta`, `documents`, `files` and `covers`. Each other store is added, with a new database version, by the task that first needs it.
+Built so far: `meta`, `documents`, `files`, `covers` and `outbox`. Each other store is added, with a new database version, by the task that first needs it.
 
 Opening a downloaded book costs one key derivation and one decryption, and leaves no readable copy on disk.
 
@@ -273,7 +272,7 @@ Rules:
 
 - The storage belongs to one repository. Every write names the repository it is for and is refused if that has changed, so a sync still running during a disconnect cannot bring data back.
 - The new index and the removal of unused slices are saved in one transaction, after every slice has arrived. Until then the previous library stays complete.
-- Changing repository empties the storage. Once the outbox exists, it must ask first if changes are waiting.
+- Changing repository empties the storage. It asks first if changes are waiting.
 - What the UI shows is `documents` plus the pending `outbox`. The outbox is replayed over fresh documents after each pull, through the same patch functions used to publish.
 - An outbox entry is removed only after the branch update succeeds, or after the merge finds the cloud already has something newer.
 - Ask for persistent storage when the user first downloads a book for offline use, not on load.
@@ -325,12 +324,12 @@ One user action becomes one outbox entry. One publish sends all waiting entries 
 1. Take the Web Lock `vayana-sync`, so only one tab syncs.
 2. Pull. All patches start from the head commit just read.
 3. Apply each entry with its patch function. Work on the parsed JSON as it came, not on typed copies, so unknown fields survive.
-4. **Check before sending:** apart from the records named by the entries, every record must be deeply equal to the original. If not, stop and report a bug.
+4. **Check before sending:** compare the texts read and the texts to be sent. Apart from the records named by the entries, every record must be deeply equal to the original. If not, stop and report a bug.
 5. Put changed slices in a new folder named `max(now, newest referenced folder + 1)`.
 6. Repoint those slices in the manifest. Set `exportedAt` and `deviceLabel`, and remove `appBuild` as the Kindle does, because no Android build wrote this snapshot. Leave everything else alone.
 7. `POST /git/trees` with `base_tree` and inline content, `POST /git/commits`, then `PATCH /git/refs/heads/<branch>` with `force: false`.
 8. If the branch moved (409 or 422), start again from step 2, at most three times, then leave the entries in the outbox.
-9. If the final `PATCH` times out, the result is unknown. Read the branch before retrying. Every patch must be safe to apply twice.
+9. If the final `PATCH` times out, the result is unknown. Start again from step 2: if the branch did move, the patches find nothing left to change. Every patch must be safe to apply twice.
 
 The web app never deletes slice files, rewrites history, writes device snapshots or force-pushes. Android continues to prune old folders.
 
@@ -460,7 +459,8 @@ A session has `startedAt`, `endedAt`, `durationSeconds`, `activeIntervals`, `boo
 - `activeIntervals` is `start:end,start:end` in milliseconds: ordered, not overlapping, inside the session.
 - `durationSeconds` must equal the sum of the intervals in whole seconds, with a minimum of 1. Android rejects the session otherwise.
 - A session keeps its id while it grows. Start a new one after a long break.
-- Only one tab counts time for a book, enforced with a Web Lock.
+- Two tabs never count the same moment, because only one can have the focus. No lock is needed.
+- Time begins when the book opens, and is only recorded once a page is turned. A gap of more than a minute between two looks at the clock means the computer slept; a clock that was set back ends the session.
 - A book counts as started after five minutes of reading. The finish threshold comes from `library.finished_percent` (98 by default).
 
 ## 8. Library

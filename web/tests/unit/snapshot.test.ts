@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import test from 'node:test'
 import { overlayProgress } from '../../src/sync/overlay.ts'
-import { assembleSnapshot, parseManifest, type JsonRecord } from '../../src/sync/snapshot.ts'
+import { assembleSnapshot, parseManifest, parseParts, type JsonRecord } from '../../src/sync/snapshot.ts'
 import { unzipSlice } from '../../src/sync/zip.ts'
+import { kindle, withoutNulls } from '../kindle.ts'
 
 const library = new URL('../golden/library/', import.meta.url)
-const protocol = await readFile(new URL('../../../kindle/vayana.koplugin/protocol.lua', import.meta.url), 'utf8')
 const text = (path: string) => readFile(new URL(path, library), 'utf8')
 const manifestText = await text('vayana/snapshot-latest.json')
 const slices = new Map<string, string>()
@@ -16,12 +15,9 @@ for (const [key, path] of parseManifest(manifestText).paths) {
 }
 const booksOf = (key: string): JsonRecord[] => JSON.parse(slices.get(key)!).books
 
-/** Android writes a cleared field as null, Lua drops it. Both mean "none". */
-const withoutNulls = (records: JsonRecord[]) =>
-  records.map(record => Object.fromEntries(Object.entries(record).filter(([, value]) => value !== null)))
-
 test('the library reads the same as in the Android app', async () => {
-  const snapshot = assembleSnapshot(parseManifest(manifestText), slices)
+  const manifest = parseManifest(manifestText)
+  const snapshot = assembleSnapshot(manifest, parseParts(manifest, slices))
   const expected = JSON.parse(await text('expected.json'))
   for (const [array, records] of Object.entries(snapshot)) {
     assert.deepEqual(withoutNulls(records), withoutNulls(expected[array]), array)
@@ -53,11 +49,11 @@ test('positions laid over the books match the Kindle', () => {
           cases.push([JSON.stringify([base, entry]), [base], [entry]])
         }
       }
-  const kindle = kindleOverlay(cases.map(([, books, entries]) => ({ books, entries })))
-  cases.forEach(([name, books, entries], index) => {
+  const call = kindle({ P: 'protocol.lua' })
+  cases.forEach(([name, books, entries]) => {
     const ours = structuredClone(books)
     overlayProgress(ours, entries)
-    assert.deepEqual(withoutNulls(ours), kindle[index], name)
+    assert.deepEqual(withoutNulls(ours), (call('P.overlay', { books }, { books: entries }) as { books: JsonRecord[] }).books, name)
   })
   assert.ok(cases.length > 800)
 })
@@ -75,10 +71,10 @@ test('a missing or unreadable part stops the sync instead of looking empty', () 
   for (const key of ['books', 'annotations', 'communityQuotes.3', 'readingProgress']) {
     const partial = new Map(slices)
     partial.delete(key)
-    assert.throws(() => assembleSnapshot(manifest, partial), /missing/, key)
+    assert.throws(() => parseParts(manifest, partial), /missing/, key)
   }
-  assert.throws(() => assembleSnapshot(manifest, new Map(slices).set('shelves', '{"shel')), /could not be read/)
-  assert.throws(() => assembleSnapshot(manifest, new Map(slices).set('shelves', '{}')), /no list of shelves/)
+  assert.throws(() => parseParts(manifest, new Map(slices).set('shelves', '{"shel')), /could not be read/)
+  assert.throws(() => assembleSnapshot(manifest, parseParts(manifest, new Map(slices).set('shelves', '{}'))), /no list of shelves/)
 })
 
 test('newer formats and bad paths are refused', () => {
@@ -99,41 +95,3 @@ test('a snapshot from before slices is read from the index itself', () => {
   const snapshot = assembleSnapshot(manifest, new Map())
   assert.deepEqual([snapshot.books.length, snapshot.shelves.length, snapshot.tombstones.length], [1, 1, 0])
 })
-
-/** Runs the Kindle's own P.overlay (protocol.lua) in a Lua interpreter. */
-function kindleOverlay(cases: { books: JsonRecord[]; entries: JsonRecord[] }[]): JsonRecord[][] {
-  const { lua, lauxlib, lualib, to_luastring, to_jsstring } = createRequire(import.meta.url)('fengari')
-  const L = lauxlib.luaL_newstate()
-  lualib.luaL_openlibs(L)
-  const quote = (value: string) => `"${[...new TextEncoder().encode(value)].map(byte => `\\${String(byte).padStart(3, '0')}`).join('')}"`
-  const literal = (value: unknown): string => {
-    if (value === null || value === undefined) return 'nil'
-    if (typeof value === 'string') return quote(value)
-    if (typeof value === 'number') return Number.isInteger(value) ? `${value}.0` : String(value)
-    if (Array.isArray(value)) return `{${value.map(literal).join(',')}}`
-    if (typeof value === 'object') return `{${Object.entries(value).map(([key, item]) => `[${quote(key)}]=${literal(item)}`).join(',')}}`
-    return String(value)
-  }
-  const run = (source: string): string => {
-    const status = lauxlib.luaL_loadstring(L, to_luastring(source)) || lua.lua_pcall(L, 0, 1, 0)
-    if (status !== lua.LUA_OK) throw new Error(to_jsstring(lua.lua_tostring(L, -1)))
-    const result = lua.lua_isstring(L, -1) ? to_jsstring(lua.lua_tostring(L, -1)) : ''
-    lua.lua_settop(L, 0)
-    return result
-  }
-  run(`P=(function() ${protocol}\nend)()
-    function encode(value)
-      if type(value)=="string" then return '"'..value:gsub('[%c"\\\\\\128-\\255]',function(c)return string.format("\\\\u%04x",c:byte())end)..'"' end
-      if type(value)~="table" then return type(value)=="number" and string.format("%.17g",value) or tostring(value) end
-      local parts={}
-      if value[1]~=nil then for _,item in ipairs(value)do parts[#parts+1]=encode(item)end return "["..table.concat(parts,",").."]" end
-      for key,item in pairs(value)do parts[#parts+1]=encode(key)..":"..encode(item)end
-      return "{"..table.concat(parts,",").."}"
-    end`)
-  return cases.map(({ books, entries }) => {
-    const result = run(`return encode(P.overlay({books=${literal(books)}},{books=${literal(entries)}}).books)`)
-    // Lua strings are bytes: each was escaped on its own, so put the UTF-8 back together.
-    return JSON.parse(result, (_, value) => typeof value === 'string'
-      ? new TextDecoder().decode(Uint8Array.from(value, character => character.charCodeAt(0))) : value)
-  })
-}

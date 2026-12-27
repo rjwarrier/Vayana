@@ -1,79 +1,25 @@
 /** The app once it is unlocked: the pages of the library, and keeping it up to date. */
-import type { ComponentChildren } from 'preact'
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import type { ComponentChildren, TargetedSubmitEvent } from 'preact'
+import { useEffect, useMemo, useState } from 'preact/hooks'
+import { sends } from '../flags.ts'
 import { canOpen, everything, viewLibrary, type Selection } from '../library/books.ts'
 import { Covers } from '../library/covers.ts'
+import { keepBook } from '../library/files.ts'
 import type { Store } from '../store/db.ts'
-import type { Session } from '../sync/connection.ts'
+import { replaceToken, type Session } from '../sync/connection.ts'
 import { GitHubError } from '../sync/github.ts'
-import { loadLibrary, syncLibrary, type Library } from '../sync/library.ts'
+import type { Library } from '../sync/library.ts'
 import { text } from '../text.ts'
 import { BookPage } from './book.tsx'
-import { BooksPage, LibraryContext, ShelvesPage, type ListState } from './books.tsx'
+import { BooksPage, LibraryContext, ShelvesPage, useLibrary, type LibraryTools, type ListState } from './books.tsx'
 import { HomePage } from './home.tsx'
 import { NotebookPage, type NotebookState } from './notebook.tsx'
-import { clock, DisconnectButton, Mark, Page, Problem, Status, useWork } from './parts.tsx'
+import { clock, day, DisconnectButton, Field, Mark, NewTabLink, Page, Problem, Status, useWork } from './parts.tsx'
 import { ReaderScreen } from './reader.tsx'
 import { useRoute } from './router.ts'
+import { syncLog, useSync, type Sync } from './sync.ts'
 
-const Interval = 5 * 60_000
-/** Going back and forth between tabs must not ask GitHub each time. */
-const Pause = 30_000
 const ViewKey = 'vayana.view'
-
-interface Sync { library: Library | null; busy: boolean; problem: unknown; at: number; check: () => Promise<void> }
-
-/** Shows what is stored, then checks GitHub: now, every five minutes, on coming back to the tab and on coming online. */
-function useSync(store: Store, session: Session, first: Library | null): Sync {
-  const [library, setLibrary] = useState(first)
-  const [state, setState] = useState({ busy: !first, problem: null as unknown, at: first ? Date.now() : 0 })
-  const latest = useRef({ library: first, running: false, checkedAt: first ? Date.now() : 0, waitUntil: 0 }).current
-
-  function show(next: Library | null) {
-    latest.library = next
-    setLibrary(next)
-  }
-  async function check() {
-    if (latest.running) return
-    latest.running = true
-    latest.checkedAt = Date.now()
-    setState(last => ({ ...last, busy: true }))
-    try {
-      const changed = await syncLibrary(store, session.github, latest.library)
-      if (changed) show(changed)
-      setState({ busy: false, problem: null, at: Date.now() })
-    } catch (problem) {
-      latest.waitUntil = (problem instanceof GitHubError && problem.retryAt) || 0
-      setState(last => ({ ...last, busy: false, problem }))
-    } finally {
-      latest.running = false
-    }
-  }
-
-  useEffect(() => {
-    if (!first) {
-      // A stored library that cannot be read is no reason to stop: the check fetches it again.
-      void loadLibrary(store).catch(() => null).then(saved => {
-        show(saved)
-        return check()
-      })
-    }
-    const due = (pause: number) => {
-      if (document.visibilityState === 'visible' && Date.now() >= Math.max(latest.waitUntil, latest.checkedAt + pause)) void check()
-    }
-    const returned = () => due(Pause)
-    const online = () => due(0)
-    document.addEventListener('visibilitychange', returned)
-    addEventListener('online', online)
-    const timer = setInterval(returned, Interval)
-    return () => {
-      document.removeEventListener('visibilitychange', returned)
-      removeEventListener('online', online)
-      clearInterval(timer)
-    }
-  }, [])
-  return { library, ...state, check }
-}
 
 /** How the user last sorted the list. Nothing about the library itself is kept here. */
 function savedView(): ListState {
@@ -96,7 +42,9 @@ const Icons = {
   settings: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4v6M8 14v6',
 }
 
-function Shell({ path, notice, children }: { path: string; notice: ComponentChildren; children: ComponentChildren }) {
+function Shell({ path, notice, state, children }: {
+  path: string; notice: ComponentChildren; state: string; children: ComponentChildren
+}) {
   const here = path === '/' ? 'home' : /^\/(book|read)/.test(path) ? 'books' : path.slice(1)
   return (
     <>
@@ -110,6 +58,7 @@ function Shell({ path, notice, children }: { path: string; notice: ComponentChil
             </a>
           ))}
         </nav>
+        <p class="sync" role="status">{state}</p>
       </header>
       <main class="wide">
         {notice}
@@ -119,8 +68,9 @@ function Shell({ path, notice, children }: { path: string; notice: ComponentChil
   )
 }
 
-export function LibraryScreen({ store, session, library: first, onLock, onDisconnect }: {
-  store: Store; session: Session; library: Library | null; onLock: () => Promise<void>; onDisconnect: () => Promise<void>
+export function LibraryScreen({ store, session, api, library: first, onUpdate, onSession, onLock, onDisconnect }: {
+  store: Store; session: Session; api?: string; library: Library | null; onUpdate: (() => void) | null
+  onSession: (session: Session) => void; onLock: () => Promise<void>; onDisconnect: () => Promise<void>
 }) {
   const path = useRoute()
   const sync = useSync(store, session, first)
@@ -129,6 +79,27 @@ export function LibraryScreen({ store, session, library: first, onLock, onDiscon
   const covers = useMemo(() => new Covers(store, session), [store, session])
   if (library) covers.commit = library.commit
   useEffect(() => () => covers.close(), [covers])
+
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set())
+  const refresh = async () => setKept(await store.fileIds())
+  // Reading a book leaves its file here too.
+  useEffect(() => void refresh().catch(() => undefined), [path])
+  useEffect(() => {
+    if (!view) return
+    const assets = view.books.flatMap(({ file, cover }) => [file?.id, cover?.id]).filter(id => id !== undefined)
+    void store.keepOnly(session.github.id, new Set(assets)).then(refresh).catch(() => undefined)
+  }, [view])
+  const tools: LibraryTools | null = view && {
+    view, covers, kept, change: changes => void sync.change(changes),
+    keep: async book => {
+      await keepBook(store, session, book, library!.commit)
+      await refresh()
+    },
+    unkeep: async assetIds => {
+      await store.removeFiles(session.github.id, assetIds)
+      await refresh()
+    },
+  }
 
   // Kept here, so that a search is still there after looking at a book.
   const [list, setList] = useState(savedView)
@@ -147,10 +118,23 @@ export function LibraryScreen({ store, session, library: first, onLock, onDiscon
     select({ ...everything, sort: selection.sort, descending: selection.descending, ...changes })
 
   const offline = problem instanceof GitHubError && problem.reason === 'offline'
-  const notice = offline && view ? <p class="note" role="status">{text.offline}</p> : <Problem error={problem} />
+  const notice = (
+    <>
+      {onUpdate && (
+        <p class="note" role="status">{text.update.ready} <button type="button" class="quiet" onClick={onUpdate}>{text.update.use}</button></p>
+      )}
+      {offline && view ? <p class="note" role="status">{text.offline}</p> : <Problem error={problem} />}
+      {problem instanceof GitHubError && ['token', 'read-only'].includes(problem.reason) && path !== '/settings' &&
+        <p><a href="#/settings">{text.token.replace}</a></p>}
+    </>
+  )
 
   function page() {
-    if (path === '/settings') return <SettingsPage session={session} sync={sync} onLock={onLock} onDisconnect={onDisconnect} />
+    if (path === '/settings') return (
+      <SettingsPage session={session} sync={sync} onLock={onLock} onDisconnect={onDisconnect} onToken={async token => {
+        onSession(await replaceToken(store, session, token, sends.size > 0, api))
+      }} />
+    )
     if (!view) {
       return (
         <Page title="Vayana">
@@ -172,20 +156,27 @@ export function LibraryScreen({ store, session, library: first, onLock, onDiscon
   const reading = view?.byId.get(/^\/read\/(.+)/.exec(path)?.[1] ?? '')
   if (reading && canOpen(reading)) {
     return (
-      <LibraryContext.Provider value={{ view: view!, covers }}>
-        <ReaderScreen key={reading.id} book={reading} store={store} session={session} library={library!} />
+      <LibraryContext.Provider value={tools}>
+        <ReaderScreen key={reading.id} book={reading} store={store} session={session} library={library!} sync={sync} />
       </LibraryContext.Provider>
     )
   }
   return (
-    <LibraryContext.Provider value={view && { view, covers }}>
-      <Shell path={path} notice={notice}>{page()}</Shell>
+    <LibraryContext.Provider value={tools}>
+      <Shell path={path} notice={notice} state={syncState(sync)}>{page()}</Shell>
     </LibraryContext.Provider>
   )
 }
 
-function SettingsPage({ session: { connection }, sync, onLock, onDisconnect }: {
-  session: Session; sync: Sync; onLock: () => Promise<void>; onDisconnect: () => Promise<void>
+/** In a few words, for the corner of the screen. Nothing when there is nothing to say. */
+function syncState({ problem, waiting }: Sync): string {
+  if (problem instanceof GitHubError && problem.reason === 'offline') return waiting ? text.state.waiting : text.state.offline
+  if (problem) return text.state.failed
+  return waiting ? text.state.waiting : ''
+}
+
+function SettingsPage({ session: { connection }, sync, onLock, onDisconnect, onToken }: {
+  session: Session; sync: Sync; onLock: () => Promise<void>; onDisconnect: () => Promise<void>; onToken: (token: string) => Promise<void>
 }) {
   const words = text.settings
   const { problem, run } = useWork()
@@ -199,13 +190,92 @@ function SettingsPage({ session: { connection }, sync, onLock, onDisconnect }: {
         <dd>{connection.deviceName}</dd>
       </dl>
       <Problem error={problem} />
-      <Status>{sync.busy ? words.syncing : !sync.problem && sync.at > 0 && words.synced(clock(sync.at))}</Status>
+      <Status>
+        {sync.busy ? words.syncing : !sync.problem && sync.at > 0 && words.synced(clock(sync.at))}
+        {sync.waiting > 0 && ` ${text.disconnect.waiting(sync.waiting)}`}
+      </Status>
       <div class="actions">
         <button type="button" disabled={sync.busy} onClick={() => void sync.check()}>{words.sync}</button>
         <button type="button" class="quiet" onClick={() => void run(onLock)}>{words.lock}</button>
-        <DisconnectButton onDisconnect={onDisconnect} />
+        <DisconnectButton onDisconnect={onDisconnect} waiting={sync.waiting} />
       </div>
       <p class="hint">{text.unlock.visible}</p>
+      <ReplaceToken onToken={async token => {
+        await onToken(token)
+        void sync.check()
+      }} />
+      <Storage />
+      <Log />
     </Page>
+  )
+}
+
+function ReplaceToken({ onToken }: { onToken: (token: string) => Promise<void> }) {
+  const words = text.token
+  const [done, setDone] = useState(false)
+  const { busy, problem, form, run } = useWork(() => 'token')
+  function submit(event: TargetedSubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const target = event.currentTarget
+    void run(async () => {
+      setDone(false)
+      await onToken(String(new FormData(target).get('token')).trim())
+      target.reset()
+      setDone(true)
+    })
+  }
+  return (
+    <section>
+      <h2>{words.title}</h2>
+      <form ref={form} onSubmit={submit}>
+        <Field name="token" type="password" autocomplete="off" required maxLength={1024} label={words.label}
+          hint={sends.size > 0 ? text.connect.tokenHintWrite : text.connect.tokenHint}>
+          <NewTabLink href="https://github.com/settings/personal-access-tokens">{text.disconnect.tokens}</NewTabLink>
+        </Field>
+        <Problem error={problem} />
+        <div class="actions"><button type="submit" class="quiet" disabled={busy}>{words.replace}</button></div>
+        <Status>{busy ? words.busy : done && words.done}</Status>
+      </form>
+    </section>
+  )
+}
+
+function Log() {
+  const lines = syncLog()
+  return lines.length === 0 ? null : (
+    <details>
+      <summary>{text.log.title}</summary>
+      <ul class="log">{lines.map(({ at, what }) => <li key={at}><span class="hint">{day(at)}, {clock(at)}</span> {what}</li>)}</ul>
+    </details>
+  )
+}
+
+function Storage() {
+  const words = text.storage
+  const tools = useLibrary()
+  const [used, setUsed] = useState<number | null>(null)
+  const { busy, problem, run } = useWork()
+  const kept = tools?.kept
+  useEffect(() => void navigator.storage.estimate?.().then(({ usage }) => setUsed(usage ?? null)).catch(() => undefined), [kept])
+  if (!tools) return null
+  const files = tools.view.books.flatMap(({ file }) => file && tools.kept.has(file.id) ? [file] : [])
+  return (
+    <section>
+      <h2>{words.title}</h2>
+      <dl class="panel">
+        <dt>{words.books}</dt>
+        <dd>{words.kept(files.length, text.size(files.reduce((total, { sizeBytes }) => total + sizeBytes, 0)))}</dd>
+        {used !== null && <><dt>{words.used}</dt><dd>{text.size(used)}</dd></>}
+      </dl>
+      <Problem error={problem} />
+      {files.length > 0 && (
+        <div class="actions">
+          <button type="button" class="quiet" disabled={busy} onClick={() => void run(() => tools.unkeep(files.map(({ id }) => id)))}>
+            {words.removeAll}
+          </button>
+        </div>
+      )}
+      <p class="hint">{words.hint}</p>
+    </section>
   )
 }

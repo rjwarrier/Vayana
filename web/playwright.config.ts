@@ -8,7 +8,8 @@ export default defineConfig({
   fullyParallel: true,
   workers: 3,
   reporter: 'list',
-  use: { baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1000, height: 700 } },
+  // The service worker has tests of its own. Elsewhere it would answer requests that a test wants to change.
+  use: { serviceWorkers: 'block', baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1000, height: 700 } },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1000, height: 700 } } },
     {

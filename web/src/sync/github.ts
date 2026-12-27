@@ -1,15 +1,16 @@
-/** Reads the user's repository through api.github.com (DESIGN.md 6.3). Nothing here writes. */
+/** The user's repository through api.github.com (DESIGN.md 6.3 and 6.4). It only ever adds commits to the branch. */
 import { readAtMost, type Bytes } from '../bytes.ts'
 
 export interface Repository { owner: string; repository: string; branch: string; token: string }
 
 export type GitHubProblem =
-  | 'setup' | 'token' | 'forbidden' | 'missing' | 'branch' | 'empty' | 'rate-limit' | 'offline' | 'server' | 'too-large'
+  | 'setup' | 'token' | 'forbidden' | 'read-only' | 'missing' | 'branch' | 'empty' | 'rate-limit' | 'offline' | 'server' | 'too-large'
 
 const Messages: Record<GitHubProblem, string> = {
   setup: 'The repository details are not valid',
   token: 'GitHub did not accept the token. It may have expired or been revoked',
   forbidden: 'The token is not allowed to read this repository',
+  'read-only': 'The token may only read. To send changes, it needs “Contents: Read and write”',
   missing: 'GitHub could not find this. Check the owner and repository names, and that the token includes this repository',
   branch: 'This repository has no branch with that name',
   empty: 'There is no Vayana library in this repository yet. Run a full sync from the Android app first',
@@ -23,6 +24,7 @@ export class GitHubError extends Error {
   readonly reason: GitHubProblem
   /** For a rate limit: when to try again. */
   readonly retryAt: number | null
+  status: number | null = null
 
   constructor(reason: GitHubProblem, retryAt: number | null = null, options?: ErrorOptions) {
     super(Messages[reason], options)
@@ -38,6 +40,12 @@ export function checkRepository({ owner, repository, branch, token }: Repository
     !/^(?!.*(?:\.\.|\/\/))[A-Za-z0-9_./-]{1,255}$/.test(branch) || !/^[\x21-\x7e]{1,1024}$/.test(token)) {
     throw new GitHubError('setup')
   }
+}
+
+function shaOf(answer: unknown): string {
+  const sha = (answer as { sha?: unknown } | undefined)?.sha
+  if (typeof sha !== 'string' || !/^[0-9a-f]{40,64}$/.test(sha)) throw new GitHubError('server')
+  return sha
 }
 
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
@@ -99,10 +107,45 @@ export class GitHub {
     }
   }
 
-  private async request(path: string, headers: Record<string, string> = {}): Promise<Response> {
+  /** Adds a commit with [files] on top of [parent]. No branch points to it yet, so no device sees it. */
+  async commit(parent: string, files: ReadonlyMap<string, string>, message: string): Promise<string> {
+    const { tree } = await (await this.request(`/git/commits/${parent}`)).json() as { tree?: { sha?: unknown } }
+    const entries = [...files].map(([path, content]) => ({ path, mode: '100644', type: 'blob', content }))
+    const added = shaOf(await this.write('POST', '/git/trees', { base_tree: shaOf(tree), tree: entries }))
+    return shaOf(await this.write('POST', '/git/commits', { message, tree: added, parents: [parent] }))
+  }
+
+  /**
+   * Moves the branch to [commit]. False when it has moved on in the meantime: then nothing has changed.
+   * After an 'offline' or 'server' problem it is not known whether the branch moved.
+   */
+  async advance(commit: string): Promise<boolean> {
+    try {
+      await this.write('PATCH', `/git/refs/heads/${encodePath(this.branch)}`, { sha: commit, force: false })
+      return true
+    } catch (error) {
+      if (error instanceof GitHubError && error.status !== null && [409, 422].includes(error.status)) return false
+      throw error
+    }
+  }
+
+  private async write(method: string, path: string, body: object): Promise<unknown> {
+    try {
+      const response = await this.request(path, { 'Content-Type': 'application/json' }, method, JSON.stringify(body))
+      return await response.json().catch(cause => { throw new GitHubError('offline', null, { cause }) })
+    } catch (error) {
+      // GitHub answers either way when the token may not write, and the repository was read a moment ago.
+      const refused = error instanceof GitHubError && (error.reason === 'forbidden' || error.reason === 'missing')
+      throw refused ? new GitHubError('read-only') : error
+    }
+  }
+
+  private async request(path: string, headers: Record<string, string> = {}, method = 'GET', body?: string): Promise<Response> {
     let response: Response
     try {
       response = await fetch(this.root + path, {
+        method,
+        body,
         // GitHub marks answers as cacheable for a minute, which could hand back an old branch head.
         cache: 'no-store',
         credentials: 'omit',
@@ -120,7 +163,7 @@ export class GitHub {
     }
     if (response.ok || response.status === 304) return response
     await response.body?.cancel()
-    throw problem(response)
+    throw Object.assign(problem(response), { status: response.status })
   }
 }
 

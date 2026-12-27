@@ -4,11 +4,22 @@ import {
   allTags, everything, selectBooks, shownPercent, Sorts, Statuses, statusOf, type Book, type LibraryView, type Selection,
 } from '../library/books.ts'
 import type { Covers } from '../library/covers.ts'
+import type { Change } from '../sync/draft.ts'
 import { text } from '../text.ts'
 import { Page, Progress, Search, Select } from './parts.tsx'
 import { bookLink } from './router.ts'
 
-export const LibraryContext = createContext<{ view: LibraryView; covers: Covers } | null>(null)
+export interface LibraryTools {
+  view: LibraryView
+  covers: Covers
+  /** The files of books that are in this browser, by asset id. */
+  kept: ReadonlySet<string>
+  keep: (book: Book) => Promise<void>
+  unkeep: (assetIds: Iterable<string>) => Promise<void>
+  /** Shows [changes] at once and sends them. */
+  change: (changes: Change[]) => void
+}
+export const LibraryContext = createContext<LibraryTools | null>(null)
 export const useLibrary = () => useContext(LibraryContext)!
 
 /** The book's cover, or a plain one with its title. Loads when it is about to come on the screen. */

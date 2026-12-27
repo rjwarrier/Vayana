@@ -97,7 +97,7 @@ test('home lists', () => {
   ])
   assert.deepEqual(continueReading(library).map(({ id }) => id), ['new', 'old'])
   assert.deepEqual(readNext(library).map(({ id }) => id), ['pinned', 'q2', 'q1'])
-  const session = (startedAt: Date, seconds: number) => ({ id: '', bookId: '', device: '', startedAt: startedAt.getTime(), seconds })
+  const session = (startedAt: Date, seconds: number) => ({ id: '', bookId: '', device: '', startedAt: startedAt.getTime(), endedAt: startedAt.getTime() + seconds * 1000, seconds })
   const sessions = [
     session(new Date(2026, 11, 26, 23, 59), 6_000), session(new Date(2026, 11, 27, 0, 0), 90), session(new Date(2026, 11, 27, 9, 0), 45),
   ]
@@ -106,7 +106,7 @@ test('home lists', () => {
 
 test('the sample library from Android', async () => {
   const snapshot = JSON.parse(await readFile(new URL('../golden/library/expected.json', import.meta.url), 'utf8'))
-  const library = viewLibrary({ commit: '', settings: { 'library.finished_percent': '95', 'goals.daily_reading_minutes': '45' }, snapshot })
+  const library = viewLibrary({ settings: { 'library.finished_percent': '95', 'goals.daily_reading_minutes': '45' }, snapshot })
   assert.equal(library.books.length, 8) // one of the nine is deleted
   assert.deepEqual([library.finishedFrom, library.goalMinutes], [0.95, 45])
   assert.deepEqual(library.shelves.map(({ name, books }) => [name, books.map(({ id }) => id)]), [['Favourites', ['reading']]])
@@ -119,7 +119,7 @@ test('popular quotes are kept apart from the user\'s own notes', () => {
   const record = (syncId: string, changes: object) =>
     ({ syncId, bookSyncId: 'b', type: 'UNDERLINE', colorKey: 'popular', locator: 'goodreads-quote:1', selectedText: syncId, ...changes })
   const library = viewLibrary({
-    commit: '', settings: {},
+    settings: {},
     snapshot: {
       books: [{ syncId: 'b', title: 'B' }], shelves: [], shelfMemberships: [], readingSessions: [], vocabularyCards: [],
       wordLookupCounters: [], bookAliases: [], tombstones: [],

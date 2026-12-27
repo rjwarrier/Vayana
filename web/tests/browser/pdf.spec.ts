@@ -34,6 +34,7 @@ const drawn = (page: Page) => page.evaluate(() => {
 })
 
 test('a PDF of 300 pages opens at the saved page and only reads what it shows', async ({ context }) => {
+  test.slow() // WebKit takes 20 seconds, and longer beside the other browsers
   const file = pdf(300, { padding: 100_000, outline: true })
   const page = await read(context, file, { lastLocator: 'epubcfi(/6/300)', readingPercent: 0.5 }, async page => {
     await page.addInitScript(() => {

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { defineConfig, type Plugin } from 'vite'
 import { securityHeaders } from './csp.ts'
@@ -8,6 +10,37 @@ const headersFile: Plugin = {
   generateBundle() {
     const lines = Object.entries(securityHeaders).map(([name, value]) => `  ${name}: ${value}`)
     this.emitFile({ type: 'asset', fileName: '_headers', source: `/*\n${lines.join('\n')}\n` })
+  },
+}
+
+/** The service worker, with the list of every file of this build. */
+const serviceWorker: Plugin = {
+  name: 'vayana-service-worker',
+  enforce: 'post',
+  generateBundle: {
+    order: 'post',
+    handler(_, bundle) {
+      const isFile = (path: string) => /\.\w+$/.test(path) && !/\.md$|LICENSE/.test(path)
+      const shared = readdirSync('public', { recursive: true }).map(path => String(path).replaceAll('\\', '/')).filter(isFile).sort()
+      const built = Object.keys(bundle).filter(path => path !== '_headers').sort()
+      const script = readFileSync('src/sw.js', 'utf8')
+      const hash = createHash('sha256').update(script)
+      for (const path of built) {
+        const file = bundle[path]!
+        hash.update(path).update(file.type === 'chunk' ? file.code : file.source)
+      }
+      for (const path of shared) hash.update(path).update(readFileSync(`public/${path}`))
+      const isPdf = (path: string) => /(^|\/)pdf/.test(path)
+      const list = (paths: string[]) => JSON.stringify(paths)
+      this.emitFile({
+        type: 'asset', fileName: 'sw.js',
+        // The app is asked for as the folder it is in.
+        source: `const Files = ${list(['./', ...built, ...shared.filter(path => !isPdf(path))])}
+const PdfFiles = ${list(shared.filter(isPdf))}
+const Version = '${hash.digest('hex').slice(0, 16)}'
+${script}`,
+      })
+    },
   },
 }
 
@@ -30,7 +63,7 @@ const fakeGitHub: Plugin = {
 /** `--mode test` adds the page the browser tests drive. It is never part of a release. */
 export default defineConfig(({ mode }) => ({
   appType: 'mpa', // unknown paths must be 404: the engine probes /page-cache/ and /ocr/
-  plugins: [headersFile, mode === 'test' && fakeGitHub],
+  plugins: [headersFile, serviceWorker, mode === 'test' && fakeGitHub],
   build: {
     target: 'es2023',
     // The first with light-dark(). For older ones it is rewritten in a way that ignores the theme of the reader.

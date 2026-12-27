@@ -1,8 +1,8 @@
 import { GitHubError, type GitHub } from './github.ts'
-import { assembleSnapshot, parseManifest, type Manifest, type Snapshot } from './snapshot.ts'
+import { parseManifest, parseParts, type Manifest, type Parts } from './snapshot.ts'
 import { MaxSliceBytes, unzipSlice } from './zip.ts'
 
-const ManifestPath = 'vayana/snapshot-latest.json'
+export const ManifestPath = 'vayana/snapshot-latest.json'
 const Parallel = 4
 
 /** Slice texts by path. A slice file is never rewritten, so one that was read once stays good. */
@@ -11,7 +11,15 @@ export interface SliceCache {
   put(path: string, text: string): Promise<void>
 }
 
-export interface Pulled { commit: string; etag: string | null; manifest: Manifest; manifestText: string; snapshot: Snapshot }
+export interface Pulled {
+  commit: string
+  etag: string | null
+  manifest: Manifest
+  manifestText: string
+  /** The slices as they are in the repository, by slice. */
+  texts: Map<string, string>
+  parts: Parts
+}
 
 const decode = (bytes: BufferSource) => new TextDecoder('utf-8', { fatal: true }).decode(bytes)
 
@@ -45,5 +53,5 @@ export async function pull(github: GitHub, cache: SliceCache, etag: string | nul
   } finally {
     waiting.length = 0 // after a failure the other workers must not go on downloading
   }
-  return { ...head, manifest, manifestText, snapshot: assembleSnapshot(manifest, texts) }
+  return { ...head, manifest, manifestText, texts, parts: parseParts(manifest, texts) }
 }

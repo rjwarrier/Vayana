@@ -92,11 +92,23 @@ export function parseManifest(text: string): Manifest {
 
 export type Snapshot = Record<RecordArray, JsonRecord[]>
 
+/** The documents of the slices, by slice. */
+export type Parts = ReadonlyMap<string, JsonRecord>
+
 /**
- * Every record of the library, with the reading positions laid over the books. [sliceTexts] must hold every slice of
- * the manifest: a slice that failed to load must stop the sync, as treating it as empty would look like a deletion.
+ * [sliceTexts] must hold every slice of the manifest: a slice that failed to load must stop the sync, as treating it
+ * as empty would look like a deletion.
  */
-export function assembleSnapshot(manifest: Manifest, sliceTexts: ReadonlyMap<string, string>): Snapshot {
+export function parseParts(manifest: Manifest, sliceTexts: ReadonlyMap<string, string>): Parts {
+  return new Map([...manifest.paths].map(([key, path]) => {
+    const text = sliceTexts.get(key)
+    if (text === undefined) throw new SnapshotError('damaged', `A part of the library is missing (${path})`)
+    return [key, parseObject(text, `file for ${key}`)]
+  }))
+}
+
+/** Every record of the library, with the reading positions laid over the books. The records in [parts] stay as they are. */
+export function assembleSnapshot(manifest: Manifest, parts: Parts): Snapshot {
   const snapshot = {} as Snapshot
   const append = (array: RecordArray, records: unknown) => {
     if (!Array.isArray(records)) throw new SnapshotError('damaged', `The library has no list of ${array}`)
@@ -105,11 +117,9 @@ export function assembleSnapshot(manifest: Manifest, sliceTexts: ReadonlyMap<str
     if (target.length > MaxRecords[array]) throw new SnapshotError('damaged', `The library has too many ${array}`)
   }
   const progress: JsonRecord[] = []
-  for (const [key, path] of manifest.paths) {
-    const text = sliceTexts.get(key)
-    if (text === undefined) throw new SnapshotError('damaged', `A part of the library is missing (${path})`)
+  for (const [key, document] of parts) {
     const { array } = SliceKinds.get(key)!
-    const records = parseObject(text, `file for ${key}`)[array]
+    const records = document[array]
     if (key === 'readingProgress') progress.push(...(Array.isArray(records) ? records.filter(isRecord) : []))
     else append(array, records)
   }
@@ -117,6 +127,7 @@ export function assembleSnapshot(manifest: Manifest, sliceTexts: ReadonlyMap<str
   for (const array of Object.keys(MaxRecords) as RecordArray[]) {
     if (!snapshot[array]) append(array, manifest.document[array] ?? [])
   }
+  snapshot.books = snapshot.books.map(book => ({ ...book }))
   overlayProgress(snapshot.books, progress)
   return snapshot
 }

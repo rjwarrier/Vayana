@@ -13,15 +13,19 @@ import com.vayana.core.backup.PortableVocabularyCard
 import com.vayana.core.backup.PortableWordLookupCounter
 import com.vayana.core.backup.PortableSnapshotLatestPath
 import com.vayana.core.backup.mergePortableSnapshotSlices
+import com.vayana.core.backup.parsePortableCloudBooks
+import com.vayana.core.backup.parsePortableReadingSessions
 import com.vayana.core.backup.portableSnapshotSlicePaths
 import com.vayana.core.backup.repointPortableSnapshotSlices
 import com.vayana.core.backup.toSlicedJsonDocuments
+import com.vayana.core.common.ReadingIntervals
 import com.vayana.core.sync.asset.CloudAssetCipher
 import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.json.JSONObject
 
@@ -70,6 +74,56 @@ class WebGoldenLibraryTest {
 
         val slice = JSONObject(unzipSnapshotJson(File(folder, "slice.zip").readBytes()))
         assertEquals(about.getString("text"), slice.getJSONArray("books").getJSONObject(0).getString("title"))
+    }
+
+    /** The sample library after changes made in the web app, see web/scripts/write-golden.ts. */
+    @Test
+    fun whatTheWebAppPublishesMeansTheSameHere() {
+        val published = File(golden, "from-web/published")
+        if (!published.isDirectory) return
+        val merged = libraryOf(published)
+        val before = booksOf(File(golden, "library/expected.json").readText())
+        val books = booksOf(merged)
+        val at = 1_800_000_800_000
+
+        val reading = books.getValue("reading")
+        assertEquals("epubcfi(/6/20!/4/2/1:0)", reading.lastLocator)
+        assertEquals(listOf(0.8f, at, 720L), listOf(reading.readingPercent, reading.lastReadAt, reading.totalReadingSeconds))
+        assertEquals("READING", books.getValue("paused").readingDisposition)
+        val finished = books.getValue("rated")
+        assertEquals(listOf<Any?>("ACTIVE", 1f, at, 4.5f), listOf(finished.readingDisposition, finished.readingPercent, finished.finishedReadingAt, finished.rating))
+        val again = books.getValue("stale-progress") // Finished, and started again a moment later.
+        assertEquals(listOf("READING", 0f, before.getValue("stale-progress").startedReadingAt), listOf(again.readingDisposition, again.readingPercent, again.startedReadingAt))
+        assertNull(again.finishedReadingAt)
+        assertNull(again.lastLocator)
+        val stopped = books.getValue("finished")
+        assertEquals(listOf("DNF", before.getValue("finished").lastLocator), listOf(stopped.readingDisposition, stopped.lastLocator))
+        for (id in listOf("rated-later-here", "queued", "pdf")) assertEquals(before[id], books[id], id)
+
+        // The checks of ReadingSessionRepositoryImpl.mergeCloudSession, which skips a session that fails one.
+        val session = parsePortableReadingSessions(merged).single { it.syncId == "session-web" }
+        val intervals = ReadingIntervals.decode(checkNotNull(session.activeIntervals))
+        assertTrue(intervals.size > 1 && intervals.all { it.start >= session.startedAt && it.end <= session.endedAt })
+        assertEquals((ReadingIntervals.millis(intervals) / 1000).coerceAtLeast(1), session.durationSeconds)
+        assertEquals(listOf<Any?>("reading", "hash-reading", "Web"), listOf(session.bookSyncId, session.bookFileHash, session.deviceName))
+    }
+
+    /** Only books with a file are read, so those of the sample library that have none get a made-up one. */
+    private fun booksOf(snapshot: String) = JSONObject(snapshot).run {
+        val books = getJSONArray("books")
+        val asset = JSONObject(mapOf("id" to "made-up", "sha256" to "0".repeat(64), "sizeBytes" to 1, "uploadedAt" to 1))
+        for (index in 0 until books.length()) books.getJSONObject(index).run { if (isNull("fileAsset")) put("fileAsset", asset) }
+        parsePortableCloudBooks(toString()).associateBy { it.syncId }
+    }
+
+    /** Reads a published manifest with its slices, taking those that did not change from the sample library. */
+    private fun libraryOf(published: File): String {
+        val manifest = File(published, PortableSnapshotLatestPath).readText()
+        val slices = portableSnapshotSlicePaths(manifest).mapValues { (_, path) ->
+            val file = File(published, path).takeIf { it.isFile } ?: File(golden, "library/$path")
+            readable(path, file.readBytes())
+        }
+        return mergePortableSnapshotSlices(manifest, slices)
     }
 
     private fun readable(path: String, bytes: ByteArray): String = when {

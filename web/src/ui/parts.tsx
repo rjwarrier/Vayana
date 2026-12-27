@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { EnvelopeError } from '../crypto/envelope.ts'
 import { ConnectionError } from '../sync/connection.ts'
 import { GitHubError } from '../sync/github.ts'
+import { PublishError } from '../sync/publish.ts'
 import { SnapshotError } from '../sync/snapshot.ts'
 import { text } from '../text.ts'
 
@@ -15,7 +16,7 @@ export function describe(error: unknown): string {
     return error.retryAt ? `${error.message}. ${text.problems.tryAgainAt(clock(error.retryAt))}` : `${error.message}.`
   }
   if (error instanceof ConnectionError) return error.message
-  if (error instanceof SnapshotError || error instanceof EnvelopeError) return `${error.message}.`
+  if (error instanceof SnapshotError || error instanceof EnvelopeError || error instanceof PublishError) return `${error.message}.`
   if (error instanceof DOMException && error.name === 'QuotaExceededError') return text.problems.storageFull
   if (error instanceof DOMException && error.name === 'InvalidStateError') return text.problems.outdatedTab
   return `${text.problems.unknown} ${error instanceof Error ? error.message : ''}`.trim()
@@ -117,7 +118,8 @@ export const Status = ({ children }: { children: ComponentChildren }) => <p clas
 export const NewTabLink = ({ href, children }: { href: string; children: ComponentChildren }) =>
   <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
 
-export function DisconnectButton({ onDisconnect }: { onDisconnect: () => Promise<void> }) {
+/** [waiting] is how many changes only this browser has. They would be lost. */
+export function DisconnectButton({ onDisconnect, waiting }: { onDisconnect: () => Promise<void>; waiting: number }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const { busy, problem, run } = useWork()
   return (
@@ -126,6 +128,7 @@ export function DisconnectButton({ onDisconnect }: { onDisconnect: () => Promise
       <dialog ref={dialog} aria-labelledby="disconnect-title">
         <h2 id="disconnect-title">{text.disconnect.title}</h2>
         <p>{text.disconnect.body}</p>
+        {waiting > 0 && <p class="alert">{text.disconnect.waiting(waiting)} {text.disconnect.lost}</p>}
         <Problem error={problem} />
         <div class="actions">
           <button type="button" class="quiet" autofocus onClick={() => dialog.current!.close()}>{text.disconnect.cancel}</button>

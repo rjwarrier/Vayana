@@ -2,6 +2,7 @@ import { render } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Store, type SavedConnection } from '../store/db.ts'
 import { lock, resume, type Session } from '../sync/connection.ts'
+import { startOffline } from '../offline.ts'
 import type { Library } from '../sync/library.ts'
 import { text } from '../text.ts'
 import { ConnectScreen, UnlockScreen } from './connect.tsx'
@@ -20,6 +21,7 @@ type State =
 function App({ api }: { api?: string }) {
   const [state, setState] = useState<State>({ screen: 'starting' })
   const store = useRef<Store>(null)
+  const [update, setUpdate] = useState<{ use: () => void } | null>(null)
   const tabs = useRef<BroadcastChannel>(null)
 
   useEffect(() => {
@@ -27,6 +29,8 @@ function App({ api }: { api?: string }) {
     tabs.current = new BroadcastChannel('vayana')
     tabs.current.onmessage = () => location.reload()
     void start()
+    // Without it the app still works, only not offline.
+    void startOffline(use => setUpdate({ use })).catch(() => undefined)
     return () => tabs.current?.close()
   }, [])
 
@@ -66,7 +70,11 @@ function App({ api }: { api?: string }) {
         onUnlocked={session => setState({ screen: 'library', session, library: null })} />
     )
     case 'library': return (
-      <LibraryScreen store={store.current!} session={state.session} library={state.library} onDisconnect={disconnect}
+      <LibraryScreen store={store.current!} session={state.session} library={state.library} api={api} onUpdate={update && update.use} onDisconnect={disconnect}
+        onSession={session => {
+          tellOtherTabs()
+          setState({ ...state, session })
+        }}
         onLock={async () => {
           const connection = await lock(store.current!, state.session)
           tellOtherTabs()

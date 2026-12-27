@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test, { afterEach, beforeEach } from 'node:test'
 import { GitHub, type GitHubProblem, type Repository } from '../../src/sync/github.ts'
-import { pull, type SliceCache } from '../../src/sync/pull.ts'
+import { pull, type Pulled, type SliceCache } from '../../src/sync/pull.ts'
+import { assembleSnapshot } from '../../src/sync/snapshot.ts'
 import { zipSlice } from '../../src/sync/zip.ts'
 import { FakeGitHub } from '../fake-github.ts'
 
@@ -21,6 +22,7 @@ function memoryCache(): SliceCache & { texts: Map<string, string> } {
   const texts = new Map<string, string>()
   return { texts, get: async path => texts.get(path), put: async (path, text) => void texts.set(path, text) }
 }
+const snapshot = ({ manifest, parts }: Pulled) => assembleSnapshot(manifest, parts)
 const reason = (expected: GitHubProblem) => (error: unknown) => (error as { reason?: string }).reason === expected
 const answerWith = (status: number, headers = {}) => {
   fake.intercept = (_, response) => {
@@ -32,8 +34,8 @@ const answerWith = (status: number, headers = {}) => {
 test('reads the whole library, then an unchanged one costs a single request', async () => {
   const cache = memoryCache()
   const first = (await pull(github, cache))!
-  assert.equal(first.snapshot.books.length, 9)
-  assert.equal(first.snapshot.annotations.length, 3)
+  assert.equal(snapshot(first).books.length, 9)
+  assert.equal(snapshot(first).annotations.length, 3)
   assert.equal(fake.requests.length, 2 + first.manifest.paths.size)
 
   fake.requests.length = 0
@@ -53,7 +55,7 @@ test('after a change only the new files are fetched', async () => {
   fake.commit = 'b'.repeat(40)
   fake.requests.length = 0
   const second = (await pull(github, cache, first.etag))!
-  assert.equal(second.snapshot.books.find(book => book.syncId === 'reading')!.readingPercent, 0.75)
+  assert.equal(snapshot(second).books.find(book => book.syncId === 'reading')!.readingPercent, 0.75)
   assert.equal(fake.requests.length, 3)
 })
 

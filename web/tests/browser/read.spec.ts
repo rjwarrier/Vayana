@@ -30,11 +30,11 @@ const Paragraph = '/6/4!/4/82'
 /** Opens the book page of a book that Android left at [locator]. */
 async function openBook(context: BrowserContext, more: object = {}, prepare?: (page: Page) => Promise<void>): Promise<Page> {
   await publish(fake, 'books', { books: [{
-    syncId: 'b', title: 'A made-up book', author: 'Nobody', format: 'EPUB', createdAt: 1, lastReadAt: 5, fileAsset: await upload(fake, book), ...more,
+    syncId: 'b', fileHash: 'hash-b', title: 'A made-up book', author: 'Nobody', format: 'EPUB', createdAt: 1, lastReadAt: 5, fileAsset: await upload(fake, book), ...more,
   }] })
   const page = await openLibrary(context, port, true, prepare)
   await page.evaluate(() => { location.hash = '#/book/b' })
-  await page.getByRole('link', { name: 'Read' }).click()
+  await page.getByRole('link', { name: 'Read', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled()
   return page
 }
@@ -57,7 +57,7 @@ test('opens at the place Android saved, and keeps the place read here', async ({
   await expect.poll(() => visible(page)).toContain('Second paragraph 40,')
   await expect(page.locator('.foot p')).toContainText('Chapter two')
   // Only looking is not reading: Android may still move the place.
-  expect(await page.evaluate(() => localStorage.getItem('vayana.place.b'))).toBeNull()
+  await expect(page.locator('.foot p')).not.toContainText('Waiting to sync')
 
   const before = await where(page)
   await page.keyboard.press('ArrowRight')
@@ -72,12 +72,6 @@ test('opens at the place Android saved, and keeps the place read here', async ({
   await expect.poll(() => visible(page)).toContain(first)
   // The file was kept, still encrypted.
   expect(fake.requests.filter(request => request.includes('/assets/'))).toEqual([])
-})
-
-test('a newer place from Android wins over an older one kept here', async ({ context }) => {
-  const page = await openBook(context, { lastLocator: `epubcfi(${Paragraph}/1:0)`, readingPercent: 0.4, lastReadAt: 2_000 }, async page =>
-    void await page.addInitScript(() => localStorage.setItem('vayana.place.b', JSON.stringify({ cfi: 'epubcfi(/6/2!/4/4/1:0)', fraction: 0.01, at: 1_000 }))))
-  await expect.poll(() => visible(page)).toContain('Second paragraph 40,')
 })
 
 test('a highlight made on Android is on the same words, and opens its note', async ({ context }) => {

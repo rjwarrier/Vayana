@@ -167,6 +167,18 @@ export async function unlock(
   }
 }
 
+/** Uses [token] from now on, once GitHub has accepted it. Everything else in this browser stays as it is. */
+export async function replaceToken(store: Store, session: Session, token: string, mustWrite: boolean, api?: string): Promise<Session> {
+  const github = new GitHub({ ...session.connection, token }, api)
+  if (!(await github.access()).canWrite && mustWrite) throw new GitHubError('read-only')
+  await github.head()
+  const connection = {
+    ...session.connection, token: await encryptEnvelope(new TextEncoder().encode(token), session.passphrase, TokenAad),
+  }
+  await store.saveConnection(github.id, connection)
+  return { ...session, connection, github }
+}
+
 /** Forgets the kept key. The caller must drop its session too. */
 export async function lock(store: Store, { connection, github }: Session): Promise<SavedConnection> {
   const locked = { ...connection, key: null }
