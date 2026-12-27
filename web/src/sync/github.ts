@@ -42,6 +42,8 @@ export function checkRepository({ owner, repository, branch, token }: Repository
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 
 export class GitHub {
+  /** Tells this repository and branch from any other. */
+  readonly id: string
   private readonly root: string
   private readonly branch: string
   private readonly token: string
@@ -49,6 +51,7 @@ export class GitHub {
   constructor(repository: Repository, api = 'https://api.github.com') {
     checkRepository(repository)
     this.root = `${api}/repos/${repository.owner}/${repository.repository}`
+    this.id = `${repository.owner}/${repository.repository}@${repository.branch}`
     this.branch = repository.branch
     this.token = repository.token
   }

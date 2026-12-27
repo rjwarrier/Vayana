@@ -99,7 +99,7 @@ Not tested yet: Safari on a Mac or iPhone, Chrome on Android, a real private rep
 │  ├─ reader/    host for the iframe  ◄─────► ├─ bridge.js   ┐ copied       │
 │  ├─ sync/      GitHub, merge, publish       └─ foliate/    ┘ unchanged    │
 │  ├─ crypto/    envelope, key handling             └─ book sections (blob:)│
-│  └─ store/     IndexedDB + OPFS                      script-src 'none'    │
+│  └─ store/     IndexedDB                             script-src 'none'    │
 │                                                                           │
 │  sw.js  (app shell only; never caches api.github.com)                     │
 └──────────────────────────────────┬────────────────────────────────────────┘
@@ -115,7 +115,7 @@ Not tested yet: Safari on a Mac or iPhone, Chrome on Android, a real private rep
 | Build | Vite | Static output, hashed files, little configuration |
 | UI | Preact | Small, and the library screens need components |
 | Database | IndexedDB through one small wrapper | No library needed for about ten stores |
-| Book files | OPFS | Suited to large binaries |
+| Book files | IndexedDB too | See section 5 |
 | Crypto, unzip, locks | WebCrypto, `DecompressionStream`, Web Locks | Built into the browser |
 | EPUB unzip on import | `foliate/vendor/zip.js` | Already vendored |
 | Unit tests | `node --test` | Same as the existing reader tests |
@@ -134,8 +134,8 @@ web/
   scripts/     copy-reader.mjs        copies the engine from reader/engine-web
   src/
     crypto/    envelope.ts  session.ts
-    sync/      github.ts  snapshot.ts  overlay.ts  patch.ts  publish.ts  outbox.ts
-    store/     db.ts  files.ts
+    sync/      github.ts  pull.ts  library.ts  snapshot.ts  overlay.ts  patch.ts  publish.ts  outbox.ts
+    store/     db.ts
     reader/    host.ts  shim.ts  style.ts  time.ts
     library/   status.ts  sort.ts  importer.ts
     ui/
@@ -182,7 +182,7 @@ If the repository has no snapshot, the web app says to run the first full sync o
 - The token is encrypted with the existing envelope (new AAD `vayana.web.token.v1`) and stored in IndexedDB.
 - **Default:** locked again when the browser closes. The user types the passphrase to unlock.
 - **"Keep this browser unlocked"** (off by default) stores the non-extractable key object in IndexedDB. Script on the page could still *use* it, but could not read the passphrase out of it.
-- **Disconnect** deletes the database, the OPFS files and the app caches after warning about unsent changes. It also reminds the user to revoke the token on GitHub.
+- **Disconnect** empties the database, downloaded books included, and the app caches after warning about unsent changes. It also reminds the user to revoke the token on GitHub.
 
 Nothing secret goes into a URL, a log, an error report or `localStorage`.
 
@@ -234,19 +234,28 @@ IndexedDB database `vayana`:
 
 | Store | Key | Content |
 | --- | --- | --- |
-| `meta` | name | Repository identity, device name, encrypted token, last commit and ETag |
-| `documents` | repository path | Slice files as parsed JSON. Paths are immutable, so a cached one is never stale |
-| `books` | `syncId` | Search and list index, rebuilt from `documents` |
+| `meta` | name | Repository identity, device name, encrypted token, and the last commit with its ETag and library index |
+| `documents` | repository path | Slice files as unzipped text. Paths are immutable, so a cached one is never stale |
+| `files` | asset id | Downloaded books, **still encrypted**, exactly as fetched |
 | `outbox` | sequence | User actions not yet confirmed in a commit |
 | `sessions` | `syncId` | Reading time in progress |
 | `covers` | asset id | Decrypted cover thumbnails |
 | `pageCounts` | file hash and layout | Saved for `bridge.js`, so page numbers appear at once |
 | `prefs` | key | Settings for this browser only |
 
-OPFS folder `books/<assetId>.bin` keeps downloaded books **still encrypted**, exactly as fetched. Opening a book costs one key derivation and one decryption, and leaves no readable copy on disk.
+Built so far: `meta`, `documents` and `files`. Each other store is added, with a new database version, by the task that first needs it.
+
+Opening a downloaded book costs one key derivation and one decryption, and leaves no readable copy on disk.
+
+**Why not OPFS for books.** Decryption needs the whole file in memory anyway, so OPFS saves nothing. Older Safari versions can write to it only from a worker. With one database, disconnecting removes everything in a single step.
+
+**Why no stored list index.** The library is put together from `documents` each time the app starts. With 2,000 books and 20,000 highlights that took 0.04 to 0.6 seconds on a desktop PC in the three browser engines. Measure again on a phone in task 1.5.
 
 Rules:
 
+- The storage belongs to one repository. Every write names the repository it is for and is refused if that has changed, so a sync still running during a disconnect cannot bring data back.
+- The new index and the removal of unused slices are saved in one transaction, after every slice has arrived. Until then the previous library stays complete.
+- Changing repository empties the storage. Once the outbox exists, it must ask first if changes are waiting.
 - What the UI shows is `documents` plus the pending `outbox`. The outbox is replayed over fresh documents after each pull, through the same patch functions used to publish.
 - An outbox entry is removed only after the branch update succeeds, or after the merge finds the cloud already has something newer.
 - Ask for persistent storage when the user first downloads a book for offline use, not on load.
@@ -284,7 +293,8 @@ WebCrypto cannot stream GCM, so a whole book sits in memory while it is decrypte
 4. Validate each slice path against `^vayana/snapshot-slices/[1-9][0-9]*/[a-z0-9-]+\.(json|zip)$`, and enforce the 16 MiB limit while unzipping.
 5. Download only paths not already cached, a few at a time.
 6. Lay `readingProgress` over `books` using the clocks in 6.5.
-7. If any referenced slice fails, stop. Keep showing the previous state and block publishing. A missing slice must never be treated as empty.
+7. Do all of this while holding the Web Lock `vayana-sync`. A tab that waited finds the other tab's result in the storage, and its own check costs one request.
+8. If any referenced slice fails, stop. Keep showing the previous state and block publishing. A missing slice must never be treated as empty.
 
 GitHub marks these responses cacheable (60 seconds for a branch reference), so every API call uses `cache: 'no-store'` and manages ETags itself. Otherwise the browser could return an old head.
 

@@ -1,3 +1,4 @@
+import { request } from 'node:http'
 import { defineConfig, type Plugin } from 'vite'
 import { securityHeaders } from './csp.ts'
 
@@ -10,10 +11,26 @@ const headersFile: Plugin = {
   },
 }
 
+/** Passes /api/<port>/ on to the fake GitHub a browser test started there: the app's policy allows no other address. */
+const fakeGitHub: Plugin = {
+  name: 'vayana-fake-github',
+  configurePreviewServer(server) {
+    server.middlewares.use('/api', (from, to) => {
+      const [, port, path] = /^\/(\d+)(\/.*)$/.exec(from.url!)!
+      const onward = request({ host: '127.0.0.1', port, path, method: from.method, headers: from.headers }, answer => {
+        to.writeHead(answer.statusCode!, answer.headers)
+        answer.pipe(to)
+      })
+      onward.on('error', () => to.destroy())
+      from.pipe(onward)
+    })
+  },
+}
+
 /** `--mode test` adds the page the browser tests drive. It is never part of a release. */
 export default defineConfig(({ mode }) => ({
   appType: 'mpa', // unknown paths must be 404: the engine probes /page-cache/ and /ocr/
-  plugins: [headersFile],
+  plugins: [headersFile, mode === 'test' && fakeGitHub],
   build: {
     target: 'es2023',
     outDir: mode === 'test' ? 'dist-test' : 'dist',

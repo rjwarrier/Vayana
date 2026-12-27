@@ -64,13 +64,12 @@ Goal: a read-only Vayana that works offline.
   *Done when* the fake GitHub server passes each case, and an unchanged library costs one request.
 - [ ] **1.2 Connect and unlock.** Setup file, manual entry, device name check, lock, keep unlocked, disconnect (4.2, 4.3).
   *Done when* a wrong passphrase, expired token, missing repository, public repository and empty repository each give a specific message. The public case must warn that titles and notes are visible to anyone.
-- [ ] **1.3 Local store.** IndexedDB schema with versioning, OPFS files, index rebuild.
+- [x] **1.3 Local store.** IndexedDB schema with versioning, downloaded files, library rebuilt from the saved slices. IndexedDB holds the files as well, not OPFS: DESIGN.md section 5 says why.
   *Done when* deleting the database and syncing again restores the same library.
-- [ ] **1.4 Pull.** Consistent reads at one commit, cached slices, Web Lock across tabs (6.3).
+- [x] **1.4 Pull.** Consistent reads at one commit, cached slices, Web Lock across tabs (6.3).
   *Done when* a failed slice leaves the previous library on screen, and two tabs do not both sync.
-  *So far:* `src/sync/pull.ts` reads everything at one commit and reuses cached slices. The Web Lock and the saved cache come with 1.3.
 - [ ] **1.5 Library screens.** Home, Books, Book, Shelves, Notebook (read-only), search, filters, sorting, lazy covers.
-  *Done when* 2,000 made-up books scroll smoothly, and status labels match the ported `Book.kt` tests.
+  *Done when* 2,000 made-up books scroll smoothly, and status labels match the ported `Book.kt` tests. Also measure start-up with that library on a phone.
 - [ ] **1.6 Reader screen.** Contents, themes, font size, margins, columns, in-book search, footnotes, existing highlights shown, keyboard and touch input.
   *Done when* a book resumes at the position saved by Android, and a highlight made on Android appears on the same words.
 - [ ] **1.7 PDF.** Page layout, theme colours, password prompt, loaded only when needed.

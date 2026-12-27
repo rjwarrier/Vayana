@@ -1,5 +1,9 @@
 import type { ReaderEventName } from '../../src/reader/engine.ts'
 import { ReaderHost } from '../../src/reader/host.ts'
+import { sha256Hex } from '../../src/crypto/envelope.ts'
+import { Store } from '../../src/store/db.ts'
+import { GitHub } from '../../src/sync/github.ts'
+import { loadLibrary, syncLibrary, type Library } from '../../src/sync/library.ts'
 
 const Watched: ReaderEventName[] = ['opened', 'relocate', 'selection', 'annotationTapped', 'searchResults', 'error']
 
@@ -12,6 +16,22 @@ const harness = {
     const host = harness.host = new ReaderHost(document.body)
     for (const type of Watched) host.on(type, payload => harness.events.push({ type, payload }))
     return host.open(await (await fetch(url)).blob(), cfi)
+  },
+
+  store: null as Store | null,
+  library: null as Library | null,
+  loadLibrary,
+  sha256Hex,
+  async openStore() {
+    harness.store = await Store.open()
+  },
+  /** Syncs as the app does, against the fake GitHub on this port of the test's PC. */
+  async sync(port: string) {
+    const github = new GitHub(
+      { owner: 'reader', repository: 'library', branch: 'main', token: 'golden-token-not-real' }, `${location.origin}/api/${port}`)
+    const changed = await syncLibrary(harness.store!, github, harness.library)
+    harness.library = changed ?? harness.library
+    return changed
   },
 }
 export type Harness = typeof harness

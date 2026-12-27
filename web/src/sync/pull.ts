@@ -11,7 +11,7 @@ export interface SliceCache {
   put(path: string, text: string): Promise<void>
 }
 
-export interface Pulled { commit: string; etag: string | null; manifest: Manifest; snapshot: Snapshot }
+export interface Pulled { commit: string; etag: string | null; manifest: Manifest; manifestText: string; snapshot: Snapshot }
 
 const decode = (bytes: BufferSource) => new TextDecoder('utf-8', { fatal: true }).decode(bytes)
 
@@ -22,7 +22,8 @@ const decode = (bytes: BufferSource) => new TextDecoder('utf-8', { fatal: true }
 export async function pull(github: GitHub, cache: SliceCache, etag: string | null = null): Promise<Pulled | null> {
   const head = await github.head(etag)
   if (!head) return null
-  const manifest = parseManifest(decode(await github.file(ManifestPath, head.commit, MaxSliceBytes)))
+  const manifestText = decode(await github.file(ManifestPath, head.commit, MaxSliceBytes))
+  const manifest = parseManifest(manifestText)
   const texts = new Map<string, string>()
   const waiting = [...manifest.paths]
   const worker = async () => {
@@ -42,5 +43,5 @@ export async function pull(github: GitHub, cache: SliceCache, etag: string | nul
   } finally {
     waiting.length = 0 // after a failure the other workers must not go on downloading
   }
-  return { ...head, manifest, snapshot: assembleSnapshot(manifest, texts) }
+  return { ...head, manifest, manifestText, snapshot: assembleSnapshot(manifest, texts) }
 }
