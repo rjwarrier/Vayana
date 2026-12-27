@@ -13,7 +13,9 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -153,10 +155,31 @@ internal fun PermanentDeletionNoticeEffect(
             it.title,
         )
     }
+    NoticeEffect(notice, message, snackbarHostState, onShown = onShown)
+}
+
+/**
+ * Shows [message] about [notice], and consumes it only after that: a consumed notice restarts the effect, which would
+ * take the message off the screen at once. A new notice takes the place of the one being shown.
+ */
+@Composable
+internal fun <T : Any> NoticeEffect(
+    notice: T?,
+    message: String?,
+    snackbarHostState: SnackbarHostState,
+    actionLabel: String? = null,
+    duration: SnackbarDuration = SnackbarDuration.Short,
+    onAction: (T) -> Unit = {},
+    onShown: (T) -> Unit,
+) {
     LaunchedEffect(notice) {
         if (notice == null || message == null) return@LaunchedEffect
-        onShown(notice)
-        snackbarHostState.showSnackbar(message)
+        val result = try {
+            snackbarHostState.showSnackbar(message, actionLabel = actionLabel, duration = duration)
+        } finally {
+            onShown(notice)
+        }
+        if (result == SnackbarResult.ActionPerformed) onAction(notice)
     }
 }
 
@@ -172,11 +195,7 @@ internal fun RemoteBookDeletionNoticeEffect(
         1 -> stringResource(R.string.library_deleted_on_other_device_one, titles.single())
         else -> stringResource(R.string.library_deleted_on_other_device_many, titles.size)
     }
-    LaunchedEffect(titles) {
-        if (message == null) return@LaunchedEffect
-        onShown(titles)
-        snackbarHostState.showSnackbar(message)
-    }
+    NoticeEffect(titles, message, snackbarHostState, onShown = onShown)
 }
 
 @Composable

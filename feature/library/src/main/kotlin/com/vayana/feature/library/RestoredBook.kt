@@ -3,9 +3,7 @@ package com.vayana.feature.library
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.res.stringResource
 import com.vayana.core.database.model.Book
 import com.vayana.core.resources.R
@@ -31,15 +29,13 @@ internal fun RestoredBookEffect(
     onOpen: (Long) -> Unit,
 ) {
     val message = restored?.let { stringResource(R.string.library_restored_to, it.title, stringResource(it.screen)) }
-    val open = stringResource(R.string.gutenberg_open_in_library)
-    LaunchedEffect(restored) {
-        if (restored == null || message == null) return@LaunchedEffect
-        val result = try {
-            snackbarHostState.showSnackbar(message, actionLabel = open, duration = SnackbarDuration.Long)
-        } finally {
-            // Only now: clearing it restarts this effect, which would take the message away with it.
-            onShown(restored)
-        }
-        if (result == SnackbarResult.ActionPerformed) onOpen(restored.id)
-    }
+    NoticeEffect(
+        notice = restored,
+        message = message,
+        snackbarHostState = snackbarHostState,
+        actionLabel = stringResource(R.string.gutenberg_open_in_library),
+        duration = SnackbarDuration.Long,
+        onAction = { onOpen(it.id) },
+        onShown = onShown,
+    )
 }
