@@ -40,6 +40,14 @@ async function requireRepository(meta: IDBObjectStore, repository: string): Prom
   }
 }
 
+/** Removes changes from the outbox, unless a later one took their place meanwhile. */
+async function forget(outbox: IDBObjectStore, gone: readonly Waiting[]): Promise<void> {
+  for (const { id, change } of gone) {
+    const now: Waiting | undefined = await result(outbox.get(keyOf(change)))
+    if (now?.id === id) outbox.delete(keyOf(change))
+  }
+}
+
 export class Store {
   private readonly db: IDBDatabase
 
@@ -126,10 +134,7 @@ export class Store {
     repository: string, saved: SavedHead & { manifest: string }, paths: ReadonlySet<string>, sent: readonly Waiting[] = [],
   ): Promise<void> {
     await this.write(repository, ['documents', 'outbox'], async store => {
-      for (const { id, change } of sent) {
-        const now: Waiting | undefined = await result(store('outbox').get(keyOf(change)))
-        if (now?.id === id) store('outbox').delete(keyOf(change))
-      }
+      await forget(store('outbox'), sent)
       const edits = sent.map(({ change }) => change).filter(change => change.kind === 'detail')
       if (edits.length) {
         const keys = new Set(edits.map(keyOf))
@@ -141,6 +146,11 @@ export class Store {
         if (!paths.has(path as string)) store('documents').delete(path)
       }
     })
+  }
+
+  /** Gives up changes that can no longer be sent. */
+  async dropChanges(repository: string, gone: readonly Waiting[]): Promise<void> {
+    await this.write(repository, ['outbox'], store => forget(store('outbox'), gone))
   }
 
   /** The changes to titles and the like that were sent last, to notice when another device undoes one. */

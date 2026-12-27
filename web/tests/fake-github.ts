@@ -27,6 +27,9 @@ export class FakeGitHub {
   /** The files of commits that are no longer the newest. */
   private readonly history = new Map<string, Map<string, Buffer | null>>()
   private readonly trees = new Map<string, Map<string, string>>()
+  /** Uploaded files, and those that a tree has put at a path. */
+  readonly blobs = new Map<string, Buffer>()
+  private readonly placed = new Map<string, Map<string, Buffer>>()
   private readonly commits = new Map<string, { parent: string; message: string; tree: string }>()
   /** Answers a request instead of the normal code when it returns true. */
   intercept: (request: IncomingMessage, response: ServerResponse) => boolean = () => false
@@ -75,9 +78,18 @@ export class FakeGitHub {
 
   private take(path: string, body: any, send: (status: number, body: object) => void): void {
     if (!this.canWrite) return send(403, { message: 'Resource not accessible by personal access token' })
+    if (path.endsWith('/git/blobs') && body.encoding === 'base64') {
+      const sha = id(`blob ${this.blobs.size}`)
+      this.blobs.set(sha, Buffer.from(body.content, 'base64'))
+      return send(201, { sha })
+    }
     if (path.endsWith('/git/trees')) {
       const sha = id(`tree ${this.trees.size}`)
-      this.trees.set(sha, new Map(body.tree.map((entry: { path: string; content: string }) => [entry.path, entry.content])))
+      type Entry = { path: string; content: string } & { path: string; sha?: string }
+      const [uploaded, written] = [body.tree.filter((entry: Entry) => entry.sha), body.tree.filter((entry: Entry) => !entry.sha)] as [Entry[], Entry[]]
+      if (uploaded.some(entry => !this.blobs.has(entry.sha!))) return send(422, { message: 'tree.sha is not a valid blob' })
+      this.trees.set(sha, new Map(written.map(entry => [entry.path, entry.content])))
+      this.placed.set(sha, new Map(uploaded.map(entry => [entry.path, this.blobs.get(entry.sha!)!])))
       return send(201, { sha })
     }
     if (path.endsWith('/git/commits')) {
@@ -89,6 +101,7 @@ export class FakeGitHub {
     if (!commit) return send(404, {})
     if (commit.parent !== this.commit) return send(422, { message: 'Update is not a fast forward' })
     this.push(commit.message, this.trees.get(commit.tree)!, body.sha)
+    for (const [path, content] of this.placed.get(commit.tree)!) this.files.set(path, content)
     send(200, {})
   }
 

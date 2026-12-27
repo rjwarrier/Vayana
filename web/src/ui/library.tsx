@@ -12,6 +12,7 @@ import { GitHubError } from '../sync/github.ts'
 import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
 import { text } from '../text.ts'
+import { AddOfflinePage, AddPage } from './add.tsx'
 import { BookPage } from './book.tsx'
 import { BooksPage, LibraryContext, ShelvesPage, useLibrary, type LibraryTools, type ListState } from './books.tsx'
 import { HomePage } from './home.tsx'
@@ -48,7 +49,7 @@ const Icons = {
 function Shell({ path, notice, state, children }: {
   path: string; notice: ComponentChildren; state: string; children: ComponentChildren
 }) {
-  const here = path === '/' ? 'home' : /^\/(book|read|deleted)/.test(path) ? 'books' : path.slice(1)
+  const here = path === '/' ? 'home' : /^\/(book|read|deleted|add)/.test(path) ? 'books' : path.slice(1)
   return (
     <>
       <header>
@@ -99,7 +100,7 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
     return () => clearTimeout(timer)
   }, [removed])
   const tools: LibraryTools | null = view && {
-    view, covers, kept, change: changes => void sync.change(changes),
+    store, session, view, covers, kept, change: changes => void sync.change(changes),
     remove: note => {
       const deletion = deleteNote(note)
       void sync.change([deletion])
@@ -164,6 +165,8 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
         <BooksPage list={list} select={select} setList={changes => setList(last => ({ ...last, ...changes }))} />
       )
       case '/shelves': return <ShelvesPage only={only} />
+      case '/add': return sends.has('book') ? <AddPage /> : <HomePage />
+      case '/add/offline': return sends.has('book') ? <AddOfflinePage /> : <HomePage />
       case '/deleted': return <DeletedPage />
       case '/notebook': return <NotebookPage state={notebook} setState={setNotebook} />
       default: return <HomePage />

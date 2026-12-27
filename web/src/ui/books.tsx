@@ -4,6 +4,8 @@ import {
   allTags, everything, selectBooks, shownPercent, Sorts, Statuses, statusOf, type Book, type LibraryView, type Note, type Selection,
 } from '../library/books.ts'
 import type { Covers } from '../library/covers.ts'
+import type { Store } from '../store/db.ts'
+import type { Session } from '../sync/connection.ts'
 import type { Change } from '../sync/draft.ts'
 import { text } from '../text.ts'
 import { sends } from '../flags.ts'
@@ -12,6 +14,8 @@ import { Page, Progress, Search, Select } from './parts.tsx'
 import { bookLink } from './router.ts'
 
 export interface LibraryTools {
+  store: Store
+  session: Session
   view: LibraryView
   covers: Covers
   /** The files of books that are in this browser, by asset id. */
@@ -141,6 +145,7 @@ export function BooksPage({ list: { selection, asList, shown }, setList, select 
 
   return (
     <Page title={words.title}>
+      {sends.has('book') && <p class="actions"><a class="button quiet" href="#/add">{text.add.title}</a></p>}
       <Search label={words.search} value={query} onChange={to => select({ query: to })} />
       <details class="filters" open={openAtFirst}>
         <summary>{words.filters}</summary>

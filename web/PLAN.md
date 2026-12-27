@@ -152,15 +152,22 @@ One task per kind of write, in this order. **Switched off by default**, with the
 
 ## Phase 5: adding books
 
-- [ ] **5.1 Import.** Picker and drop, hashing, duplicate check, details from the file, editable before saving.
-  *Done when* details match those from `EpubParser.kt` on a set of varied EPUBs.
-- [ ] **5.2 Upload.** File, cover, record and manifest in one commit; progress and cancel; safe retry.
-  *Done when* stopping at any point leaves either a complete book or no change.
-- [ ] **5.3 Covers.** Replace a cover; limit 5 MiB.
-- [ ] **5.4 Physical books and audiobooks.** Add and edit, pages, dates, loan return.
-- [ ] **5.5 Limits on phones.** Measure memory and set a lower limit if needed.
+**Switched off by default**, with these names in `VITE_SEND`: `book`, `cover`, `offline`.
 
-**Exit check on devices.** Add an EPUB and a PDF on the web, download both on Android, read, and sync back. Import the same file on the phone before syncing; the result is one book, not two.
+- [x] **5.1 Import.** Picker and drop, hashing, duplicate check, details from the file, editable before saving.
+  *Done when* details match those from `EpubParser.kt` on a set of varied EPUBs.
+  *Result:* ten package documents and fifteen PDFs in `tests/golden/details.json` give the same details in the web app and in Android's own code (`WebBookDetailsTest.kt`). Several files can be chosen at once; each is checked and added in turn.
+- [x] **5.2 Upload.** File, cover, record and manifest in one commit; progress and cancel; safe retry.
+  *Done when* stopping at any point leaves either a complete book or no change.
+  *Result:* the files are uploaded first, and the commit that names them waits in the outbox like any other change. Cancelling, leaving the page, a failed upload and a lost answer to the commit are tested. On a desktop PC a book of 58 MB was read, encrypted and sent to a local test server in about 6 seconds.
+- [x] **5.3 Covers.** Replace a cover; limit 5 MiB.
+  *Result:* a larger image, or one of a rare kind, is drawn again as a JPEG of at most 1600 pixels high.
+- [x] **5.4 Physical books and audiobooks.** Add and edit, pages, dates, loan return.
+  *Result:* a printed book, an audiobook or an ebook read elsewhere. Its kind cannot be changed later, and reading sessions for it cannot be entered; Android can do both.
+- [ ] **5.5 Limits on phones.** Measure memory and set a lower limit if needed.
+  *Not done:* it needs a phone. Until then the limit is 60 MiB everywhere.
+
+**Exit check on devices.** *Not done yet.* Add an EPUB and a PDF on the web, download both on Android, read, and sync back. Import the same file on the phone before syncing; the result is one book, not two.
 
 ## Phase 6: extras
 

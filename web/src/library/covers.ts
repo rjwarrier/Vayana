@@ -6,14 +6,17 @@ import type { Session } from '../sync/connection.ts'
 import { GitHubError } from '../sync/github.ts'
 
 const Parallel = 4
-const MaxCoverBytes = 5 * 1024 * 1024
+export const MaxCoverBytes = 5 * 1024 * 1024
 const ThumbnailHeight = 480
 
 /** A small JPEG of the image. A library of full-size covers would fill the memory of a phone. */
-async function shrink(image: Bytes): Promise<Bytes> {
+export const thumbnail = (image: Bytes) => redraw(image, ThumbnailHeight)
+
+/** The image as a JPEG of at most this height. */
+export async function redraw(image: Bytes, height: number): Promise<Bytes> {
   const bitmap = await createImageBitmap(new Blob([image]))
   try {
-    const scale = Math.min(1, ThumbnailHeight / bitmap.height)
+    const scale = Math.min(1, height / bitmap.height)
     // Not an OffscreenCanvas: some versions of WebKit do not have one.
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(bitmap.width * scale))
@@ -94,16 +97,16 @@ export class Covers {
     const known = this.addresses.get(asset.id)
     if (known) return known
     const path = assetPath(asset)
-    let thumbnail = await this.store.cover(asset.id)
-    if (!thumbnail) {
+    let small = await this.store.cover(asset.id)
+    if (!small) {
       const { github, passphrase } = this.session
       if (Date.now() < this.pausedUntil) throw new GitHubError('rate-limit', this.pausedUntil)
       if (asset.sizeBytes > MaxCoverBytes) throw new GitHubError('too-large')
       const envelope = await github.file(path, this.commit, asset.sizeBytes + EnvelopeOverhead)
-      thumbnail = await shrink(await decryptAsset(envelope, asset, passphrase))
-      await this.store.putCover(github.id, asset.id, thumbnail)
+      small = await thumbnail(await decryptAsset(envelope, asset, passphrase))
+      await this.store.putCover(github.id, asset.id, small)
     }
-    const address = URL.createObjectURL(new Blob([thumbnail], { type: 'image/jpeg' }))
+    const address = URL.createObjectURL(new Blob([small], { type: 'image/jpeg' }))
     this.addresses.set(asset.id, address)
     return address
   }

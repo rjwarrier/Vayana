@@ -2,10 +2,11 @@
 import type { ComponentChildren, TargetedSubmitEvent } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { sends } from '../flags.ts'
-import { detailOf, Details, normalTags, stampFor, type Book, type DetailField, type Shelf } from '../library/books.ts'
+import { detailOf, Details, isOffline, normalTags, stampFor, type Book, type DetailField, type Shelf } from '../library/books.ts'
 import type { Edit, Store } from '../store/db.ts'
 import type { Change } from '../sync/draft.ts'
 import { text } from '../text.ts'
+import { ChangeCover, EditOffline } from './add.tsx'
 import { Chosen } from './book.tsx'
 import { Cover, useLibrary } from './books.tsx'
 import { day, Field, Page, Select, Sheet, Status } from './parts.tsx'
@@ -25,7 +26,7 @@ export function ChooseRating({ book }: { book: Book }) {
 }
 
 /** A button that opens a dialog. The dialog gets a way to close itself. */
-function Opener({ label, name, title, danger, children }: {
+export function Opener({ label, name, title, danger, children }: {
   label: string; name?: string; title: string; danger?: boolean; children: (close: () => void) => ComponentChildren
 }) {
   const [open, setOpen] = useState(false)
@@ -73,6 +74,8 @@ export function BookTools({ book }: { book: Book }) {
     ),
     sends.has('shelfBook') && <Opener label={words.chooseShelves} title={words.chooseShelves}>{() => <ChooseShelves book={book} />}</Opener>,
     sends.has('detail') && !book.mirrored && <Opener label={words.edit} title={words.edit}>{close => <EditDetails book={book} onDone={close} />}</Opener>,
+    sends.has('offline') && isOffline(book) && <Opener label={words.progress} title={words.progress}>{close => <EditOffline book={book} onDone={close} />}</Opener>,
+    sends.has('cover') && !book.mirrored && <Opener label={words.changeCover} title={words.changeCover}>{close => <ChangeCover book={book} onDone={close} />}</Opener>,
     sends.has('deletion') && <DeleteBooks books={[book]} onDone={() => { location.hash = '#/books' }} />,
   ].filter(Boolean)
   return tools.length === 0 ? null : (
@@ -103,29 +106,39 @@ function ChooseShelves({ book }: { book: Book }) {
   )
 }
 
+export const DetailFields = ({ value }: { value: (field: DetailField) => string }) => (
+  <>
+    {(['title', 'author', 'series', 'seriesNumber', 'tagsCsv'] as const).map(field => (
+      <Field key={field} name={field} label={words.fields[field]} maxLength={Details[field]} defaultValue={value(field)}
+        {...field === 'title' && { required: true, pattern: '.*\\S.*' }} {...field === 'tagsCsv' && { hint: words.tagsHint }} />
+    ))}
+    <div class="field">
+      <label for="description">{words.fields.description}</label>
+      <textarea id="description" name="description" rows={6} maxLength={Details.description} defaultValue={value('description')} />
+    </div>
+  </>
+)
+export function typedDetails(form: HTMLFormElement): Record<DetailField, string> {
+  const data = new FormData(form)
+  const typed = (field: DetailField) => String(data.get(field) ?? '').replaceAll('\r\n', '\n').trim()
+  return { ...Object.fromEntries((Object.keys(Details) as DetailField[]).map(field => [field, typed(field)])), tagsCsv: normalTags(typed('tagsCsv')) } as Record<DetailField, string>
+}
+
 function EditDetails({ book, onDone }: { book: Book; onDone: () => void }) {
   const { change } = useLibrary()
   function submit(event: TargetedSubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    const typed = typedDetails(event.currentTarget)
     const at = stampFor(book)
     change((Object.keys(Details) as DetailField[]).flatMap((field): Change[] => {
-      const typed = String(form.get(field)).trim()
-      const [from, to] = [detailOf(book, field), field === 'tagsCsv' ? normalTags(typed) : typed]
+      const [from, to] = [detailOf(book, field), typed[field]]
       return from === to || (field === 'title' && !to) ? [] : [{ kind: 'detail', at, book: book.id, field, from, to }]
     }))
     onDone()
   }
   return (
     <form onSubmit={submit}>
-      {(['title', 'author', 'series', 'seriesNumber', 'tagsCsv'] as const).map(field => (
-        <Field key={field} name={field} label={words.fields[field]} maxLength={Details[field]} defaultValue={detailOf(book, field)}
-          {...field === 'title' && { required: true, pattern: '.*\\S.*' }} {...field === 'tagsCsv' && { hint: words.tagsHint }} />
-      ))}
-      <div class="field">
-        <label for="description">{words.fields.description}</label>
-        <textarea id="description" name="description" rows={6} maxLength={Details.description} defaultValue={detailOf(book, 'description')} />
-      </div>
+      <DetailFields value={field => detailOf(book, field)} />
       <div class="actions"><button type="submit">{text.notebook.save}</button></div>
     </form>
   )

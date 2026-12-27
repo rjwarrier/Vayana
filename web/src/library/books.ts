@@ -39,6 +39,9 @@ export interface Book {
   readNextPinned: boolean
   /** Home Library owns the title, author, series and tags of the books it shares. */
   mirrored: boolean
+  /** A printed book that has to go back, and when. */
+  borrowed: boolean
+  returnAt: number
 }
 
 export interface Shelf { id: string; name: string; books: Book[]; changedAt: number }
@@ -110,6 +113,8 @@ export function toBook(record: JsonRecord): Book {
     readNextAt: count(record.readNextAddedAt),
     readNextPinned: record.readNextPinned === true,
     mirrored: record.source === 'home_library',
+    borrowed: record.physicalOwnership === 'BORROWED',
+    returnAt: count(record.borrowReturnAt),
   }
 }
 

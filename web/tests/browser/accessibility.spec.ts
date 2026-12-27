@@ -13,7 +13,7 @@ test.beforeEach(async () => {
   await publish(fake, 'books', { books: [{
     syncId: 'b', fileHash: 'hash-b', title: 'A book', author: 'Someone', format: 'EPUB', createdAt: 1, tagsCsv: 'one, two', rating: 4,
     readingPercent: 0.4, totalReadingSeconds: 900, lastReadAt: 5, fileAsset: await upload(fake, epub(['one.xhtml'], { 'one.xhtml': chapter })),
-  }, { syncId: 'gone', title: 'A deleted book', format: 'EPUB', createdAt: 1, isDeleted: true, deletionUpdatedAt: 5 }] })
+  }, { syncId: 'p', fileHash: 'physical:p', title: 'A printed book', format: 'PHYSICAL', createdAt: 1, updatedAt: 1, pageEstimate: 200, physicalOwnership: 'BORROWED', borrowReturnAt: 1_780_000_000_000 }, { syncId: 'gone', title: 'A deleted book', format: 'EPUB', createdAt: 1, isDeleted: true, deletionUpdatedAt: 5 }] })
   await publish(fake, 'shelves', { shelves: [{ syncId: 's', name: 'Holiday', createdAt: 1, updatedAt: 1 }] })
   await publish(fake, 'annotations', { annotations: [{
     syncId: 'a', bookSyncId: 'b', type: 'HIGHLIGHT', colorKey: 'yellow', locator: 'epubcfi(/6/2!/4/2/1:0)', selectedText: 'A quiet morning', createdAt: 1, updatedAt: 1,
@@ -91,14 +91,14 @@ for (const scheme of ['light', 'dark'] as const) {
     })
     for (const width of [1000, 320]) {
       await page.setViewportSize({ width, height: 700 })
-      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/settings', '/deleted', '/book/none']) {
+      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/settings', '/deleted', '/add', '/add/offline', '/book/p', '/book/none']) {
         await page.evaluate(path => { location.hash = path }, path)
         await expect(page.locator('h1')).toBeFocused()
         expect(await faults(page), `${path} at ${width}`).toEqual([])
       }
     }
     const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
-    for (const [path, ...names] of [['/book/b', 'Shelves', 'Edit details', 'Delete', 'Edit'], ['/shelves', 'New shelf', 'Edit Holiday'], ['/notebook', 'Edit']]) {
+    for (const [path, ...names] of [['/book/b', 'Shelves', 'Edit details', 'Change cover', 'Delete', 'Edit'], ['/book/p', 'Pages and dates'], ['/shelves', 'New shelf', 'Edit Holiday'], ['/notebook', 'Edit']]) {
       await page.evaluate(path => { location.hash = path! }, path)
       for (const name of names) {
         await press(name)
@@ -108,6 +108,10 @@ for (const scheme of ['light', 'dark'] as const) {
         await expect(page.getByRole('dialog')).toHaveCount(0)
       }
     }
+    await page.evaluate(() => { location.hash = '/add' })
+    await page.getByLabel('EPUB or PDF files').setInputFiles({ name: 'New.epub', mimeType: '', buffer: epub(['one.xhtml'], { 'one.xhtml': '<p/>' }) })
+    await expect(page.getByLabel('Title')).toHaveValue('Test book')
+    expect(await faults(page), 'adding a book').toEqual([])
     await page.evaluate(() => { location.hash = '/books' })
     await press('Select books')
     await page.getByRole('checkbox', { name: 'A book' }).check()

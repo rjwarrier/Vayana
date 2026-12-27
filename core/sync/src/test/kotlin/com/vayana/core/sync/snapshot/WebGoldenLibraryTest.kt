@@ -23,6 +23,7 @@ import com.vayana.core.backup.portableSnapshotSlicePaths
 import com.vayana.core.backup.repointPortableSnapshotSlices
 import com.vayana.core.backup.toSlicedJsonDocuments
 import com.vayana.core.common.ReadingIntervals
+import com.vayana.core.database.model.PhysicalBookOwnership
 import com.vayana.core.sync.asset.CloudAssetCipher
 import java.io.File
 import java.security.MessageDigest
@@ -104,11 +105,30 @@ class WebGoldenLibraryTest {
         assertEquals(listOf("DNF", before.getValue("finished").lastLocator), listOf(stopped.readingDisposition, stopped.lastLocator))
 
         val pdf = before.getValue("pdf")
-        assertEquals(pdf.copy(rating = 3.5f, ratingUpdatedAt = at, readNextAddedAt = at, readNextUpdatedAt = at, updatedAt = at), books["pdf"])
+        val cover = PortableAsset("web-cover-0000001", "cd".repeat(32), 99, at)
+        assertEquals(pdf.copy(rating = 3.5f, ratingUpdatedAt = at, readNextAddedAt = at, readNextUpdatedAt = at, updatedAt = at, coverAsset = cover), books["pdf"])
         val queued = before.getValue("queued")
         assertEquals(queued.copy(title = "A title from the web", tagsCsv = "web, made up", updatedAt = at), books["queued"])
         assertNull(books["rated-later-here"])
         assertEquals(at, books.getValue("deleted").deletionUpdatedAt)
+
+        // Added there: a file, and a printed book whose last page was reached a moment later.
+        val added = books.getValue("book-web")
+        assertEquals(PortableAsset("web-asset-0000001", "ab".repeat(32), 1234, at) to cover, added.fileAsset to added.coverAsset)
+        assertEquals(added.fileAsset?.sha256, added.fileHash)
+        assertEquals(
+            listOf("Added on the web", "Ann Author", "Tales", "2.5", "Two\nlines", "one, two", "EPUB", "ACTIVE"),
+            listOf(added.title, added.author, added.series, added.seriesNumber, added.description, added.tagsCsv, added.format, added.readingDisposition),
+        )
+        assertEquals(listOf<Any?>(at, at, 0f, null, null), listOf(added.createdAt, added.updatedAt, added.readingPercent, added.startedReadingAt, added.lastReadAt))
+        val printed = books.getValue("printed-web")
+        assertEquals(
+            listOf<Any?>("PHYSICAL", 300, 1f, at - 5000, at + 1, PhysicalBookOwnership.BORROWED, 1_802_865_600_000, at + 1),
+            listOf(
+                printed.format, printed.pageEstimate, printed.readingPercent, printed.startedReadingAt, printed.finishedReadingAt,
+                printed.physicalOwnership, printed.borrowReturnAt, printed.updatedAt,
+            ),
+        )
 
         val annotations = parsePortableAnnotations(merged).associateBy { it.syncId }
         val highlight = annotation("annotation-web", "reading", "epubcfi(/6/4!/4/6,/1:0,/1:9)")

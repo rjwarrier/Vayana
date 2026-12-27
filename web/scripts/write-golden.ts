@@ -1,8 +1,11 @@
 // Writes tests/golden/from-web: files made by the web app that WebGoldenLibraryTest.kt opens with Android's own code.
 // Run with `node scripts/write-golden.ts` after changing the envelope or the zip writer.
 import { mkdir, rm, writeFile } from 'node:fs/promises'
-import { encryptAsset, passphraseKey } from '../src/crypto/envelope.ts'
+import { assetPath, encryptAsset, passphraseKey } from '../src/crypto/envelope.ts'
+import { newBook } from '../src/library/add.ts'
 import { makeNote } from '../src/library/notes.ts'
+import { noDetails } from '../src/library/details.ts'
+import { offlineFields } from '../src/library/offline.ts'
 import { ReadingTime } from '../src/reader/time.ts'
 import type { Change } from '../src/sync/draft.ts'
 import { GitHub } from '../src/sync/github.ts'
@@ -22,6 +25,7 @@ await writeFile(new URL('about.json', folder), JSON.stringify({ passphrase, text
 
 // The sample library after changes of every kind, as the web app publishes them.
 const Start = 1_800_000_000_000
+const Return = Date.UTC(2027, 1, 17, 12) // a Wednesday everywhere
 const time = new ReadingTime(Start)
 for (let minute = 1; minute <= 12; minute++) for (const second of [0, 20, 40]) {
   if (minute !== 6) time.update(Start + minute * 60_000 + second * 1000, minute < 4 || minute > 5)
@@ -35,7 +39,24 @@ const highlight = makeNote({
   text: 'Some text', note: 'From the web', question: '',
 }, at)
 highlight.record.syncId = 'annotation-web' // the same each time this runs
+const file = { asset: { id: 'web-asset-0000001', sha256: 'ab'.repeat(32), sizeBytes: 1234 }, sha: 'c'.repeat(40) }
+const cover = { asset: { id: 'web-cover-0000001', sha256: 'cd'.repeat(32), sizeBytes: 99 }, sha: 'd'.repeat(40) }
+/** A new book under a fixed id. */
+function added(id: string, ...what: Parameters<typeof newBook>): Change {
+  const change = newBook(...what)
+  if (change.kind === 'book') Object.assign(change, { book: id, record: { ...change.record, syncId: id } })
+  return change
+}
+const details = { title: 'Added on the web', author: 'Ann Author', series: 'Tales', seriesNumber: '2.5', description: 'Two\nlines', tagsCsv: 'one, two' }
+const page = (changes: object) => ({ pages: 300, page: 75, startedAt: at - 5000, finishedAt: 0, borrowed: false, returnAt: 0, ...changes })
+const printed = { format: 'PHYSICAL', fileHash: 'physical:made-up' }
 const changes: Change[] = [
+  added('book-web', details, {
+    format: 'EPUB', fileHash: file.asset.sha256, fileAsset: { ...file.asset, uploadedAt: at }, coverAsset: { ...cover.asset, uploadedAt: at }, coverAvailableLocally: true,
+  }, at, [file, cover]),
+  added('printed-web', { ...noDetails, title: 'On paper' }, { ...printed, ...offlineFields(printed, page({ borrowed: true, returnAt: Return }), at) }, at),
+  { kind: 'offline', at: at + 1, book: 'printed-web', state: page({ page: 300, borrowed: true, returnAt: Return }) },
+  { kind: 'cover', at, book: 'pdf', asset: { ...cover.asset, uploadedAt: at }, blobs: { [assetPath(cover.asset)]: cover.sha } },
   { kind: 'session', at, session: { ...read, syncId: 'session-web', bookSyncId: 'reading', bookFileHash: 'hash-reading', deviceName: 'Web' } },
   { kind: 'position', ...change('reading'), locator: 'epubcfi(/6/20!/4/2/1:0)', fraction: 0.8 },
   { kind: 'status', ...change('paused'), status: 'READING' },
@@ -56,6 +77,7 @@ const changes: Change[] = [
   { kind: 'shelfBook', at, shelf: 'shelf-1', book: 'reading', on: false },
 ]
 const fake = new FakeGitHub()
+for (const { sha } of [file, cover]) fake.blobs.set(sha, Buffer.from('made up'))
 const github = new GitHub({ owner: 'reader', repository: 'library', branch: 'main', token: 'golden-token-not-real' }, await fake.start())
 await publish(github, { get: async () => undefined, put: async () => undefined }, changes, 'Web', () => at)
 fake.stop()

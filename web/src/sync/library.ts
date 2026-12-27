@@ -2,7 +2,7 @@
 import type { Store, Waiting } from '../store/db.ts'
 import { applyChanges, Draft, type Change, type ChangeKind } from './draft.ts'
 import type { GitHub } from './github.ts'
-import { publish } from './publish.ts'
+import { publish, PublishError } from './publish.ts'
 import { pull } from './pull.ts'
 import { assembleSnapshot, isRecord, parseManifest, parseParts, type JsonRecord, type Manifest, type Parts, type Snapshot } from './snapshot.ts'
 
@@ -44,6 +44,9 @@ export function withChanges(base: Library, changes: readonly Change[], now = Dat
   return library(base.commit, base.manifest, draft.result())
 }
 
+/** GitHub clears away uploaded files that no commit names, and does not say when. */
+const BlobsKept = 7 * 24 * 60 * 60_000
+
 export const canSend = (kinds: ReadonlySet<ChangeKind>, now = Date.now()) => ({ change }: Waiting) =>
   kinds.has(change.kind) && !(change.kind === 'annotation' && change.hold && change.hold > now)
 
@@ -60,6 +63,12 @@ export async function syncLibrary(store: Store, github: GitHub, shown: Library |
       put: (path: string, text: string) => store.putDocument(github.id, path, text),
     }
     const waiting = sending ? (await store.outbox()).filter(canSend(sending.kinds)) : []
+    const late = waiting.filter(({ change }) => 'blobs' in change && Object.keys(change.blobs).length > 0 && change.at < Date.now() - BlobsKept)
+    if (late.length) {
+      // Left in, they could make every later sync fail.
+      await store.dropChanges(github.id, late)
+      throw new PublishError('expired')
+    }
     // With nothing to show, "not changed" would be no answer: the stored library may be missing or unreadable.
     const saved = shown && head
     const pulled = waiting.length

@@ -11,6 +11,7 @@ const Messages = {
   clock: 'Another device’s clock, or the one of this computer, is wrong. Correct it, and the changes will be sent',
   'old-format': 'Update the Android app and run a full sync there, then changes made here can be sent',
   damaged: 'The changes were not sent, because they would have altered something else. Please report this',
+  expired: 'A book or cover that was added here waited too long to be sent. GitHub may no longer have its file, so add it again',
   busy: 'Other devices are syncing at the moment. The changes will be sent later',
 }
 export class PublishError extends Error {
@@ -40,7 +41,7 @@ export async function publish(github: GitHub, cache: SliceCache, changes: readon
 
     const files = write(pulled, draft, deviceName, now())
     check(pulled, draft, files)
-    const commit = await github.commit(pulled.commit, files, `Sync ${deviceName}`)
+    const commit = await github.commit(pulled.commit, files, `Sync ${deviceName}`, draft.blobs)
     try {
       if (!await github.advance(commit)) continue
     } catch (error) {

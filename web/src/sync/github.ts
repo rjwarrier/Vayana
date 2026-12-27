@@ -48,6 +48,9 @@ function shaOf(answer: unknown): string {
   return sha
 }
 
+/** For the largest book on a connection of 1 Mbit/s. */
+const UploadTimeout = 15 * 60_000
+
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 
 export class GitHub {
@@ -107,10 +110,49 @@ export class GitHub {
     }
   }
 
-  /** Adds a commit with [files] on top of [parent]. No branch points to it yet, so no device sees it. */
-  async commit(parent: string, files: ReadonlyMap<string, string>, message: string): Promise<string> {
+  /**
+   * Uploads a file and returns GitHub's name for it. It is in no folder until a commit puts it there. fetch cannot
+   * say how far an upload is, so this is the one request made in another way.
+   */
+  upload(content: Bytes, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<string> {
+    return new Promise((resolve, reject) => {
+      signal.throwIfAborted()
+      const request = new XMLHttpRequest()
+      const stop = () => request.abort()
+      request.open('POST', `${this.root}/git/blobs`)
+      for (const [name, value] of Object.entries(this.headers({ 'Content-Type': 'application/json' }))) request.setRequestHeader(name, value)
+      request.timeout = UploadTimeout
+      request.upload.onprogress = ({ loaded, total }) => { if (total) onProgress(loaded / total) }
+      request.onload = () => {
+        const answer = { status: request.status, headers: { get: (name: string) => request.getResponseHeader(name) } }
+        try {
+          if (request.status === 403 || request.status === 404) throw refusal(problem(answer))
+          if (request.status !== 201) throw problem(answer)
+          resolve(shaOf(JSON.parse(request.responseText)))
+        } catch (error) {
+          reject(error instanceof GitHubError ? error : new GitHubError('server'))
+        }
+      }
+      request.onerror = request.ontimeout = () => reject(new GitHubError('offline'))
+      request.onabort = () => reject(signal.reason)
+      request.onloadend = () => signal.removeEventListener('abort', stop)
+      signal.addEventListener('abort', stop)
+      request.send(new Blob(['{"encoding":"base64","content":"', ...base64(content), '"}']))
+    })
+  }
+
+  /**
+   * Adds a commit with [files] on top of [parent], and with uploaded [blobs] at their paths. No branch points to it yet,
+   * so no device sees it.
+   */
+  async commit(
+    parent: string, files: ReadonlyMap<string, string>, message: string, blobs: ReadonlyMap<string, string> = new Map(),
+  ): Promise<string> {
     const { tree } = await (await this.request(`/git/commits/${parent}`)).json() as { tree?: { sha?: unknown } }
-    const entries = [...files].map(([path, content]) => ({ path, mode: '100644', type: 'blob', content }))
+    const entries = [
+      ...[...files].map(([path, content]) => ({ path, mode: '100644', type: 'blob', content })),
+      ...[...blobs].map(([path, sha]) => ({ path, mode: '100644', type: 'blob', sha })),
+    ]
     const added = shaOf(await this.write('POST', '/git/trees', { base_tree: shaOf(tree), tree: entries }))
     return shaOf(await this.write('POST', '/git/commits', { message, tree: added, parents: [parent] }))
   }
@@ -134,11 +176,13 @@ export class GitHub {
       const response = await this.request(path, { 'Content-Type': 'application/json' }, method, JSON.stringify(body))
       return await response.json().catch(cause => { throw new GitHubError('offline', null, { cause }) })
     } catch (error) {
-      // GitHub answers either way when the token may not write, and the repository was read a moment ago.
-      const refused = error instanceof GitHubError && (error.reason === 'forbidden' || error.reason === 'missing')
-      throw refused ? new GitHubError('read-only') : error
+      throw refusal(error)
     }
   }
+
+  private readonly headers = (more: Record<string, string>) => ({
+    Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...more, Authorization: `Bearer ${this.token}`,
+  })
 
   private async request(path: string, headers: Record<string, string> = {}, method = 'GET', body?: string): Promise<Response> {
     let response: Response
@@ -151,12 +195,7 @@ export class GitHub {
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
         signal: AbortSignal.timeout(120_000),
-        headers: {
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-          ...headers,
-          Authorization: `Bearer ${this.token}`,
-        },
+        headers: this.headers(headers),
       })
     } catch (error) {
       throw new GitHubError('offline', null, { cause: error })
@@ -167,7 +206,17 @@ export class GitHub {
   }
 }
 
-function problem({ status, headers }: Response): GitHubError {
+/** GitHub answers "forbidden" or "not found" when the token may not write, and the repository was read a moment ago. */
+const refusal = (error: unknown) =>
+  error instanceof GitHubError && (error.reason === 'forbidden' || error.reason === 'missing') ? new GitHubError('read-only') : error
+
+/** In pieces, so that a large book is never one long string in memory. */
+function* base64(bytes: Bytes): Generator<string> {
+  const Piece = 3 * 8192
+  for (let at = 0; at < bytes.length; at += Piece) yield btoa(String.fromCharCode(...bytes.subarray(at, at + Piece)))
+}
+
+function problem({ status, headers }: { status: number; headers: Pick<Headers, 'get'> }): GitHubError {
   const retryAfter = Number(headers.get('retry-after'))
   const spent = headers.get('x-ratelimit-remaining') === '0'
   if (status === 429 || (status === 403 && (retryAfter > 0 || spent))) {

@@ -1,6 +1,7 @@
 import type { ComponentChildren, InputHTMLAttributes } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { EnvelopeError } from '../crypto/envelope.ts'
+import { AddError } from '../library/add.ts'
 import { ConnectionError } from '../sync/connection.ts'
 import { GitHubError } from '../sync/github.ts'
 import { PublishError } from '../sync/publish.ts'
@@ -16,6 +17,7 @@ export function describe(error: unknown): string {
     return error.retryAt ? `${error.message}. ${text.problems.tryAgainAt(clock(error.retryAt))}` : `${error.message}.`
   }
   if (error instanceof ConnectionError) return error.message
+  if (error instanceof AddError) return text.add.problems[error.reason]
   if (error instanceof SnapshotError || error instanceof EnvelopeError || error instanceof PublishError) return `${error.message}.`
   if (error instanceof DOMException && error.name === 'QuotaExceededError') return text.problems.storageFull
   if (error instanceof DOMException && error.name === 'InvalidStateError') return text.problems.outdatedTab
@@ -63,10 +65,10 @@ export const Select = ({ id, label, value, options, onChange }: {
 )
 
 type InputProps = Pick<InputHTMLAttributes<HTMLInputElement>,
-  'required' | 'pattern' | 'maxLength' | 'defaultValue' | 'autocomplete' | 'autocapitalize' | 'spellcheck'>
+  'required' | 'pattern' | 'min' | 'max' | 'accept' | 'multiple' | 'onInput' | 'maxLength' | 'defaultValue' | 'autocomplete' | 'autocapitalize' | 'spellcheck'>
 
 interface FieldProps extends InputProps {
-  type?: 'text' | 'password' | 'file' | 'checkbox'
+  type?: 'text' | 'password' | 'file' | 'checkbox' | 'number' | 'date'
   name: string
   label: string
   hint?: string
@@ -83,6 +85,14 @@ export function Field({ name, label, hint, children, ...input }: FieldProps) {
     </div>
   )
 }
+
+/** How far an upload is. */
+export const Uploading = ({ fraction }: { fraction: number }) => (
+  <>
+    <progress aria-label={text.add.uploading} value={fraction} />
+    <p class="hint">{text.add.stay}</p>
+  </>
+)
 
 /** Runs a form's work once at a time, and puts the focus on the field that caused a problem. */
 export function useWork(fieldFor: (error: unknown) => string | undefined = () => undefined) {

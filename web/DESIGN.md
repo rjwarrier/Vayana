@@ -82,7 +82,7 @@ Not tested yet: Safari on a Mac or iPhone, Chrome on Android, a real private rep
 | Move to Recently deleted, restore | Full | | 4 |
 | Permanent deletion | Not planned | Leave it on Android at first; it also removes cloud files | – |
 | Add EPUB and PDF, covers | Full | 60 MiB per book, the same cap as Android | 5 |
-| Physical books and audiobooks | Partial | Show and edit; no Home Library mirroring | 5 |
+| Physical books and audiobooks | Partial | Add, show and edit; no reading sessions by hand, no Home Library mirroring | 5 |
 | Statistics, vocabulary review | Full | | 6 |
 | In-book search | Full | Already in the engine | 1 |
 | Read aloud | Partial | Browser voices only; stops when the tab sleeps on phones | 6 |
@@ -144,7 +144,8 @@ web/
     reader/    host.ts  style.ts  actions.ts                  in the app window
                frame.ts  shim.ts  isolate.ts  input.ts  recolor.ts  in the reader frame
                time.ts
-    library/   books.ts  covers.ts  files.ts  importer.ts
+    library/   books.ts  covers.ts  files.ts  notes.ts
+               details.ts  add.ts  offline.ts                adding books
     ui/        router.ts and one file per screen
   tests/       unit, golden fixtures, browser tests
 ```
@@ -327,7 +328,7 @@ One user action becomes one outbox entry. One publish sends all waiting entries 
 4. **Check before sending:** compare the texts read and the texts to be sent. Apart from the records named by the entries, every record must be deeply equal to the original. If not, stop and report a bug.
 5. Put changed slices in a new folder named `max(now, newest referenced folder + 1)`.
 6. Repoint those slices in the manifest. Set `exportedAt` and `deviceLabel`, and remove `appBuild` as the Kindle does, because no Android build wrote this snapshot. Leave everything else alone.
-7. `POST /git/trees` with `base_tree` and inline content, `POST /git/commits`, then `PATCH /git/refs/heads/<branch>` with `force: false`.
+7. `POST /git/trees` with `base_tree` and inline content (uploaded books and covers by the name GitHub gave them), `POST /git/commits`, then `PATCH /git/refs/heads/<branch>` with `force: false`.
 8. If the branch moved (409 or 422), start again from step 2, at most three times, then leave the entries in the outbox.
 9. If the final `PATCH` times out, the result is unknown. Start again from step 2: if the branch did move, the patches find nothing left to change. Every patch must be safe to apply twice.
 
@@ -486,14 +487,20 @@ Status labels follow `Book.kt` (`hasStartedReading`, `isFinishedNow`, `isBeingRe
 1. Accept EPUB and PDF up to 60 MiB, by file picker or drop.
 2. Hash the file with SHA-256. If a live book has that `fileHash`, it is a duplicate; open it instead.
 3. Read title, author, series, description, tags and cover, following `EpubParser.kt`. The user can correct them.
-4. Encrypt the file and cover with new asset ids.
-5. In **one commit**: both assets, the new `books` record, and the manifest. Either the book is there with its file, or nothing changed.
+4. Encrypt the file and cover with new asset ids, and upload them with `POST /git/blobs`. No commit names them yet, so no device sees them, and stopping here leaves nothing behind.
+5. Put the new book in the outbox with the names GitHub gave the files. Then in **one commit**: both assets, the new `books` record, and the manifest. Either the book is there with its file, or nothing changed.
 
-The new record needs `fileHash` equal to `fileAsset.sha256`, positive `createdAt` and `updatedAt`, and every field Android writes. A fixture taken from Android's own exporter guards the shape.
+GitHub clears away uploaded files that no commit names, and does not say when. A book or cover that has waited more than seven days is therefore given up, and the user is told to add it again. Otherwise it could make every later sync fail.
 
-Password-protected PDFs are refused on import, as on Android.
+If another device added the same file in the meantime, the web app adds nothing. If a phone adds it before it syncs, Android joins the two under the record it has (`mergeCloudBookLocked`).
 
-Browser uploads must be base64, so a 60 MiB book becomes roughly 80 MB in memory. Test this on phones and lower the limit there if needed.
+The new record needs `fileHash` equal to `fileAsset.sha256`, and positive `createdAt` and `updatedAt`. Fields without a value are left out, which every client reads as null. A test checks that it has no field that Android's own exporter does not write, and `WebGoldenLibraryTest.kt` that Android reads it as meant.
+
+A password-protected PDF is added without a cover and named after its file, as on Android. The reader asks for the password.
+
+Uploads must be base64. It is made in small pieces, so that the browser can keep them outside the memory of the page, but the file and its encrypted copy are both in memory: about 120 MB for the largest book. Test this on phones and lower the limit there if needed.
+
+A book read outside the app has no file: its `fileHash` is its format and a random id, such as `physical:<uuid>`. Pages, dates and the loan are one change, because they depend on each other: the last page finishes the book, and taking the finish date away puts it back at the start. The later change wins, as on Android.
 
 ### 8.3 Deleting and restoring
 

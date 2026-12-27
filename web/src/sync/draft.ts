@@ -3,6 +3,8 @@
  * a change at once and publish it later. Each is safe to apply twice, and to records that changed in the meantime.
  */
 import { detailIn, finishThreshold, type DetailField } from '../library/books.ts'
+import { offlineFields, OfflineFormats, type OfflineState } from '../library/offline.ts'
+import type { AssetReference } from '../crypto/envelope.ts'
 import { overlayProgress, progressStamp, readNextStamp } from './overlay.ts'
 import { SliceKinds, isRecord, type JsonRecord, type Manifest, type Parts } from './snapshot.ts'
 
@@ -24,6 +26,12 @@ export type Change =
   /** A new shelf, or a new name for one. Null deletes it. */
   | { kind: 'shelf'; at: number; shelf: string; name: string | null }
   | { kind: 'shelfBook'; at: number; shelf: string; book: string; on: boolean }
+  /** A new book. [blobs]: its files, which are on GitHub already, by the path that a commit gives them. */
+  | { kind: 'book'; at: number; book: string; record: JsonRecord; blobs: Blobs }
+  | { kind: 'cover'; at: number; book: string; asset: AssetReference & { uploadedAt: number }; blobs: Blobs }
+  /** Pages, dates and loan of a book that is read outside the app. */
+  | { kind: 'offline'; at: number; book: string; state: OfflineState }
+type Blobs = Record<string, string>
 export type ChangeKind = Change['kind']
 
 /** A later change with the same key takes the place of an earlier one that was not sent yet. */
@@ -58,6 +66,8 @@ export class Draft {
   readonly manifest: Manifest
   /** The slices that differ from the library, and the records in them that a change was about. */
   readonly touched = new Map<string, Set<string>>()
+  /** Uploaded files that the changes put in the library, by path. */
+  readonly blobs = new Map<string, string>()
   /** Another device's clock is so far ahead that nothing written here could count as newer. */
   clockIsWrong = false
   private readonly parts: Parts
@@ -114,7 +124,7 @@ export class Draft {
     if (this.find('books', id)) return id
     const hash = this.find('bookAliases', id)?.fileHash
     if (!hash) return id
-    const target = this.list('books').find(book => isRecord(book) && book.fileHash === hash && book.isDeleted !== true)
+    const target = bookWithFile(this.list('books'), hash)
     return target ? String(target.syncId) : id
   }
 
@@ -143,9 +153,9 @@ export class Draft {
   }
 }
 
-/** Applies changes in an order in which the time read is known before a position decides whether the book is finished, and a shelf is there before its books. */
+/** Applies changes in an order in which books and shelves are there before what is about them, and the time read is known before a position decides whether the book is finished. */
 export function applyChanges(draft: Draft, changes: readonly Change[]): void {
-  const first = (change: Change) => change.kind === 'session' || change.kind === 'shelf' ? 0 : 1
+  const first = (change: Change) => change.kind === 'book' ? 0 : change.kind === 'session' || change.kind === 'shelf' ? 1 : 2
   for (const change of [...changes].sort((a, b) => first(a) - first(b) || a.at - b.at)) {
     switch (change.kind) {
       case 'position': applyPosition(draft, change); break
@@ -158,6 +168,9 @@ export function applyChanges(draft: Draft, changes: readonly Change[]): void {
       case 'deletion': applyDeletion(draft, change); break
       case 'shelf': applyShelf(draft, change); break
       case 'shelfBook': applyShelfBook(draft, change); break
+      case 'book': applyBook(draft, change); break
+      case 'cover': applyCover(draft, change); break
+      case 'offline': applyOffline(draft, change); break
     }
   }
 }
@@ -335,4 +348,37 @@ function applyShelfBook(draft: Draft, { at, shelf, book: id, on }: Of<'shelfBook
     draft.remove('shelfMemberships', key)
     draft.put('tombstones', { syncId, entityType: 'shelf_membership', deletedAt: at })
   }
+}
+
+const setBlobs = (draft: Draft, blobs: Record<string, string>) => {
+  for (const [path, sha] of Object.entries(blobs)) draft.blobs.set(path, sha)
+}
+
+/** Not when it was sent before, or when another device added the same file in the meantime. */
+function applyBook(draft: Draft, { record, blobs }: Of<'book'>): void {
+  if (draft.find('books', String(record.syncId)) || bookWithFile(draft.list('books'), record.fileHash)) return
+  draft.put('books', record)
+  setBlobs(draft, blobs)
+}
+export const bookWithFile = (books: readonly JsonRecord[], hash: unknown) =>
+  books.find(book => isRecord(book) && book.fileHash === hash && book.isDeleted !== true)
+
+/** What updateCover of BookRepositoryImpl.kt does. A phone takes any cover that is not the one it has. */
+function applyCover(draft: Draft, { at, book: id, asset, blobs }: Of<'cover'>): void {
+  const book = draft.find('books', draft.bookId(id))
+  if (!book || book.isDeleted === true) return
+  const old = isRecord(book.coverAsset) ? time(book.coverAsset.uploadedAt) : 0
+  draft.checkClock(old)
+  if (at <= old) return
+  draft.put('books', { ...book, coverAsset: asset, coverAvailableLocally: true, updatedAt: Math.max(at, time(book.updatedAt)) })
+  setBlobs(draft, blobs)
+}
+
+/** What updateOfflinePages, updateReadingDates and updatePhysicalBookLoan of BookRepositoryImpl.kt do. The later change wins. */
+function applyOffline(draft: Draft, { at, book: id, state }: Of<'offline'>): void {
+  const book = draft.book(id)
+  if (!book || !OfflineFormats.some(format => format === book.format)) return
+  draft.checkClock(time(book.updatedAt))
+  if (at <= time(book.updatedAt)) return
+  draft.put('books', defined({ ...book, ...offlineFields(book, state, at), updatedAt: at }))
 }
