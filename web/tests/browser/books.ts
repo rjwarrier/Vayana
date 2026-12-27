@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { crc32 } from 'node:zlib'
 
 type Files = Record<string, string | Buffer>
@@ -39,7 +40,7 @@ const types: Record<string, string> = { svg: 'image/svg+xml', js: 'text/javascri
 export function epub(spine: string[], files: Files): Buffer {
   const id = (name: string) => name.replace(/\W/g, '_')
   const items = Object.keys(files).map(name =>
-    `<item id="${id(name)}" href="${name}" media-type="${types[name.split('.').pop()!] ?? 'application/xhtml+xml'}"/>`)
+    `<item id="${id(name)}" href="${name}" media-type="${types[name.split('.').pop()!] ?? 'application/xhtml+xml'}"${name === 'nav.xhtml' ? ' properties="nav"' : ''}/>`)
   return zip({
     mimetype: 'application/epub+zip',
     'META-INF/container.xml': '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
@@ -78,15 +79,64 @@ export function hostileBook(): Buffer {
   })
 }
 
-export function pdf(pages: number): Buffer {
-  const objects = ['<</Type/Catalog/Pages 2 0 R>>',
-    `<</Type/Pages/Count ${pages}/Kids[${Array.from({ length: pages }, (_, n) => `${4 + n * 2} 0 R`).join(' ')}]>>`,
+const md5 = (...parts: Buffer[]) => createHash('md5').update(Buffer.concat(parts)).digest()
+
+function rc4(key: Buffer, data: Buffer): Buffer {
+  const state = Array.from({ length: 256 }, (_, index) => index)
+  const swap = (a: number, b: number) => [state[a], state[b]] = [state[b]!, state[a]!]
+  for (let i = 0, j = 0; i < 256; i++) swap(i, j = (j + state[i]! + key[i % key.length]!) & 255)
+  let [i, j] = [0, 0]
+  return data.map(byte => {
+    i = (i + 1) & 255
+    swap(i, j = (j + state[i]!) & 255)
+    return byte ^ state[(state[i]! + state[j]!) & 255]!
+  }) as Buffer
+}
+
+/** The oldest kind of PDF password, which needs the least code (PDF 1.7, 7.6.3). */
+function protect(password: string) {
+  const filler = Buffer.from('28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A', 'hex')
+  const user = Buffer.concat([Buffer.from(password), filler]).subarray(0, 32)
+  const owner = rc4(md5(user).subarray(0, 5), user)
+  const id = Buffer.from('made-up-document')
+  const key = md5(user, owner, Buffer.from([252, 255, 255, 255]), id).subarray(0, 5)
+  return {
+    dictionary: `<</Filter/Standard/V 1/R 2/P -4/O<${owner.toString('hex')}>/U<${rc4(key, filler).toString('hex')}>>>`,
+    trailer: `/ID[<${id.toString('hex')}><${id.toString('hex')}>]`,
+    encrypt: (object: number, text: string) =>
+      rc4(md5(key, Buffer.from([object, object >> 8, 0, 0, 0])).subarray(0, 10), Buffer.from(text, 'latin1')).toString('latin1'),
+  }
+}
+
+/**
+ * Pages come in groups of 20, as most programs write them. With one flat list, pdf.js visits every page before the one it
+ * looks for.
+ *
+ * [padding] bytes that draw nothing are added to each page, as if it had a picture.
+ */
+export function pdf(pages: number, { padding = 0, password = '', outline = false } = {}): Buffer {
+  const lock = password ? protect(password) : null
+  const last = 4 + pages * 2
+  const group = (page: number) => last + (outline ? 2 : 0) + Math.floor(page / 20)
+  const groups = Array.from({ length: Math.ceil(pages / 20) }, (_, n) => n * 20)
+  const objects = [`<</Type/Catalog/Pages 2 0 R${outline ? `/Outlines ${last} 0 R` : ''}>>`,
+    `<</Type/Pages/Count ${pages}/Kids[${groups.map(first => `${group(first)} 0 R`).join(' ')}]>>`,
     '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
   for (let n = 0; n < pages; n++) {
-    const text = `BT /F1 24 Tf 72 700 Td (Page number ${n + 1} of the sample) Tj ET`
-    objects.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + n * 2} 0 R>>`,
+    const plain = `BT /F1 24 Tf 72 700 Td (Page number ${n + 1} of the sample) Tj ET${padding ? `\n%${'x'.repeat(padding)}` : ''}`
+    const text = lock ? lock.encrypt(5 + n * 2, plain) : plain
+    objects.push(`<</Type/Page/Parent ${group(n)} 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + n * 2} 0 R>>`,
       `<</Length ${text.length}>>stream\n${text}\nendstream`)
   }
+  if (outline) {
+    objects.push(`<</First ${last + 1} 0 R/Last ${last + 1} 0 R/Count 1>>`,
+      `<</Title(Halfway)/Parent ${last} 0 R/Dest[${4 + Math.floor(pages / 2) * 2} 0 R/Fit]>>`)
+  }
+  for (const first of groups) {
+    const kids = Array.from({ length: Math.min(20, pages - first) }, (_, n) => `${4 + (first + n) * 2} 0 R`)
+    objects.push(`<</Type/Pages/Parent 2 0 R/Count ${kids.length}/Kids[${kids.join(' ')}]>>`)
+  }
+  if (lock) objects.push(lock.dictionary)
   let body = '%PDF-1.4\n'
   const offsets = objects.map((object, index) => {
     const at = body.length
@@ -95,5 +145,6 @@ export function pdf(pages: number): Buffer {
   })
   const xref = body.length
   body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(at => `${String(at).padStart(10, '0')} 00000 n \n`).join('')}`
-  return Buffer.from(`${body}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`)
+  const locked = lock ? `/Encrypt ${objects.length} 0 R${lock.trailer}` : ''
+  return Buffer.from(`${body}trailer<</Size ${objects.length + 1}/Root 1 0 R${locked}>>\nstartxref\n${xref}\n%%EOF`, 'latin1')
 }

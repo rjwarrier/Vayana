@@ -33,6 +33,8 @@ export default defineConfig(({ mode }) => ({
   plugins: [headersFile, mode === 'test' && fakeGitHub],
   build: {
     target: 'es2023',
+    // The first with light-dark(). For older ones it is rewritten in a way that ignores the theme of the reader.
+    cssTarget: ['chrome123', 'firefox120', 'safari17.5'],
     outDir: mode === 'test' ? 'dist-test' : 'dist',
     rolldownOptions: {
       input: {

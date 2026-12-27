@@ -1,7 +1,7 @@
 /** The app once it is unlocked: the pages of the library, and keeping it up to date. */
 import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { everything, viewLibrary, type Selection } from '../library/books.ts'
+import { canOpen, everything, viewLibrary, type Selection } from '../library/books.ts'
 import { Covers } from '../library/covers.ts'
 import type { Store } from '../store/db.ts'
 import type { Session } from '../sync/connection.ts'
@@ -13,6 +13,7 @@ import { BooksPage, LibraryContext, ShelvesPage, type ListState } from './books.
 import { HomePage } from './home.tsx'
 import { NotebookPage, type NotebookState } from './notebook.tsx'
 import { clock, DisconnectButton, Mark, Page, Problem, Status, useWork } from './parts.tsx'
+import { ReaderScreen } from './reader.tsx'
 import { useRoute } from './router.ts'
 
 const Interval = 5 * 60_000
@@ -96,7 +97,7 @@ const Icons = {
 }
 
 function Shell({ path, notice, children }: { path: string; notice: ComponentChildren; children: ComponentChildren }) {
-  const here = path === '/' ? 'home' : path.startsWith('/book') ? 'books' : path.slice(1)
+  const here = path === '/' ? 'home' : /^\/(book|read)/.test(path) ? 'books' : path.slice(1)
   return (
     <>
       <header>
@@ -139,7 +140,7 @@ export function LibraryScreen({ store, session, library: first, onLock, onDiscon
       localStorage.setItem(ViewKey, JSON.stringify({ sort, descending, asList }))
     }
   }, [selection.sort, selection.descending, asList])
-  const select = (changes: Partial<Selection>) => 
+  const select = (changes: Partial<Selection>) =>
     setList(last => ({ ...last, shown: 1, selection: { ...last.selection, ...changes } }))
   /** For a link that shows only the books of one shelf or tag. */
   const only = (changes: Partial<Selection>) =>
@@ -157,7 +158,7 @@ export function LibraryScreen({ store, session, library: first, onLock, onDiscon
         </Page>
       )
     }
-    const book = /^\/book\/(.+)/.exec(path)
+    const book = /^\/(?:book|read)\/(.+)/.exec(path)
     if (book) return <BookPage key={book[1]} book={view.byId.get(book[1]!)} only={only} />
     switch (path) {
       case '/books': return (
@@ -167,6 +168,14 @@ export function LibraryScreen({ store, session, library: first, onLock, onDiscon
       case '/notebook': return <NotebookPage state={notebook} setState={setNotebook} />
       default: return <HomePage />
     }
+  }
+  const reading = view?.byId.get(/^\/read\/(.+)/.exec(path)?.[1] ?? '')
+  if (reading && canOpen(reading)) {
+    return (
+      <LibraryContext.Provider value={{ view: view!, covers }}>
+        <ReaderScreen key={reading.id} book={reading} store={store} session={session} library={library!} />
+      </LibraryContext.Provider>
+    )
   }
   return (
     <LibraryContext.Provider value={view && { view, covers }}>

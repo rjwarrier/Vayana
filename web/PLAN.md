@@ -52,7 +52,7 @@ Goal: remove the largest unknowns before building screens.
   *Done when* the results table is added to DESIGN.md section 1.
   *So far:* desktop Chromium, Firefox and WebKit pass. Still needed: Safari on a Mac and an iPhone, and Chrome on Android. On a phone, also measure start-up and scrolling with 2,000 books (task 1.5).
 
-**Decision point.** If Safari cannot select text or turn pages reliably, choose between fixing the engine and supporting Safari as read-only. Do this before task 1.6, the reader screen. The tasks before it are needed either way.
+**Decision point.** If Safari cannot select text or turn pages reliably, choose between fixing the engine and supporting Safari as read-only. This was meant to come before task 1.6, but 1.6 and 1.7 were built first, so the question is still open: a poor result on Safari may mean changes to the reader screen.
 
 **Needs:** 0.7 needs a Gradle run, so an Android SDK path. 0.8 needs an Apple device or a hosted browser service.
 
@@ -71,10 +71,12 @@ Goal: a read-only Vayana that works offline.
 - [x] **1.5 Library screens.** Home, Books, Book, Shelves, Notebook (read-only), search, filters, sorting, lazy covers.
   *Done when* 2,000 made-up books scroll smoothly, and status labels match the ported `Book.kt` tests. Includes checking for changes on returning to the tab, on coming online and every five minutes (6.3).
   *Result:* on a desktop PC, the list of 2,000 books opens in 0.07 to 0.2 s, a search takes under 0.05 s, and a typical frame takes 17 to 32 ms while jumping 1,000 pixels at a time. The slowest single frames took 0.1 to 0.3 s. Not yet measured on a phone: see 0.8.
-- [ ] **1.6 Reader screen.** Contents, themes, font size, margins, columns, in-book search, footnotes, existing highlights shown, keyboard and touch input.
+- [x] **1.6 Reader screen.** Contents, themes, font size, margins, columns, in-book search, footnotes, existing highlights shown, keyboard and touch input.
   *Done when* a book resumes at the position saved by Android, and a highlight made on Android appears on the same words.
-- [ ] **1.7 PDF.** Page layout, theme colours, password prompt, loaded only when needed.
+  *Result:* both hold in the three desktop engines, for positions written by hand as Android writes them. Not yet checked with a library synced from a phone. The place read here stays in this browser until phase 2, and is only kept once the user turns a page: opening a book is no reading. TXT, MOBI, AZW3 and FB2 cannot be opened yet.
+- [x] **1.7 PDF.** Page layout, theme colours, password prompt, loaded only when needed.
   *Done when* a 300-page PDF opens without loading the whole file into the page.
+  *Result:* pdf.js read 6 of 30 MB to open a 300-page sample at page 150. A PDF that keeps all its pages in one flat list, with their contents in between, is still read whole, because pdf.js visits every page before the one it looks for. In both cases the file is first downloaded and decrypted as a whole.
 - [ ] **1.8 Offline and install.** Service worker, manifest, Keep offline, storage display, update prompt.
   *Done when* a kept book opens with the network off after a restart.
 - [ ] **1.9 Accessibility pass.** Keyboard only, screen reader names, contrast, reduced motion.

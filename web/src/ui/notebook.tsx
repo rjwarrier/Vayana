@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import { selectNotes, type Note, type NoteSelection, type NoteType } from '../library/books.ts'
 import { text } from '../text.ts'
@@ -12,7 +13,7 @@ const PageSize = 100
 /** [shown] counts pages of notes. */
 export interface NotebookState extends NoteSelection { shown: number }
 
-const NoteItem = ({ note }: { note: Note }) => (
+export const NoteItem = ({ note, children }: { note: Note; children?: ComponentChildren }) => (
   <li class={`mark-${note.color in words.colors ? note.color : 'plain'}`}>
     {note.text ? <blockquote>{note.text}</blockquote> : <p class="hint">{note.type === 'BOOKMARK' && words.bookmark}</p>}
     {note.note && <p class="prose">{note.note}</p>}
@@ -23,6 +24,7 @@ const NoteItem = ({ note }: { note: Note }) => (
         note.chapter, !note.popular && note.createdAt > 0 && day(note.createdAt),
       ].filter(Boolean).join(' · ')}
     </p>
+    {children}
   </li>
 )
 

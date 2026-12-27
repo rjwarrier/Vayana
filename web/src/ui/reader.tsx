@@ -1,0 +1,461 @@
+/** Reading a book: the pages, and the bars and sheets around them. */
+import type { ComponentChildren, TargetedSubmitEvent } from 'preact'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
+import type { Book, Note } from '../library/books.ts'
+import { BookFileError, bookFile } from '../library/files.ts'
+import { actionOf, isLetterKey, type ReaderAction } from '../reader/actions.ts'
+import type { EngineAnnotation, ReaderEvents, TocEntry } from '../reader/engine.ts'
+import { ReaderHost } from '../reader/host.ts'
+import { pageColors, Ranges, readerSettings, type ReaderSettings } from '../reader/style.ts'
+import type { Store } from '../store/db.ts'
+import type { Session } from '../sync/connection.ts'
+import type { Library } from '../sync/library.ts'
+import { text } from '../text.ts'
+import { useLibrary } from './books.tsx'
+import { NoteItem } from './notebook.tsx'
+import { describe, NewTabLink, Select } from './parts.tsx'
+import { leaveReader } from './router.ts'
+
+const words = text.reader
+const SettingsKey = 'vayana.reader'
+const placeKey = (id: string) => `vayana.place.${id}`
+const ResultsShown = 200
+const Colors: Record<string, string> = { yellow: '#F6C453', green: '#7BAE7F', blue: '#5B8DEF', pink: '#D77FA1' }
+
+const Moves: ReaderAction[] = ['left', 'right', 'next', 'previous', 'swiped']
+
+type Place = ReaderEvents['relocate']
+type Results = ReaderEvents['searchResults']['results']
+type Sheet =
+  | { kind: 'contents' | 'search' | 'notes' | 'appearance' }
+  | { kind: 'note'; note: Note }
+  | { kind: 'footnote'; text: string; href: string }
+  | { kind: 'link'; href: string }
+  | { kind: 'password'; incorrect: boolean }
+
+function stored(key: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key)!)
+    return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Where to open the book: the place kept in this browser, or the synced one if that is newer. */
+function savedPlace(book: Book): { cfi: string; fraction: number } | null {
+  const { cfi, fraction, at } = stored(placeKey(book.id))
+  if (typeof cfi === 'string' && typeof fraction === 'number' && Number(at) > book.lastReadAt) return { cfi, fraction }
+  return book.locator && book.percent > 0.001 ? { cfi: book.locator, fraction: book.percent } : null
+}
+
+/** What Android draws on the page, as ReaderViewModel.toReaderAnnotation does it. */
+const toMark = ({ id, type, color, locator, note, text: marked }: Note): EngineAnnotation => ({
+  id,
+  value: locator || `text:${id}`,
+  type: type === 'UNDERLINE' ? 'underline' : 'highlight',
+  // The engine reports a tap on these marks before one on others. Nothing can be edited here yet.
+  editable: type === 'HIGHLIGHT',
+  color: Colors[color.toLowerCase()] ?? '#6366F1',
+  popular: color.toLowerCase() === 'popular',
+  note: note || null,
+  text: marked,
+})
+
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches)
+  useEffect(() => {
+    const media = matchMedia(query)
+    const changed = () => setMatches(media.matches)
+    media.addEventListener('change', changed)
+    return () => media.removeEventListener('change', changed)
+  }, [query])
+  return matches
+}
+
+export function ReaderScreen({ book, store, session, library }: { book: Book; store: Store; session: Session; library: Library }) {
+  const { view } = useLibrary()
+  const root = useRef<HTMLDivElement>(null)
+  const pages = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const host = useRef<ReaderHost>(null)
+  /** Opening a book, or turning the phone, is no reading: another device may have a newer place. */
+  const moved = useRef(false)
+  const [opened, setOpened] = useState<ReaderEvents['opened'] | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [place, setPlace] = useState<Place | null>(null)
+  const [sheet, setSheet] = useState<Sheet | null>(null)
+  const [bars, setBars] = useState(true)
+  const [search, setSearch] = useState<{ query: string; busy: boolean; results: Results | null; failed?: boolean }>({ query: '', busy: false, results: null })
+  const [own, setOwn] = useState(() => stored(SettingsKey))
+
+  const settings = useMemo(() => readerSettings(library.settings, own), [library.settings, own])
+  const colors = pageColors(settings.theme, useMedia('(prefers-color-scheme: dark)'))
+  const slide = !useMedia('(prefers-reduced-motion: reduce)') && settings.slide
+  const notes = useMemo(() => view.notes.filter(note => note.bookId === book.id && !(note.type === 'NOTE' && note.color === 'journal'))
+    .sort((a, b) => a.createdAt - b.createdAt), [view, book.id])
+  const marks = useMemo(() => notes.filter(note => note.type !== 'BOOKMARK').map(toMark), [notes])
+  // For listeners that outlive the drawing they were made in.
+  const latest = useRef({ settings, colors, slide, notes, marks, sheet })
+  latest.current = { settings, colors, slide, notes, marks, sheet }
+
+  function change(changes: Partial<ReaderSettings> | null) {
+    const next = changes ? { ...stored(SettingsKey), ...changes } : {}
+    localStorage.setItem(SettingsKey, JSON.stringify(next))
+    setOwn(next)
+  }
+
+  function act(action: ReaderAction) {
+    const engine = opened && host.current?.engine
+    if (action === 'close') return leave()
+    if (!engine) return
+    if (Moves.includes(action)) moved.current = true
+    switch (action) {
+      case 'left': return engine.goLeft()
+      case 'right': return engine.goRight()
+      case 'next': return engine.next()
+      case 'previous': return engine.prev()
+      case 'bars': return setBars(shown => !shown)
+      case 'contents': return setSheet({ kind: 'contents' })
+      case 'search': return setSheet({ kind: 'search' })
+      case 'fullScreen': return void toggleFullScreen()
+    }
+  }
+  const actNow = useRef(act)
+  actNow.current = act
+  const leave = () => leaveReader(book.id)
+  const toggleFullScreen = () =>
+    (document.fullscreenElement ? document.exitFullscreen() : root.current!.requestFullscreen()).catch(() => undefined)
+
+  useLayoutEffect(() => {
+    document.title = `${book.title || text.book.untitled} · Vayana`
+    heading.current!.focus({ preventScroll: true })
+  }, [])
+
+  useEffect(() => {
+    const pressed = (event: KeyboardEvent) => {
+      if (latest.current.sheet || event.defaultPrevented) return
+      const target = event.target as HTMLElement
+      const action = actionOf(event)
+      if (!action || (event.key === ' ' && target.closest('button'))) return
+      // The slider needs its own keys.
+      if (target.closest('input') && Moves.includes(action)) return
+      if (isLetterKey(event) && !latest.current.settings.letterKeys) return
+      event.preventDefault()
+      actNow.current(action)
+    }
+    addEventListener('keydown', pressed)
+    return () => removeEventListener('keydown', pressed)
+  }, [])
+
+  useEffect(() => {
+    let gone = false
+    moved.current = false
+    const reader = host.current = new ReaderHost(pages.current!)
+    reader.frame.title = words.pages
+    reader.on('relocate', next => {
+      setPlace(next)
+      if (moved.current && !next.restored && next.cfi) {
+        localStorage.setItem(placeKey(book.id), JSON.stringify({ cfi: next.cfi, fraction: next.fraction, at: Date.now() }))
+      }
+    })
+    reader.on('action', action => {
+      if (typeof action === 'string') actNow.current(action)
+      else if (latest.current.settings.letterKeys) actNow.current(action.letter)
+    })
+    reader.on('annotationTapped', ({ annotationId }) => {
+      const note = latest.current.notes.find(({ id }) => id === annotationId)
+      if (note) setSheet({ kind: 'note', note })
+    })
+    reader.on('footnote', footnote => setSheet({ kind: 'footnote', ...footnote }))
+    reader.on('externalLink', ({ href }) => setSheet({ kind: 'link', href }))
+    reader.on('searchResults', ({ query, results }) => setSearch({ query, busy: false, results }))
+    reader.on('error', ({ message }) => {
+      if (message.startsWith('Search')) setSearch(({ query }) => ({ query, busy: false, results: null, failed: true }))
+    })
+    reader.on('fontSizeStep', ({ direction }) => change({ fontSize: latest.current.settings.fontSize + Ranges.fontSize.step * direction }))
+    reader.on('pdfPasswordRequired', ({ incorrect }) => setSheet({ kind: 'password', incorrect }))
+
+    async function open() {
+      const file = await bookFile(store, session, book, library.commit)
+      if (gone) return
+      const result = await reader.open(file).catch(() => { throw new Error(words.broken) })
+      if (gone) return
+      const { settings, colors, slide, marks } = latest.current
+      // Double clicks zoom a PDF page. In other books they select a word, which the browser does by itself.
+      reader.engine.setReaderControlsGesture(3, false, !result.fixedLayout)
+      reader.style(settings, colors, slide)
+      const saved = savedPlace(book)
+      if (saved && file.type !== 'application/pdf' && saved.cfi.startsWith('epubcfi(')) {
+        await reader.engine.goToSavedLocation(saved.cfi, saved.fraction, true)
+      } else if (saved) reader.engine.goToFraction(Math.min(saved.fraction, 0.999))
+      if (gone) return
+      reader.engine.renderAnnotations(marks)
+      setSheet(null)
+      setOpened(result)
+    }
+    open().catch(error => {
+      if (gone) return
+      setSheet(null)
+      setProblem(error instanceof BookFileError ? words.notABook : (error as Error).message === words.broken ? words.broken : describe(error))
+    })
+    return () => {
+      gone = true
+      host.current = null
+      reader.close()
+    }
+  }, [attempt, book.file!.id])
+
+  useEffect(() => {
+    if (opened) host.current?.style(settings, colors, slide)
+  }, [opened, settings, colors.background, slide])
+  useEffect(() => {
+    if (opened) host.current?.engine.renderAnnotations(marks)
+  }, [opened, marks])
+
+  /** Closes the sheet and turns to [href], a chapter or a CFI. */
+  function go(href: string) {
+    setSheet(null)
+    moved.current = true
+    host.current!.engine.goToHref(href)
+  }
+  function find(query: string) {
+    const { engine } = host.current!
+    if (query) engine.search(query)
+    else engine.clearSearch()
+    setSearch({ query, busy: Boolean(query), results: null })
+  }
+
+  const close = () => setSheet(null)
+  const style = { '--page': colors.background, '--ink': colors.ink, colorScheme: colors.dark ? 'dark' : 'light' }
+  const tool = (icon: keyof typeof Icons, label: string, onClick: () => void) => (
+    <button type="button" class="tool" aria-label={label} title={label} disabled={!opened} onClick={onClick}><Icon name={icon} /></button>
+  )
+  return (
+    <div class={bars ? 'reader' : 'reader bare'} ref={root} style={style}>
+      <div class="bar" role="toolbar" aria-label={text.nav.label}>
+        <button type="button" class="tool" aria-label={words.back} title={words.back} onClick={leave}><Icon name="back" /></button>
+        <h1 ref={heading} tabIndex={-1}>{book.title || text.book.untitled}</h1>
+        {tool('contents', words.contents, () => setSheet({ kind: 'contents' }))}
+        {tool('search', words.search, () => setSheet({ kind: 'search' }))}
+        {tool('notes', words.notes, () => setSheet({ kind: 'notes' }))}
+        {tool('appearance', words.appearance, () => setSheet({ kind: 'appearance' }))}
+        {document.fullscreenEnabled && tool('fullScreen', words.fullScreen, () => void toggleFullScreen())}
+      </div>
+      <main class={opened ? 'pages' : 'pages closed'} ref={pages} />
+      {!opened && (
+        <div class="opening">
+          {problem ? (
+            <div role="alert">
+              <p>{problem}</p>
+              <button type="button" onClick={() => {
+                setProblem(null)
+                setAttempt(attempt + 1)
+              }}>{text.tryAgain}</button>
+            </div>
+          ) : <p role="status">{words.opening}</p>}
+        </div>
+      )}
+      <Footer place={opened && place} onGo={fraction => {
+        moved.current = true
+        host.current!.engine.goToFraction(fraction)
+      }} act={act} />
+      {sheet && (
+        <SheetView key={sheet.kind} sheet={sheet} onClose={() => sheet.kind === 'password' ? leave() : close()}>
+          {sheet.kind === 'contents' && (opened?.toc.length
+            ? <Contents entries={opened.toc} here={place?.tocHref ?? null} go={go} /> : <p>{words.noContents}</p>)}
+          {sheet.kind === 'search' && <SearchSheet search={search} find={find} go={go} />}
+          {sheet.kind === 'notes' && (notes.some(note => !note.popular) ? (
+            <ul class="notes">
+              {notes.filter(note => !note.popular).map(note => (
+                <NoteItem key={note.id} note={note}>
+                  {note.locator && <button type="button" class="quiet" onClick={() => go(note.locator)}>{words.goTo}</button>}
+                </NoteItem>
+              ))}
+            </ul>
+          ) : <p>{words.noNotes}</p>)}
+          {sheet.kind === 'appearance' &&
+            <Appearance settings={settings} fixed={opened!.fixedLayout} change={change} changed={Object.keys(own).length > 0} />}
+          {sheet.kind === 'note' && <ul class="notes"><NoteItem note={sheet.note} /></ul>}
+          {sheet.kind === 'footnote' && (
+            <>
+              <p class="prose">{sheet.text}</p>
+              <button type="button" class="quiet" onClick={() => go(sheet.href)}>{words.goToFootnote}</button>
+            </>
+          )}
+          {sheet.kind === 'link' && <><p>{sheet.href}</p><NewTabLink href={sheet.href}>{words.openLink}</NewTabLink></>}
+          {sheet.kind === 'password' && <Password incorrect={sheet.incorrect} onOpen={password => {
+            setSheet(null)
+            host.current!.engine.providePdfPassword(password)
+          }} />}
+        </SheetView>
+      )}
+    </div>
+  )
+}
+
+const Icons = {
+  back: 'M19 12H5M11 6l-6 6 6 6',
+  contents: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+  search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20',
+  notes: 'M5 4h14v11l-5 5H5zM14 20v-5h5M8 8h8M8 12h5',
+  appearance: 'M3 18 8 6l5 12M5 14h6M14 18l3.5-8 3.5 8M15.2 15.5h4.6',
+  fullScreen: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  previous: 'M15 5l-7 7 7 7',
+  next: 'M9 5l7 7-7 7',
+}
+const Icon = ({ name }: { name: keyof typeof Icons }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={Icons[name]} /></svg>
+
+function Footer({ place, onGo, act }: { place: Place | null; onGo: (fraction: number) => void; act: (action: ReaderAction) => void }) {
+  const [dragged, setDragged] = useState<number | null>(null)
+  const fraction = dragged ?? place?.fraction ?? 0
+  const page = place?.currentPage && place.totalPages && dragged === null
+    ? words.page(place.currentPage, place.totalPages, place.totalPagesEstimated) : null
+  const where = [page, text.percent(fraction), place?.tocLabel].filter(Boolean).join(' · ')
+  return (
+    <div class="bar foot">
+      <button type="button" class="tool" aria-label={words.previous} title={words.previous} disabled={!place} onClick={() => act('previous')}>
+        <Icon name="previous" />
+      </button>
+      <div>
+        <input type="range" min="0" max="1000" aria-label={words.position} aria-valuetext={where} disabled={!place}
+          value={Math.round(fraction * 1000)}
+          onInput={event => setDragged(Number(event.currentTarget.value) / 1000)}
+          onChange={event => {
+            setDragged(null)
+            onGo(Number(event.currentTarget.value) / 1000)
+          }} />
+        <p>{place && where}</p>
+      </div>
+      <button type="button" class="tool" aria-label={words.next} title={words.next} disabled={!place} onClick={() => act('next')}>
+        <Icon name="next" />
+      </button>
+    </div>
+  )
+}
+
+const sheetTitle = (sheet: Sheet): string => ({
+  contents: words.contents, search: words.search, notes: words.notes, appearance: words.appearance,
+  note: words.notes, footnote: words.footnote, link: words.link, password: words.password,
+})[sheet.kind]
+
+function SheetView({ sheet, onClose, children }: { sheet: Sheet; onClose: () => void; children: ComponentChildren }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const shown = dialog.current!
+    shown.showModal()
+    return () => shown.close() // gives the focus back to where it was
+  }, [])
+  const side = ['contents', 'search', 'notes', 'appearance'].includes(sheet.kind)
+  return (
+    <dialog ref={dialog} class={side ? 'side' : undefined} aria-labelledby="sheet-title"
+      onCancel={event => {
+        event.preventDefault()
+        onClose()
+      }}
+      onClick={event => { if (event.target === dialog.current) onClose() }}>
+      <div class="sheet">
+        <div class="sheet-title">
+          <h2 id="sheet-title">{sheetTitle(sheet)}</h2>
+          <button type="button" class="quiet" onClick={onClose}>{words.close}</button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
+function Contents({ entries, here, go }: { entries: TocEntry[]; here: string | null; go: (href: string) => void }) {
+  const list = useRef<HTMLUListElement>(null)
+  useLayoutEffect(() => list.current!.querySelector<HTMLElement>('[aria-current]')?.focus(), [])
+  return (
+    <ul class="toc" ref={list}>
+      {entries.map((entry, index) => (
+        <li key={index}>
+          <button type="button" aria-current={entry.href === here ? 'true' : undefined} disabled={!entry.href}
+            onClick={() => go(entry.href)}>{entry.label}</button>
+          {entry.children.length > 0 && <Contents entries={entry.children} here={here} go={go} />}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function SearchSheet({ search, find, go }: {
+  search: { query: string; busy: boolean; results: Results | null; failed?: boolean }; find: (query: string) => void; go: (href: string) => void
+}) {
+  const { query, busy, results, failed } = search
+  function submit(event: TargetedSubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    find(String(new FormData(event.currentTarget).get('query')).trim())
+  }
+  return (
+    <>
+      <form onSubmit={submit}>
+        <input class="search" type="search" name="query" aria-label={words.searchLabel} placeholder={words.searchLabel} defaultValue={query} autofocus />
+      </form>
+      <p class="hint" role="status">
+        {busy ? words.searching : failed ? words.searchFailed : results && words.found(results.length)}
+        {results && results.length > ResultsShown && ` ${words.firstResults(ResultsShown)}`}
+      </p>
+      {query && <button type="button" class="quiet" onClick={() => find('')}>{words.clearSearch}</button>}
+      <ul class="toc">
+        {results?.slice(0, ResultsShown).map(({ cfi, excerpt, tocLabel }, index) => (
+          <li key={index}><button type="button" onClick={() => go(cfi)}>{excerpt}<span class="hint">{tocLabel}</span></button></li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+function Appearance({ settings, fixed, change, changed }: {
+  settings: ReaderSettings; fixed: boolean; changed: boolean; change: (changes: Partial<ReaderSettings> | null) => void
+}) {
+  const names = text.appearance
+  const range = (name: keyof typeof Ranges, shown: string) => (
+    <span class="select">
+      <label for={name}>{names[name]}: {shown}</label>
+      <input id={name} type="range" {...Ranges[name]} value={settings[name]} aria-valuetext={shown}
+        onInput={event => change({ [name]: Number(event.currentTarget.value) })} />
+    </span>
+  )
+  const check = (name: 'bookFonts' | 'oneColumn' | 'fitWidth' | 'cropMargins' | 'letterKeys') =>
+    <label class="tick"><input type="checkbox" checked={settings[name]} onChange={() => change({ [name]: !settings[name] })} /> {names[name]}</label>
+  return (
+    <div class="appearance">
+      <Select id="theme" label={names.theme} value={settings.theme} options={Object.entries(names.themes)}
+        onChange={theme => change({ theme: theme as ReaderSettings['theme'] })} />
+      {fixed ? <>{check('fitWidth')}{check('cropMargins')}</> : (
+        <>
+          <Select id="font" label={names.font} value={settings.font} options={Object.entries(names.fonts)}
+            onChange={font => change({ font: font as ReaderSettings['font'] })} />
+          {range('fontSize', `${settings.fontSize}%`)}
+          {range('lineHeight', settings.lineHeight.toFixed(1))}
+          {range('margin', `${settings.margin}%`)}
+          {check('bookFonts')}
+          {check('oneColumn')}
+        </>
+      )}
+      {check('letterKeys')}
+      {changed && <button type="button" class="quiet" onClick={() => change(null)}>{names.reset}</button>}
+    </div>
+  )
+}
+
+function Password({ incorrect, onOpen }: { incorrect: boolean; onOpen: (password: string) => void }) {
+  function submit(event: TargetedSubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    onOpen(String(new FormData(event.currentTarget).get('password')))
+  }
+  return (
+    <form onSubmit={submit}>
+      <div role="alert">{incorrect && <p class="alert">{words.wrongPassword}</p>}</div>
+      <div class="field">
+        <label for="pdf-password">{words.passwordLabel}</label>
+        <input id="pdf-password" name="password" type="password" autocomplete="off" required autofocus />
+      </div>
+      <div class="actions"><button type="submit">{words.open}</button></div>
+    </form>
+  )
+}

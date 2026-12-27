@@ -7,7 +7,15 @@ function current(): string {
     return '/' // an address somebody typed
   }
 }
+export const readLink = (id: string) => `#/read/${encodeURIComponent(id)}`
 export const bookLink = (id: string) => `#/book/${encodeURIComponent(id)}`
+
+let moves = 0
+/** Leaves the reader. Back when there is a page to go back to, so that Back does not then return to the reader. */
+export function leaveReader(id: string): void {
+  if (moves) history.back()
+  else location.replace(bookLink(id))
+}
 
 /**
  * The page in the address, such as "/books". Going back from a book returns to that book in the list and puts the focus
@@ -20,6 +28,7 @@ export function useRoute(): string {
     // A page the user goes back to is one that was marked when it was first opened.
     const mark = () => history.replaceState({ seen: true }, '')
     const moved = () => {
+      moves++
       const returning = history.state?.seen === true
       mark()
       setRoute(last => ({ path: current(), from: returning ? /^\/book\/(.+)/.exec(last.path)?.[1] ?? '' : '' }))

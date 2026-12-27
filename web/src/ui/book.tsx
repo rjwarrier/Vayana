@@ -1,10 +1,11 @@
 import type { ComponentChildren } from 'preact'
 import { useMemo } from 'preact/hooks'
-import { isOffline, selectNotes, type Book, type Selection } from '../library/books.ts'
+import { canOpen, isOffline, selectNotes, type Book, type Selection } from '../library/books.ts'
 import { text } from '../text.ts'
 import { Cover, StatusLine, useLibrary } from './books.tsx'
 import { Notes } from './notebook.tsx'
 import { day, Page } from './parts.tsx'
+import { readLink } from './router.ts'
 
 const words = text.book
 const SessionsShown = 10
@@ -50,7 +51,9 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
         {book.author && <p class="author">{book.author}</p>}
         {book.series && <p class="hint">{words.series(book.series, book.seriesNumber)}</p>}
         <p><StatusLine book={book} /></p>
-        {!isOffline(book) && <p class="hint">{words.noReader}</p>}
+        {canOpen(book)
+          ? <><a class="button" href={readLink(book.id)}>{words.read}</a><p class="hint">{words.onlyHere}</p></>
+          : !isOffline(book) && <p class="hint">{book.file ? words.otherFormat : words.noFile}</p>}
       </div>
       <dl class="panel">{facts.map(([name, value]) => value && <><dt>{name}</dt><dd>{value}</dd></>)}</dl>
       {own.description && <section><h2>{words.description}</h2><p class="prose">{own.description}</p></section>}

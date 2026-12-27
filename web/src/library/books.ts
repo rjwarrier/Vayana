@@ -22,6 +22,8 @@ export interface Book {
   rating: number
   pages: number
   createdAt: number
+  /** Where the user is in the book: a CFI, or something only the device that wrote it understands. */
+  locator: string
   lastReadAt: number
   startedAt: number
   finishedAt: number
@@ -39,6 +41,7 @@ export interface Note {
   bookId: string
   type: NoteType
   color: string
+  locator: string
   chapter: string
   text: string
   note: string
@@ -81,6 +84,7 @@ export function toBook(record: JsonRecord): Book {
     rating: Math.min(count(record.rating), 5),
     pages: count(record.pageEstimate),
     createdAt: count(record.createdAt),
+    locator: words(record.lastLocator),
     lastReadAt: count(record.lastReadAt),
     startedAt: count(record.startedReadingAt),
     finishedAt: count(record.finishedReadingAt),
@@ -95,17 +99,19 @@ export function toBook(record: JsonRecord): Book {
 function toNote(record: JsonRecord): Note {
   const type = words(record.type) as NoteType
   const color = words(record.colorKey)
+  const locator = words(record.locator)
   return {
     id: words(record.syncId),
     bookId: words(record.bookSyncId),
     type,
     color,
+    locator,
     chapter: words(record.chapterTitle),
     text: words(record.selectedText),
     note: words(record.readerNote),
     createdAt: count(record.createdAt),
     updatedAt: count(record.updatedAt),
-    popular: type === 'UNDERLINE' && color === 'popular' && /^(goodreads-)?quote:/.test(words(record.locator)),
+    popular: type === 'UNDERLINE' && color === 'popular' && /^(goodreads-)?quote:/.test(locator),
   }
 }
 
@@ -151,6 +157,8 @@ const StartedReadingSeconds = 300
 const RereadGrace = 60 * 60 * 1000
 
 export const isOffline = (book: Book) => ['PHYSICAL', 'AUDIOBOOK', 'OTHER_EBOOK'].includes(book.format)
+/** The formats whose files the reader makes safe before showing them (DESIGN.md 4.4). */
+export const canOpen = (book: Book) => book.file !== null && (book.format === 'EPUB' || book.format === 'PDF')
 const isActive = (book: Book) => book.disposition === 'ACTIVE' || book.disposition === 'READING'
 
 /** Opening an ebook does not start it, five minutes of reading do. A book read outside the app counts from any record. */

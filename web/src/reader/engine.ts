@@ -1,4 +1,6 @@
 /** What bridge.js (reader/engine-web) offers and reports. Only what the web app uses is described. */
+import type { ReaderAction } from './actions.ts'
+
 export interface TocEntry { label: string; href: string; children: TocEntry[] }
 
 export interface ReaderEvents {
@@ -11,11 +13,15 @@ export interface ReaderEvents {
   }
   selection: { cfi: string; selectedText: string; tocLabel: string | null; top: number; bottom: number } | Record<string, never>
   annotationTapped: { annotationId: string | null; top?: number; bottom?: number }
-  searchResults: { query: string; results: { cfi: string; excerpt?: unknown; label?: string }[] }
+  searchResults: { query: string; results: { cfi: string; excerpt: string; tocLabel: string | null }[] }
   footnote: { text: string; href: string }
   pageCounts: { book: string; layout: string; counts: unknown[] }
   pdfPasswordRequired: { incorrect: boolean }
   storyEnd: unknown
+  fontSizeStep: { direction: number }
+  /** From frame.ts, not from the engine. */
+  action: ReaderAction | { letter: ReaderAction }
+  externalLink: { href: string }
   error: { message: string }
   log: Record<string, unknown>
 }
@@ -33,9 +39,13 @@ export interface VayanaReader {
   goLeft(): void
   goRight(): void
   goToFraction(fraction: number): void
-  goToSavedLocation(cfi: string): void
+  goToSavedLocation(cfi: string, fraction: number, restore: boolean): Promise<void>
   goToHref(href: string): void
   applyStyle(css: string, sideMarginPercent: number, topMargin: number, bottomMargin: number): void
+  setPageTurnAnimation(enabled: boolean): void
+  setBionicReading(enabled: boolean): void
+  setPdfLayout(options: { cropMargins: boolean; fitWidth: boolean; darken: boolean; rotationDegrees: number }): void
+  setReaderControlsGesture(tapCount: number, controlsVisible: boolean, blocked: boolean): void
   setPageColors(background: string, text: string): void
   renderAnnotations(annotations: EngineAnnotation[]): void
   clearSelection(): void

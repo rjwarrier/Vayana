@@ -148,6 +148,49 @@ table { border-collapse: collapse; margin-top: .5rem; }
 th, td { padding: .375rem 1.5rem .375rem 0; text-align: start; }
 th { color: var(--soft-ink); font-weight: 600; }
 
+/* Reading. The bars and sheets take the colours of the page. */
+.button {
+  display: inline-flex; align-items: center; min-height: 2.75rem; margin-top: .5rem; padding: .5rem 1.75rem; border-radius: 1.375rem;
+  background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none;
+}
+.reader {
+  --panel: color-mix(in srgb, var(--ink) 9%, var(--page));
+  --soft-ink: color-mix(in srgb, var(--ink) 80%, var(--page));
+  --accent: light-dark(#004d45, #82d5c9);
+  position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr auto; background: var(--page); color: var(--ink);
+}
+.bar { display: flex; align-items: center; padding: 0 max(.25rem, env(safe-area-inset-left)); background: var(--page); }
+.foot { padding-bottom: env(safe-area-inset-bottom); }
+.bare .bar { opacity: 0; }
+.bare .bar:focus-within, .bare .bar:hover { opacity: 1; }
+.bar h1 { flex: 1; margin: 0 .5rem; overflow: hidden; font-size: 1rem; white-space: nowrap; text-overflow: ellipsis; }
+.bar > div { flex: 1; padding: 0 .5rem; text-align: center; }
+.bar p { height: 1.25rem; margin: 0; overflow: hidden; font-size: .8125rem; line-height: 1.25rem; white-space: nowrap; text-overflow: ellipsis; color: var(--soft-ink); }
+.tool { flex: none; width: 2.75rem; height: 2.75rem; padding: .6875rem; border-radius: 50%; background: transparent; color: var(--ink); }
+.tool:hover { background: var(--panel); filter: none; }
+.tool svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+input[type=range] { display: block; width: 100%; height: 1.5rem; margin: 0; accent-color: var(--accent); }
+main.pages { width: 100%; max-width: none; padding: 0; overflow: hidden; }
+.pages iframe { display: block; width: 100%; height: 100%; border: 0; }
+.closed { visibility: hidden; }
+.opening { position: absolute; inset: 0; display: grid; place-content: center; padding: 1.25rem; text-align: center; pointer-events: none; }
+.opening button { pointer-events: auto; }
+.reader dialog { width: 100%; background: var(--page); color: var(--ink); padding: 0; }
+.sheet { min-height: 100%; padding: 0 1.25rem 1.25rem; }
+.sheet-title { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: .75rem 0; background: var(--page); }
+.side { height: 100dvh; max-height: none; margin: 0 0 0 auto; border-radius: 0; }
+.sheet form { padding-top: .25rem; }
+.toc { margin: 0; }
+.toc .toc { padding-inline-start: 1.25rem; }
+.toc button { width: 100%; padding: .5rem .75rem; border-radius: .5rem; background: transparent; color: var(--ink); font-weight: 400; text-align: start; overflow-wrap: anywhere; }
+.toc button:hover { background: var(--panel); filter: none; }
+.toc [aria-current] { background: var(--panel); font-weight: 700; }
+.toc .hint { display: block; }
+.appearance { display: grid; gap: 1rem; }
+.appearance input[type=range] { height: 2.75rem; }
+.tick { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; }
+.tick input { flex: none; }
+
 @media (max-width: 40rem) {
   /* The menu moves to where a thumb reaches it. */
   header { position: fixed; inset: auto 0 0; padding: 0 0 env(safe-area-inset-bottom); }
@@ -158,3 +201,5 @@ th { color: var(--soft-ink); font-weight: 600; }
   main.wide { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
   .covers { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 1.25rem .875rem; }
 }
+/* No room for a title: it stays for screen readers. */
+@media (max-width: 24rem) { .bar h1 { color: transparent; text-overflow: clip; } }

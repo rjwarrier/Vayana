@@ -38,6 +38,9 @@ The project's own tests now cover this in desktop browsers (`npm run test:browse
 | Open an EPUB, turn pages, resume at a CFI | Works | Works | Works |
 | Select text with the mouse, draw a highlight | Works | Works | Works |
 | Open a 12-page PDF, turn pages | Works | Works | Works |
+| Open a 300-page PDF of 30 MB in the middle | Reads 6 MB | Reads 6 MB | Reads 6 MB |
+| PDF in theme colours, with a password | Works | Works | Works |
+| Resume and highlights from Android's data | Works | Works | Works |
 | Open a book with a 58 MB file in it | Works | Works | Works |
 | Hostile book, protected | Nothing runs, no request leaves | Nothing runs, no request leaves | Nothing runs, no request leaves |
 | Hostile book, unprotected control | All 12 probes run | 11 of 12 run; the `javascript:` link does not | All 12 probes run |
@@ -132,13 +135,16 @@ web/
   index.html  reader.html
   public/      manifest.webmanifest, icons, _headers
   scripts/     copy-reader.mjs        copies the engine from reader/engine-web
+  csp.ts       the headers of 4.4
   src/
     crypto/    envelope.ts
     text.ts    every word on the app's own screens
     sync/      github.ts  connection.ts  pull.ts  library.ts  snapshot.ts  overlay.ts  patch.ts  publish.ts  outbox.ts
     store/     db.ts
-    reader/    host.ts  shim.ts  style.ts  time.ts
-    library/   books.ts  covers.ts  importer.ts
+    reader/    host.ts  style.ts  actions.ts                  in the app window
+               frame.ts  shim.ts  isolate.ts  input.ts  recolor.ts  in the reader frame
+               time.ts
+    library/   books.ts  covers.ts  files.ts  importer.ts
     ui/        router.ts and one file per screen
   tests/       unit, golden fixtures, browser tests
 ```
@@ -206,7 +212,7 @@ Three layers, all required:
 
    ```
    default-src 'none';
-   script-src 'self';
+   script-src 'self' 'sha256-…';
    worker-src 'self';
    style-src 'self' 'unsafe-inline' blob:;
    img-src 'self' blob: data:;
@@ -218,9 +224,13 @@ Three layers, all required:
    base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'self'
    ```
 
+   The hash allows one inline script: the one in the engine's `pdf-page.html` that sets the size of a PDF page. A book could repeat that script but not change it. `csp.ts` computes the hash from the file.
+
    Inline styles are needed because books rely on them. Remote images, fonts and requests from a book are blocked, which also stops tracking pixels.
 2. **Section policy.** The shim's `registerResource` adds `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">` as the first child of `<head>` in every HTML and XHTML section. An XHTML section without `<head>` does not get one: it would become the first child of `<html>`, and every CFI in the section would point one element off.
 3. **Removal** (`src/reader/isolate.ts`). Script elements are emptied and disarmed, and `on…` attributes, `srcdoc` and `javascript:` links are removed, in HTML, XHTML, SVG and other XML documents before they become blobs. Elements stay in place for the same CFI reason. This layer is what protects SVG and sections without `<head>`, and it holds without the other two.
+
+These layers only cover EPUB. The engine reads other kinds of books, such as FB2, along other paths, so `files.ts` looks at the first bytes of a file and refuses anything but EPUB and PDF. Each other format needs its own check first.
 
 A permanent browser test opens a hostile EPUB and fails if any script runs. It includes a control run without protection, to prove the probes work.
 
@@ -383,7 +393,7 @@ If a pull finds a newer position for the open book, do not jump. Offer "Go to pa
 | Method | Web behaviour |
 | --- | --- |
 | `onEvent(type, json)` | Passes the event to the app |
-| `bookInfo()` | Name, type, size and file hash, used for range-based PDF reading |
+| `bookInfo()` | An empty object. The engine then keeps the file as a Blob and reads PDFs in slices of 1 MB |
 | `registerResource(type, base64)` | Cleans the section (4.4) and returns a `blob:` URL |
 | `unregisterResource(id)` | Releases the URL |
 | `entryUrl`, `savePageImage` | Left out. The engine checks for both and falls back |
@@ -400,7 +410,7 @@ The app calls `window.VayanaReader`: `open(url, cfi, pageCounts)`, `next`, `prev
 
 It listens for: `ready`, `opened`, `relocate`, `selection`, `annotationTapped`, `searchResults`, `footnote`, `pageCounts`, `storyEnd`, `controlsRequested`, `readingInfoRequested`, `fontSizeStep`, `pageText`, `pageScrollable`, `pdfPasswordRequired`, `reply`, `log`, `error`.
 
-The resume position must be passed to `open`. It cannot be set afterwards.
+As on Android, the book is opened first, then styled, and only then moved to the saved place: an EPUB with `goToSavedLocation`, a PDF or a place from another reader with `goToFraction`.
 
 ### 7.3 Appearance
 
@@ -408,19 +418,25 @@ The resume position must be passed to `open`. It cannot be set afterwards.
 
 Synced reader settings (`reader.font_size_percent`, `reader.line_height`, `reader.theme` and the rest of the portable list) are the starting values. Changes made on the web stay in this browser. A large monitor and a phone rarely want the same margins, and this avoids writing `settings`.
 
-On wide windows the engine shows two columns, as seen in the test. Offer one or two columns and a maximum line width.
+On wide windows the engine shows two columns. The user can choose always one.
+
+PDF pages take the colours of the theme too. pdf.js does that with a canvas filter, which WebKit does not have, so `recolor.ts` gets the same colours there by blending. Shades between black and white come out a little lighter than in other browsers.
+
+The app's own bars and sheets use the colours of the page. The bars always keep their room, so showing or hiding them does not move the text.
 
 ### 7.4 Input
 
 | Action | Keyboard | Mouse and touch |
 | --- | --- | --- |
-| Next, previous page | → ← Space Shift+Space PageDown PageUp | Click edges, swipe, wheel |
-| Contents, search, bookmark | `T`, `/` or Ctrl+F, `B` | Toolbar |
+| Next, previous page | → ← ↓ ↑ Space Shift+Space PageDown PageUp | Click the left or right third, swipe, wheel |
+| Show or hide the bars | | Click the middle |
+| Contents, search | `T`, `/` or Ctrl+F | Toolbar |
+| Bookmark | `B` | Toolbar |
 | Highlight selection | `H`, or `1`–`4` for a colour | Popup by the selection |
 | Add note | `N` | Popup |
 | Full screen, close | `F`, Esc | Toolbar |
 
-Key presses inside a book section do not reach the app window. The host must attach listeners to each section document as it loads.
+Key presses inside a book section do not reach the app window. `input.ts` attaches listeners to each section document as it loads. The single-character keys can be turned off. Bookmarks, highlights and notes come in phase 3.
 
 ### 7.5 Highlights
 
@@ -459,7 +475,7 @@ A session has `startedAt`, `endedAt`, `durationSeconds`, `activeIntervals`, `boo
 
 Selecting several books allows bulk shelf, tag, status and delete. A bulk action is one commit.
 
-The address holds the page, such as `#/books` or `#/book/<syncId>`, but never a title or a search. Going back from a book returns to it in the list. The sort order and the choice of list or grid are kept in `localStorage`, and removed on disconnect. Descriptions are shown as plain text, without their HTML.
+The address holds the page, such as `#/books`, `#/book/<syncId>` or `#/read/<syncId>`, but never a title or a search. Going back from a book returns to it in the list. The sort order and the choice of list or grid are kept in `localStorage`, and removed on disconnect. Descriptions are shown as plain text, without their HTML.
 
 Status labels follow `Book.kt` (`hasStartedReading`, `isFinishedNow`, `isBeingReread`, `isCurrentlyReading`). Port them with the same tests, so a book is not "Reading" on one device and "Unread" on another.
 
