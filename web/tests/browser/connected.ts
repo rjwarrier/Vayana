@@ -36,7 +36,7 @@ export async function upload(fake: FakeGitHub, content: Buffer): Promise<AssetRe
 export const ready = (page: Page) => expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeEnabled({ timeout: 15_000 })
 /** Opens the tools over a book, and there the one called [name]. */
 export async function tool(page: Page, name: string): Promise<void> {
-  const tools = page.locator('dialog.tools')
+  const tools = page.locator('dialog.tools:not(.leaving)')
   // The button is only there for the keyboard once the signs have gone.
   if (!await tools.count()) await page.getByRole('button', { name: 'Settings', exact: true }).press('Enter')
   if (['Notes', 'Progress', 'Full screen', 'Words in this chapter', 'Reading journal'].includes(name)) await tools.getByRole('button', { name: 'More tools' }).click()

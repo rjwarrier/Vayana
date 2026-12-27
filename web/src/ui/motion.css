@@ -1,0 +1,100 @@
+/*
+ * Material 3's motion: springs for what changes its place or shape, plain fades for what changes its colour.
+ * theme.ts puts data-motion on the page: full, reduced (fades only) or off. --shift takes the way out of every movement.
+ */
+:root {
+  --shift: 1;
+  --spatial: cubic-bezier(.27, 1.06, .18, 1);
+  --lively: cubic-bezier(.42, 1.67, .21, .9);
+  /* For what slides in from an edge: going too far would show a gap there. */
+  --decelerate: cubic-bezier(.05, .7, .1, 1);
+  --effects: cubic-bezier(.34, .8, .34, 1);
+  --from: 0 calc(var(--shift) * 1rem);
+  --small: 1;
+  --clear: 0;
+}
+:root:is([data-motion=reduced], [data-motion=off]) { --shift: 0; }
+[data-motion=off] *, [data-motion=off] ::before, [data-motion=off] ::after, [data-motion=off] ::backdrop { animation: none !important; transition: none !important; }
+[data-motion=off] ::details-content { transition: none !important; animation: none !important; }
+[data-motion=off] ::picker(select) { transition: none !important; }
+
+@keyframes appear { from { opacity: var(--clear); translate: var(--from); scale: calc(1 - var(--shift) * (1 - var(--small))); } }
+@keyframes vanish { to { opacity: var(--clear); translate: var(--from); scale: calc(1 - var(--shift) * (1 - var(--small))); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes fade-ground { to { background-color: transparent; } }
+main.moving { overflow-x: clip; }
+.pane.moving { overflow-x: hidden; }
+
+/* Dialogs: one in the middle grows a little, a sheet slides from its edge. That one is never see-through while it moves. */
+dialog[open] { --from: 0 0; --small: .9; animation: appear .3s var(--spatial); }
+dialog[open]::backdrop { animation: fade .25s var(--effects); }
+.framed.side[open] { --from: calc(var(--shift) * 100%) 0; --small: 1; --clear: var(--shift); animation: appear .4s var(--decelerate); }
+.reader .tools[open] { --from: 0 calc(var(--shift) * 100%); --small: 1; --clear: var(--shift); animation: appear .35s var(--decelerate); }
+@media (width < 37.5rem) {
+  .framed:not(.side)[open] { --from: 0 calc(var(--shift) * 100%); --small: 1; --clear: var(--shift); animation: appear .4s var(--decelerate); }
+}
+/* Faster than it came, as nobody waits for it. */
+dialog.leaving { position: fixed; max-width: none; max-height: none; margin: 0; animation: vanish .15s cubic-bezier(.3, 0, .8, .15) forwards !important; }
+/* What has already moved in does not do so again. */
+.leaving *, .leaving ::before { animation: none !important; }
+.farewell { inset: 0; width: auto; height: auto; padding: 0; border: 0; overflow: hidden; background: #000a; color: inherit; pointer-events: none; animation: fade-ground .15s linear forwards; }
+.farewell:has(.tools) { background: none; }
+
+/* What comes up over a page. */
+.offer, .fab, .marks, .reader :is(.tools-more, .tools-body) { --clear: 0; }
+.offer, .fab { animation: appear .35s var(--spatial); }
+.fab { --from: 0 0; --small: .6; }
+.marks { --from: 0 calc(var(--shift) * .5rem); --small: .94; animation: appear .25s var(--spatial); }
+.recap { --from: 0 calc(var(--shift) * -1rem); animation: appear .4s var(--spatial); }
+.ribbon { --from: 0 calc(var(--shift) * -100%); animation: appear .35s var(--spatial); }
+.reader .tools-more { --from: 0 0; --small: .8; transform-origin: top right; animation: appear .25s var(--spatial); }
+.reader .tools-body { --from: 0 calc(var(--shift) * .5rem); animation: appear .25s var(--spatial); }
+.reader, .reader .pages:not(.closed) iframe, .cover .late { animation: fade .3s var(--effects); }
+.reader .signs { transition: opacity .2s var(--effects), translate .3s var(--spatial); }
+.reader .head.gone:not(:has(:focus-visible)) { translate: 0 calc(var(--shift) * -.75rem); }
+.reader .foot.gone:not(:has(:focus-visible)) { translate: 0 calc(var(--shift) * .75rem); }
+
+/* The mark of the chosen tab grows out of its middle. */
+nav a[aria-current] .pill { position: relative; isolation: isolate; background: none; }
+nav a[aria-current] .pill::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 1rem; background: var(--chosen); animation: pill .35s var(--spatial);
+}
+@keyframes pill { from { opacity: 0; scale: calc(1 - var(--shift) * .6) 1; } }
+
+/* Shapes, and the give of what is pressed. */
+[data-motion=full] {
+  & :is(button, .button, .chip) { transition: border-radius .35s var(--lively), background-color .15s var(--effects), color .15s var(--effects); }
+  & :is(.desk-card, .rows a, .covers a, .shelves a, .menu a, .menu button) { transition: scale .35s var(--lively), background-color .15s var(--effects); }
+  & :is(.desk-card, .rows a, .covers a, .shelves a, .menu a, .menu button):active { scale: .985; }
+  & input[role=switch]::before { transition: left .35s var(--lively), width .35s var(--lively), height .35s var(--lively), background-color .15s; }
+  & input:is([type=checkbox]:not([role=switch]), [type=radio]):checked::before { animation: pop .3s var(--lively); }
+  & .steps .done .icon { animation: pop .35s var(--lively); }
+  & .steps .running .icon { animation: turn 1s linear infinite; }
+  & .progress > span { transition: width .5s var(--spatial); }
+  & .progress.wavy > span { animation: fill .65s var(--decelerate); }
+  & .bar-space > span { transform-origin: bottom; animation: grow .5s var(--decelerate); transition: height .4s var(--spatial); }
+}
+@keyframes pop { from { scale: .3; } }
+@keyframes fill { from { width: 0; } }
+@keyframes grow { from { scale: 1 0; } }
+
+/* What folds out, in browsers that can count up to a height nobody has written down. */
+@supports (interpolate-size: allow-keywords) and selector(::details-content) {
+  [data-motion=full] {
+    interpolate-size: allow-keywords;
+    & details::details-content { height: 0; overflow: clip; transition: height .3s var(--decelerate), content-visibility .3s allow-discrete; }
+    /* Only cut off while it moves, or the outline of a field in it would be too. */
+    & details[open]::details-content { height: auto; overflow: visible; animation: folded .3s; }
+  }
+  @keyframes folded { from, to { overflow: clip; } }
+}
+@supports (appearance: base-select) {
+  @media (pointer: fine) {
+    ::picker(select) {
+      opacity: 0; translate: 0 calc(var(--shift) * -.5rem);
+      transition: opacity .15s var(--effects), translate .25s var(--spatial), display .15s allow-discrete, overlay .15s allow-discrete;
+    }
+    select:open::picker(select) { opacity: 1; translate: 0; }
+    @starting-style { select:open::picker(select) { opacity: 0; translate: 0 calc(var(--shift) * -.5rem); } }
+  }
+}

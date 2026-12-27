@@ -8,9 +8,11 @@ import type { Library } from '../sync/library.ts'
 import { text } from '../text.ts'
 import { applyTheme } from '../theme.ts'
 import { ConnectScreen, UnlockScreen } from './connect.tsx'
+import { readFontsAgain } from './fonts.ts'
 import { LibraryScreen } from './library.tsx'
 import { Screen } from './parts.tsx'
 import './style.css'
+import './motion.css'
 
 type State =
   | { screen: 'starting' }
@@ -55,6 +57,7 @@ function App({ api }: { api?: string }) {
   async function disconnect() {
     await store.current!.wipe()
     localStorage.clear()
+    void readFontsAgain(store.current!)
     history.replaceState(null, '', location.pathname + location.search)
     tellOtherTabs()
     setState({ screen: 'connect', note: text.disconnect.done })

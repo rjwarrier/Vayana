@@ -421,6 +421,10 @@ As on Android, the book is opened first, then styled, and only then moved to the
 
 `style.ts` ports the CSS built by `FoliateBookEngine.applyStyle`. Themes: Light, Paper, Sepia, Mint, Sky, Rose, Dark, OLED, or follow the system. The colours come from `Palette.kt`. The bundled Libron font is reused.
 
+Besides Android's Serif, Sans and Mono a book can have Literata, Inter, Manrope or JetBrains Mono (`public/fonts`, made from the app's own files by `scripts/fonts.py`, together 350 kB), or a font of the user's own. Those files are checked by the browser's font loader, kept in the `fonts` store of IndexedDB and never sent anywhere. The name of a file says which face it is (`fonts.ts`), so regular, bold and italic files become one font. The book gets them as `blob:` addresses under a fixed name. Disconnecting removes them; changing the repository does not. A font that this browser does not have falls back to Serif.
+
+"Reading" in the settings has the same controls for all books, with a sample (`ReadingSettings`). Presets can be saved here too; those of Android are only shown. Brightness is a dark layer, as a page cannot reach the light of the screen. How many taps open the tools is not taken over: a double click selects a word in browsers.
+
 Synced reader settings (`reader.font_size_percent`, `reader.line_height`, `reader.theme` and the rest of the portable list) are the starting values. Changes made on the web stay in this browser. A large monitor and a phone rarely want the same margins, and this avoids writing `settings`.
 
 On wide windows the engine shows two columns. The user can choose always one. A book can have a style of its own (size, line height, font, side margin), which like the rest stays in this browser.
@@ -431,7 +435,7 @@ The screen follows `ReaderScreen.kt`. The page fills the window. Small signs lie
 
 The tools are a panel at the bottom: contents, search, bookmarks, style, read aloud, and under "More" notes, progress, sync and full screen. The page stays in sight above it, so a change of style shows at once. On wide landscape windows the notes are beside the book. After twelve hours away, a card says where the reader was.
 
-All of these use the colours of the page. Not taken over from Android: words of the chapter, translation, quote cards, page thumbnails, the reading journal (only shown), brightness, volume keys and the measured reading pace. The time left is the engine's fixed estimate.
+All of these use the colours of the page. Not taken over from Android: words of the chapter, translation, quote cards, page thumbnails, the reading journal (only shown), volume keys and the measured reading pace. The time left is the engine's fixed estimate.
 
 ### 7.4 Input
 
@@ -501,6 +505,12 @@ The app puts a book beside the list from 840 dp. Here that would leave too littl
 At the top of every page are the time of the last sync, which `localStorage` keeps, and a button to sync now.
 
 The parts are Material 3's, in the colours of the app's scheme, all in `style.css` and `parts.tsx`: filled and tonal buttons that square off while pressed, chips with a tick, connected buttons (`Chips joined`) for a few short choices, switches for what takes effect at once and checkboxes for what belongs to a form or a list, outlined fields with the label in the line, a search bar, thick sliders, wavy progress for the few numbers that matter most (`Progress wavy`), and a floating button for adding books. The colour themes (`data-color` in `style.css`, chosen in the settings) are only on the web, since the app takes the colours of the phone's wallpaper; each keeps the lightness of the teal scheme, in light and in dark. State layers replace ripples, and nothing moves with reduced motion.
+
+The icon of the installed app comes in the same seven colours (`vayana.icon`, chosen apart from the colour of the screens). Each has its own manifest and pictures in `public/`, drawn by `scripts/icons.mjs`, all with one `id`, so they are one app. `theme.ts` points `index.html` at the chosen one. Chrome 144 and later offer the new icon to an app that is already installed when its address changes; iOS keeps the one it was added with.
+
+The letters of the app (`vayana.font`), their size, the words of the menu and the form of dates are chosen under "Appearance" and stay in this browser. Dates start as they are on Android; the letters start as those of the device.
+
+Motion follows Material 3 and Android's `MotionExtensions.kt`. `ui/motion.css` has the timing and all that styles can do; `ui/motion.ts` moves the new screen in (to the side of its tab, deeper, or back out), lets the cover of a book travel between a list and its page, and shows a picture of a closed dialog leaving: the dialog itself is gone at once. The new screen can be used at once: nothing waits for a movement. Animations are Full, Reduced (fades only) or Off, kept in this browser (`vayana.motion`); until one is chosen, `prefers-reduced-motion` decides.
 
 Selecting several books allows bulk shelf, tag, status and delete. A bulk action is one commit.
 

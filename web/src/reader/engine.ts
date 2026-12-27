@@ -24,7 +24,7 @@ export interface ReaderEvents {
   storyEnd: unknown
   fontSizeStep: { direction: number }
   /** From frame.ts, not from the engine. */
-  action: ReaderAction | { letter: ReaderAction }
+  action: ReaderAction | { letter: ReaderAction } | { edge: 'left' | 'right' }
   externalLink: { href: string }
   /** Answers a call that was made with a [requestId]. */
   reply: { requestId: number } & Record<string, unknown>

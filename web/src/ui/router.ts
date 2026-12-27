@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'preact/hooks'
+import { arrive, leaving, type Before } from './motion.ts'
 
 function current(): string {
   try {
@@ -26,7 +27,7 @@ export function goBack(parent: string): void {
  * on it. Every other page starts at the top.
  */
 export function useRoute(): string {
-  const [route, setRoute] = useState({ path: current(), from: '' })
+  const [route, setRoute] = useState<{ path: string; from: string; back: boolean; before: Before | null }>({ path: current(), from: '', back: false, before: null })
   // Before the page is drawn, or a link followed at once would be missed.
   useLayoutEffect(() => {
     // A page the user goes back to is one that was marked when it was first opened.
@@ -35,7 +36,9 @@ export function useRoute(): string {
       moves++
       const returning = history.state?.seen === true
       mark()
-      setRoute(last => ({ path: current(), from: returning ? /^\/book\/(.+)/.exec(last.path)?.[1] ?? '' : '' }))
+      setRoute(last => ({
+        path: current(), from: returning ? /^\/book\/(.+)/.exec(last.path)?.[1] ?? '' : '', back: returning, before: leaving(last.path, current()),
+      }))
     }
     history.scrollRestoration = 'manual'
     mark()
@@ -44,11 +47,13 @@ export function useRoute(): string {
   }, [])
   useLayoutEffect(() => {
     scrollTo(0, 0)
-    if (!route.from) return
-    // The title of the page has just taken the focus: effects of inner components run first.
-    const link = document.querySelector<HTMLElement>(`main a[href="${CSS.escape(bookLink(route.from))}"]`)
-    link?.scrollIntoView({ block: 'center' })
-    link?.focus({ preventScroll: true })
+    if (route.from) {
+      // The title of the page has just taken the focus: effects of inner components run first.
+      const link = document.querySelector<HTMLElement>(`main a[href="${CSS.escape(bookLink(route.from))}"]`)
+      link?.scrollIntoView({ block: 'center' })
+      link?.focus({ preventScroll: true })
+    }
+    if (route.before) arrive(route.before, route.path, route.back)
   }, [route])
   return route.path
 }

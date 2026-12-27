@@ -1,23 +1,34 @@
 import { createContext, type ComponentChildren, type InputHTMLAttributes } from 'preact'
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { EnvelopeError } from '../crypto/envelope.ts'
+import { FontError } from '../fonts.ts'
 import { AddError } from '../library/add.ts'
 import { ConnectionError } from '../sync/connection.ts'
 import { GitHubError } from '../sync/github.ts'
 import { PublishError } from '../sync/publish.ts'
 import { SnapshotError } from '../sync/snapshot.ts'
 import { text } from '../text.ts'
+import { dateStyle } from '../theme.ts'
+import { farewell } from './motion.ts'
 import { goBack } from './router.ts'
 
 export const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-export const day = (at: number) => new Date(at).toLocaleDateString([], { dateStyle: 'medium' })
+/** As chosen in the settings: 4 Jul 2026, Jul 4, 2026 or 2026-07-04. */
+export function day(at: number): string {
+  const date = new Date(at)
+  const style = dateStyle()
+  if (style === 'SYSTEM') return date.toLocaleDateString([], { dateStyle: 'medium' })
+  const [year, month, of] = [date.getFullYear(), date.toLocaleDateString([], { month: 'short' }), date.getDate()]
+  const two = (number: number) => String(number).padStart(2, '0')
+  return style === 'ISO' ? `${year}-${two(date.getMonth() + 1)}-${two(of)}` : style === 'DAY_FIRST' ? `${of} ${month} ${year}` : `${month} ${of}, ${year}`
+}
 
 /** What to tell the user about [error]. */
 export function describe(error: unknown): string {
   if (error instanceof GitHubError) {
     return error.retryAt ? `${error.message}. ${text.problems.tryAgainAt(clock(error.retryAt))}` : `${error.message}.`
   }
-  if (error instanceof ConnectionError) return error.message
+  if (error instanceof ConnectionError || error instanceof FontError) return error.message
   if (error instanceof AddError) return text.add.problems[error.reason]
   if (error instanceof SnapshotError || error instanceof EnvelopeError || error instanceof PublishError) return `${error.message}.`
   if (error instanceof DOMException && error.name === 'QuotaExceededError') return text.problems.storageFull
@@ -195,7 +206,10 @@ export function Sheet({ title, lead, hint, side = false, onClose, children }: {
   useLayoutEffect(() => {
     const shown = dialog.current!
     shown.showModal()
-    return () => shown.close() // gives the focus back to where it was
+    return () => {
+      farewell(shown)
+      shown.close() // gives the focus back to where it was
+    }
   }, [])
   return (
     <dialog ref={dialog} class={side ? 'framed side' : 'framed'} aria-labelledby="sheet-title"
@@ -232,7 +246,10 @@ export function DisconnectButton({ onDisconnect, waiting }: { onDisconnect: () =
         {waiting > 0 && <p class="alert">{text.disconnect.waiting(waiting)} {text.disconnect.lost}</p>}
         <Problem error={problem} />
         <div class="actions">
-          <button type="button" class="quiet" autofocus onClick={() => dialog.current!.close()}>{text.disconnect.cancel}</button>
+          <button type="button" class="quiet" autofocus onClick={() => {
+            farewell(dialog.current!)
+            dialog.current!.close()
+          }}>{text.disconnect.cancel}</button>
           <button type="button" class="danger" disabled={busy} onClick={() => void run(onDisconnect)}>{text.disconnect.confirm}</button>
         </div>
       </dialog>

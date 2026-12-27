@@ -85,7 +85,24 @@
 @supports not selector(::-webkit-scrollbar) {
   * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--line) 60%, transparent) transparent; }
 }
-body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
+/* Made by scripts/fonts.py from those of the Android app. Only the one that is chosen is loaded. */
+@font-face { font-family: 'JetBrains Mono'; src: url('/fonts/JetBrainsMono.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url('/fonts/Inter.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: 'Manrope'; src: url('/fonts/Manrope.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: 'Literata'; src: url('/fonts/Literata.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: 'Libron'; src: url('/engine/fonts/Libron-Regular.ttf'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Libron'; src: url('/engine/fonts/Libron-Bold.ttf'); font-weight: 700; font-display: swap; }
+:root, [data-font=sans] { --font: system-ui, sans-serif; }
+[data-font=mono] { --font: 'JetBrains Mono', ui-monospace, monospace; }
+[data-font=inter] { --font: 'Inter', system-ui, sans-serif; }
+[data-font=manrope] { --font: 'Manrope', system-ui, sans-serif; }
+[data-font=literata] { --font: 'Literata', ui-serif, serif; }
+[data-font=libron] { --font: 'Libron', ui-serif, serif; }
+button[data-font] { font-family: var(--font); }
+[data-size=small] { font-size: 90%; }
+[data-size=large] { font-size: 112.5%; }
+[data-size=larger] { font-size: 125%; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.5 var(--font); }
 main { min-width: 0; max-width: 34rem; margin-inline: auto; padding: clamp(1.5rem, 6vh, 4rem) 1.25rem 3rem; }
 h1 { margin: 1rem 0 .5rem; font-size: 1.875rem; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
 h1:focus { outline: none; }
@@ -153,10 +170,6 @@ button {
 button:disabled { opacity: .6; cursor: default; background-image: none; }
 /* As in the app, a pill squares off while it is pressed. */
 button:active:not(:disabled), .button:active { border-radius: .75rem; }
-@media (prefers-reduced-motion: no-preference) {
-  button, .button { transition: border-radius .2s cubic-bezier(.3, 1.6, .6, 1); }
-  input[role=switch]::before { transition: left .2s cubic-bezier(.3, 1.4, .6, 1), width .2s, height .2s; }
-}
 .quiet { background: var(--chosen); color: var(--on-chosen); }
 .danger { background: var(--bad); color: var(--on-bad); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -207,6 +220,10 @@ nav a {
 nav .brand { margin-bottom: .25rem; }
 nav .mark { width: 2.25rem; }
 nav a[aria-current] { color: var(--ink); font-weight: 600; }
+[data-labels=off] {
+  nav .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .with-rail nav a { padding: .375rem 0; }
+}
 .pill { display: block; padding: .25rem 1.25rem; border-radius: 1rem; }
 nav a[aria-current] .pill { background: var(--chosen); color: var(--on-chosen); }
 .icon { display: block; flex: none; width: 1.5rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
@@ -400,12 +417,14 @@ a:hover .words b { text-decoration: underline; }
 }
 .chips { flex-wrap: nowrap; margin: .5rem -.375rem 0; padding: .375rem; overflow-x: auto; scrollbar-width: none; }
 .chips button { flex: none; }
+.chips.wrap { flex-wrap: wrap; }
 /* Every one shows its own colours, light on one side and dark on the other. */
 .colors-title { margin-top: 1.5rem; font-size: 1.0625rem; }
 .palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: .5rem; max-width: 34rem; }
 .palettes button { display: grid; justify-items: center; gap: .5rem; padding: .75rem .25rem; border-radius: 1.25rem; background-color: var(--panel); color: var(--ink); font-size: .875rem; }
 .palettes [aria-pressed=true] { background-color: var(--chosen); color: var(--on-chosen); box-shadow: inset 0 0 0 2px var(--accent); }
 .palette { display: flex; width: 3rem; height: 3rem; overflow: hidden; border: 1px solid var(--line); border-radius: 50%; }
+.app-icon { width: 3rem; height: 3rem; border-radius: .875rem; }
 .palette > i { flex: 1; background: linear-gradient(var(--accent) 50%, var(--page) 0); color-scheme: light; }
 .palette > i + i { color-scheme: dark; }
 /* A few choices as one block. The chosen one is round. */
@@ -501,6 +520,7 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
 .goals section { margin: 0; }
 .goals, .charts { margin-top: 1rem; }
 .period { max-width: 14rem; margin-top: .75rem; }
+.period:has(#dates) { max-width: 20rem; }
 .total { margin-top: 1rem; font-size: 2.25rem; font-weight: 600; line-height: 1.2; }
 .chart { margin: 0; }
 .chart figcaption { font-weight: 600; }
@@ -550,9 +570,6 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
 .steps .hint { margin: 0; text-align: end; }
 .steps .failed .icon { background: var(--bad); color: var(--on-bad); }
 .steps .waiting .icon { background: none; color: var(--soft-ink); stroke-width: 4; }
-@media (prefers-reduced-motion: no-preference) {
-  .steps .running .icon { animation: turn 1s linear infinite; }
-}
 .auto-sync { margin-top: 1.5rem; }
 .sheet .auto-sync { padding-top: 1rem; border-top: 1px solid color-mix(in srgb, var(--line) 35%, transparent); }
 
@@ -624,7 +641,6 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
   .gone { opacity: 0; }
   .gone:has(:focus-visible) { opacity: 1; }
   .gone:not(:has(:focus-visible)) > * { pointer-events: none; }
-  @media (prefers-reduced-motion: no-preference) { .signs { transition: opacity .2s; } }
   /* Told apart by their shape as well. */
   .dot { display: inline-block; width: .5rem; height: .5rem; margin-inline-end: .375rem; border: 2px solid #3d8b4a; border-radius: 50%; background: #3d8b4a; }
   .dot.waiting { border-color: currentColor; background: none; }
@@ -645,6 +661,7 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
   .recap .short { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
   /* Over the page, under whatever can be pressed. */
   .warm { position: absolute; inset: 0; background: #ff8f1f; pointer-events: none; }
+  .dim { background: #000; }
   .page-picture { display: block; max-width: 9rem; max-height: 12rem; margin: 0 auto .75rem; border: 1px solid var(--line); }
   .chapter-words { display: flex; flex-wrap: wrap; gap: .5rem; }
   .corrections { margin: 0; padding: 0; list-style: none; }
@@ -726,10 +743,6 @@ main.pages { width: 100%; height: 100%; max-width: none; padding: 0; overflow: h
   .framed:not(.side) { max-width: none; margin: auto 0 0; border-width: 1px 0 0; border-radius: 1.75rem 1.75rem 0 0; }
   .framed:not(.side) .sheet { padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)); }
 }
-@media (prefers-reduced-motion: no-preference) {
-  dialog[open] { animation: rise .18s ease-out; }
-  @keyframes rise { from { translate: 0 1rem; } }
-}
 .sheet form { padding-top: .25rem; }
 .passage {
   max-height: 9rem; margin: 0; overflow: auto; padding-inline-start: 1rem; border-inline-start: .25rem solid var(--line);
@@ -766,15 +779,26 @@ main.pages { width: 100%; height: 100%; max-width: none; padding: 0; overflow: h
 .toc .hint { display: block; }
 .toc span + .hint { flex: none; }
 .toc button:has(> span + .hint) { display: flex; justify-content: space-between; gap: 1rem; }
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; font-weight: 600; }
+.switch small { display: block; color: var(--soft-ink); font-size: .875rem; font-weight: 400; }
+.switch button { flex: none; }
+main .switch { margin-top: 1.5rem; }
+main .appearance .switch { margin-top: 0; }
+.sample { margin: 1rem 0 1.5rem; padding-block: 1.25rem; border: 1px solid color-mix(in srgb, var(--line) 35%, transparent); border-radius: 1rem; }
 .appearance { display: grid; gap: 1rem; }
 .appearance {
   .label { margin: 0; font-weight: 600; }
   .range { display: grid; grid-template-columns: 1fr auto; font-weight: 600; }
   .range output { color: var(--soft-ink); font-weight: 400; font-variant-numeric: tabular-nums; }
   .range input { grid-column: 1 / -1; }
-  .switch { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; font-weight: 600; }
-  .switch small { display: block; color: var(--soft-ink); font-size: .875rem; font-weight: 400; }
-  .switch button { flex: none; }
+  :is(h2, h3) { margin: 1rem 0 0; padding-top: 1.25rem; border-top: 1px solid color-mix(in srgb, var(--line) 35%, transparent); font-size: 1.0625rem; color: var(--accent); }
+  .label + .hint { margin: .125rem 0 0; }
+  .hint ~ button { margin-top: .75rem; }
+  .removable { display: inline-flex; }
+  .removable button:first-child { border-end-end-radius: 0; border-start-end-radius: 0; }
+  .removable button:last-child { margin-inline-start: -1px; padding-inline: .5rem; border-start-start-radius: 0; border-end-start-radius: 0; }
+  .name-preset { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-top: .75rem; }
+  .name-preset input { flex: 1; min-width: 8rem; min-height: 2.75rem; padding: .25rem .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--page); color: inherit; font: inherit; }
   .paper { display: inline-block; width: .875rem; height: .875rem; margin-inline-end: .5rem; border: 1px solid var(--line); border-radius: 50%; background: var(--accent); vertical-align: -.0625rem; }
   .icon { display: block; width: 1.25rem; }
 }

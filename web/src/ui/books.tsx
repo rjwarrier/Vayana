@@ -37,6 +37,8 @@ export function Cover({ book }: { book: Book }) {
   const asset = book.cover
   const box = useRef<HTMLDivElement>(null)
   const [address, setAddress] = useState(asset && covers.address(asset))
+  /** Only one that comes in later fades in. */
+  const [atOnce] = useState(address)
   useEffect(() => {
     const known = asset && covers.address(asset)
     setAddress(known)
@@ -66,7 +68,7 @@ export function Cover({ book }: { book: Book }) {
   for (const letter of book.title) tint = (tint * 31 + letter.codePointAt(0)!) % 9973
   return (
     <div ref={box} class={`cover tint${tint % 5}`} aria-hidden="true">
-      {address ? <img src={address} alt="" /> : <><b>{book.title}</b><span>{book.author}</span></>}
+      {address ? <img class={address === atOnce ? undefined : 'late'} src={address} alt="" /> : <><b>{book.title}</b><span>{book.author}</span></>}
     </div>
   )
 }

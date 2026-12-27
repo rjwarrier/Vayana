@@ -27,14 +27,15 @@ import { useLibrary } from './books.tsx'
 import { Lookup } from './lookup.tsx'
 import { NoteEditor, NoteItem, NoteText } from './notebook.tsx'
 import { clock, describe, Icon, NewTabLink, Sheet as SheetView, useMedia } from './parts.tsx'
+import { ownFonts, useOwnFonts } from './fonts.ts'
 import { AloudBar, ChapterWords, Finished, Journal, Pronunciations, Translate } from './reader-extras.tsx'
+import { SettingsKey, stored } from './reader-store.ts'
 import { GoToPage, Icons, Panels, ProgressPanel, Recap, Signs, Style, Tools, type Panel, type Place } from './reader-tools.tsx'
 import { bookLink, goBack, passageInAddress } from './router.ts'
 import { quoteCard, ShareCard } from './share.tsx'
 import type { Sync } from './sync.ts'
 
 const words = text.reader
-const SettingsKey = 'vayana.reader'
 /** What was chosen for single books, by their id. */
 const BooksKey = 'vayana.reader.books'
 /** What a book can have of its own on Android. */
@@ -64,15 +65,6 @@ type Popup =
   | { kind: 'share' | 'translate'; passage: string }
   | { kind: 'words' | 'journal' | 'finished' | 'pronounce' }
 type Sheet = { kind: Panel | 'page' } | Popup
-
-function stored(key: string): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(key)!)
-    return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
-  } catch {
-    return {}
-  }
-}
 
 /** What Android draws on the page, as ReaderViewModel.toReaderAnnotation does it. */
 const toMark = ({ id, type, color, locator, note, text: marked }: Note): EngineAnnotation => ({
@@ -118,6 +110,9 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   const tocPages = useRef<Record<string, number>>({})
   const [passage, setPassage] = useState<Passage | null>(null)
   const color = useRef<string>('yellow')
+  /** The place that selecting has highlighted, as it is told of more than once. */
+  const autoMarked = useRef<string | null>(null)
+  const fonts = useOwnFonts(store)
   const [lost, setLost] = useState<ReadonlySet<string>>(new Set())
   const [search, setSearch] = useState<{ query: string; busy: boolean; results: Results | null; failed?: boolean }>({ query: '', busy: false, results: null })
   const [own, setOwn] = useState(() => stored(SettingsKey))
@@ -143,8 +138,8 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     .sort((a, b) => a.createdAt - b.createdAt), [view, book.id])
   const marks = useMemo(() => notes.filter(note => note.type !== 'BOOKMARK').map(toMark), [notes])
   // For listeners that outlive the drawing they were made in.
-  const latest = useRef({ settings, colors, slide, notes, marks, sheet, sync, session })
-  latest.current = { settings, colors, slide, notes, marks, sheet, sync, session }
+  const latest = useRef({ settings, colors, slide, fonts, notes, marks, sheet, sync, session })
+  latest.current = { settings, colors, slide, fonts, notes, marks, sheet, sync, session }
   const canMark = sends.has('annotation')
   const canSpeak = 'speechSynthesis' in window
   const language = languageOf(opened?.language) ?? languageOf(navigator.language) ?? 'en'
@@ -234,6 +229,8 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     host.current?.engine.clearSelection()
     setPassage(null)
   }
+  const markNow = useRef(mark)
+  markNow.current = mark
   // ponytail: a bookmark counts as on this page only at the very same place. One made with another text size does not.
   const bookmark = place?.cfi ? notes.find(note => note.type === 'BOOKMARK' && note.locator === place.cfi) : undefined
   function toggleBookmark() {
@@ -290,6 +287,8 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   useLayoutEffect(() => {
     document.title = `${book.title || text.book.untitled} · Vayana`
     heading.current!.focus({ preventScroll: true })
+    // Allowed only right after a click, such as the one that opened the book. Leaving the page ends it.
+    if (settings.fullScreen && !document.fullscreenElement) void root.current!.requestFullscreen?.().catch(() => undefined)
   }, [])
 
   useEffect(() => {
@@ -337,13 +336,23 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     })
     reader.on('action', action => {
       if (typeof action === 'string') actNow.current(action)
-      else if (latest.current.settings.letterKeys) actNow.current(action.letter)
+      else if ('edge' in action) {
+        if (latest.current.settings.taps === 'THREE_ZONE') actNow.current(action.edge)
+      } else if (latest.current.settings.letterKeys) actNow.current(action.letter)
     })
     reader.on('annotationTapped', ({ annotationId }) => {
       const note = latest.current.notes.find(({ id }) => id === annotationId)
       if (note) setSheet({ kind: 'note', id: note.id })
     })
-    reader.on('selection', selected => setPassage(selected?.cfi ? selected : null))
+    reader.on('selection', selected => {
+      const passage = selected?.cfi ? selected : null
+      setPassage(passage)
+      if (!passage) autoMarked.current = null
+      // A single word is there to be looked up, as on Android.
+      if (!passage || !canMark || !latest.current.settings.autoMark || passage.cfi === autoMarked.current || wordIn(passage.selectedText)) return
+      autoMarked.current = passage.cfi
+      void markNow.current('HIGHLIGHT', color.current, passage)
+    })
     reader.on('storyEnd', () => {
       if (moved.current && !wasFinished && sends.has('status') && book.fileHash) setEnded(true)
     })
@@ -365,7 +374,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
       reader.mark(latest.current.marks)
     }
     async function open() {
-      const file = await bookFile(store, session, book, library.commit)
+      const [file, fonts] = await Promise.all([bookFile(store, session, book, library.commit), ownFonts(store)])
       if (gone) return
       const isPdf = file.type === 'application/pdf'
       const result = await reader.open(file, null, null, isPdf ? { key: book.fileHash, page: async index => await recognized?.(index) ?? null } : undefined).catch(() => { throw new Error(words.broken) })
@@ -373,7 +382,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
       const { settings, colors, slide, marks } = latest.current
       // Double clicks zoom a PDF page. In other books they select a word, which the browser does by itself.
       reader.engine.setReaderControlsGesture(3, false, !result.fixedLayout)
-      reader.style(settings, colors, slide)
+      reader.style(settings, colors, slide, fonts)
       if (book.locator && book.percent > 0.001) await goToPlace(book, isPdf)
       if (gone) return
       reader.mark(marks)
@@ -441,8 +450,8 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   }, [silent, sleep])
 
   useEffect(() => {
-    if (opened) host.current?.style(settings, colors, slide)
-  }, [opened, settings, colors.background, slide])
+    if (opened) host.current?.style(settings, colors, slide, fonts)
+  }, [opened, settings, colors.background, slide, fonts])
   useEffect(() => {
     if (opened) host.current?.mark(marks)
   }, [opened, marks])
@@ -604,6 +613,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
           onPitch={value => speak({ pitch: value })} onSleep={setSleep} onPronounce={() => setSheet({ kind: 'pronounce' })} />
       )}
       {settings.warm > 0 && <div class="warm" style={{ opacity: settings.warm / 100 }} />}
+      {settings.brightness < 100 && <div class="warm dim" style={{ opacity: 1 - settings.brightness / 100 }} />}
       {opened && (
         <>
           <Signs place={place} settings={settings} shown={shown && free} minutes={Math.floor(Number(time.current?.session()?.durationSeconds ?? 0) / 60)}

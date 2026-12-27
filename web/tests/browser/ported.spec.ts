@@ -1,4 +1,5 @@
 /** What was taken over from the Android app after the main screens. */
+import { readFileSync } from 'node:fs'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { FakeGitHub } from '../fake-github.ts'
 import { epub } from './books.ts'
@@ -18,12 +19,12 @@ const file = () => upload(fake, epub(['one.xhtml', 'two.xhtml'], {
   'two.xhtml': chapter(`${'<p>More plain words to fill a page.</p>'.repeat(60)}<p>The mysterious lighthouse stood silent.</p>`),
 }))
 const base = { syncId: 'b', fileHash: 'hash-b', title: 'A book', author: 'Someone', format: 'EPUB', createdAt: 1 }
-async function library(context: BrowserContext, books: object[], settings: Record<string, string> = {}): Promise<Page> {
+async function library(context: BrowserContext, books: object[], settings: Record<string, string> = {}, keep = false): Promise<Page> {
   await publish(fake, 'books', { books })
   const manifest = await manifestOf(fake, port)
   manifest.settings = { ...manifest.settings, ...settings }
   fake.files.set('vayana/snapshot-latest.json', Buffer.from(JSON.stringify(manifest)))
-  return openLibrary(context, port)
+  return openLibrary(context, port, keep)
 }
 const to = async (page: Page, path: string) => {
   await page.evaluate(path => { location.hash = path }, path)
@@ -244,7 +245,7 @@ test('a colour has a light and a dark version, and is kept', async ({ context })
   const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
   // As index.html has it.
   await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', '<meta name="theme-color">'))
-  await press(page, 'Violet')
+  await page.getByRole('group', { name: 'Colour' }).getByRole('button', { name: 'Violet' }).click()
   await press(page, 'Light')
   expect(await ground()).toBe('rgb(250, 248, 255)')
   await press(page, 'Dark')
@@ -265,4 +266,193 @@ test('a chosen theme does not follow the device, and System does', async ({ cont
   const light = await ground()
   await page.emulateMedia({ colorScheme: 'dark' })
   expect(await ground()).not.toBe(light)
+})
+
+test('the icon of the installed app can be chosen, for one and the same app', async ({ context, page: shell }) => {
+  const page = await library(context, [base])
+  await to(page, '/settings/theme')
+  const icons = page.getByRole('group', { name: 'App icon' }).getByRole('button')
+  await expect(icons).toHaveCount(7)
+  // The page people install, not the one of these tests.
+  const devtools = await context.newCDPSession(shell)
+  const ids = new Set<string>()
+  const pictures = new Set<string>()
+  for (const icon of await icons.all()) {
+    await icon.click()
+    await expect(icon).toHaveAttribute('aria-pressed', 'true')
+    await shell.goto('/')
+    const color = await page.evaluate(() => localStorage.getItem('vayana.icon'))
+    await expect(shell.locator('link[rel=manifest]')).toHaveAttribute('href', color === 'teal' ? /manifest\.webmanifest$/ : `/manifest-${color}.webmanifest`)
+    const { url, data, errors, manifest } = await devtools.send('Page.getAppManifest') as any
+    expect(errors).toEqual([])
+    ids.add(manifest.id)
+    const links = await shell.locator('link[rel=icon], link[rel=apple-touch-icon]').evaluateAll(all => all.map(link => (link as HTMLLinkElement).href))
+    for (const address of [...links, ...JSON.parse(data).icons.map(({ src }: { src: string }) => new URL(src, url).href)]) {
+      expect((await shell.request.get(address)).ok(), address).toBe(true)
+      pictures.add(address)
+    }
+  }
+  expect([ids.size, pictures.size]).toEqual([1, 7 * 4])
+  // The colours of the screens are another choice.
+  await expect(page.locator('html')).toHaveAttribute('data-color', 'teal')
+})
+
+test('screens move to the side of their tab, and a cover goes along to the page of its book', async ({ context }) => {
+  const page = await library(context, [base])
+  /** What moves right after [path] was opened. */
+  const moving = async (path: string) => {
+    const found = await page.evaluate(path => new Promise<string[]>(resolve => {
+      addEventListener('hashchange', () => requestAnimationFrame(() => resolve(document.getAnimations().flatMap(animation => {
+        const { target } = animation.effect as KeyframeEffect
+        const from = (animation.effect as KeyframeEffect).getKeyframes()[0]
+        return from?.transform && target instanceof HTMLElement ? [`${target.className.trim().split(' ')[0]} ${/translateX\(-/.test(String(from.transform)) ? 'back' : 'on'}`] : []
+      }))), { once: true })
+      location.hash = path
+    }), path)
+    await page.waitForTimeout(600)
+    expect(await page.evaluate(() => [document.querySelectorAll('.moving').length, document.documentElement.scrollWidth > innerWidth])).toEqual([0, false])
+    return found
+  }
+  expect(await moving('/statistics')).toEqual(['page on'])
+  expect(await moving('/')).toEqual(['page back'])
+  const book = (await page.locator('main a[href^="#/book/"], main a[href^="#/read/"]').first().getAttribute('href'))!.replace(/^#.(read|book)/, '/book')
+  await moving('/books')
+  expect((await moving(book)).map(one => one.split(' ')[0])).toEqual(['cover'])
+
+  await to(page, '/settings/theme')
+  const chosen = page.getByRole('group', { name: 'Animations' })
+  await chosen.getByRole('button', { name: 'Reduced' }).click()
+  expect(await moving('/statistics')).toEqual([])
+  await to(page, '/settings/theme')
+  await chosen.getByRole('button', { name: 'Off' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'off')
+  await page.evaluate(() => { location.hash = '/books' })
+  await expect(page.getByRole('heading', { level: 1, name: 'Books' })).toBeVisible()
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
+})
+
+test('a closed dialog is gone at once, and only its picture leaves', async ({ context }) => {
+  const page = await library(context, [base])
+  await press(page, 'Sync now')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await page.waitForTimeout(500)
+  const after = await dialog.evaluate(shown => new Promise(resolve => {
+    shown.dispatchEvent(new Event('cancel', { cancelable: true }))
+    requestAnimationFrame(() => {
+      const picture = document.querySelector<HTMLElement>('.farewell')
+      resolve([shown.isConnected, document.querySelectorAll('dialog:modal').length, picture?.inert, document.activeElement?.getAttribute('aria-label'), picture?.querySelectorAll('[id]').length])
+    })
+  }))
+  expect(after).toEqual([false, 0, true, 'Sync now', 0])
+  await expect(page.locator('.farewell')).toHaveCount(0)
+})
+
+test('less movement on the device is less movement here, until it is chosen otherwise', async ({ context }) => {
+  const page = await library(context, [base])
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced')
+  await to(page, '/settings/theme')
+  await page.getByRole('group', { name: 'Animations' }).getByRole('button', { name: 'Full' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'full')
+})
+
+const inPage = (page: Page) => inBook(page).locator('#p').evaluate(element => {
+  const { fontFamily } = getComputedStyle(element)
+  return [fontFamily, [...element.ownerDocument.fonts].filter(({ status }) => status === 'loaded').map(({ family }) => family.replaceAll(/['"]/g, ''))] as const
+})
+
+test('a font of the user\'s own is used in books, stays after a reload and can be taken away', async ({ context }) => {
+  const page = await library(context, [{ ...base, fileAsset: await file() }], {}, true)
+  await read(page)
+  await tool(page, 'Style')
+  const picker = page.locator('input[type=file][accept*=woff2]')
+  await picker.setInputFiles({ name: 'Broken.ttf', mimeType: 'font/ttf', buffer: Buffer.from('no font') })
+  await expect(page.getByRole('alert').getByText('Broken.ttf: Could not import this font.')).toBeVisible()
+  await picker.setInputFiles(['Regular', 'Bold'].map(face => ({ name: `Night_Reader-${face}.ttf`, mimeType: 'font/ttf', buffer: readFileSync(`public/engine/fonts/Libron-${face}.ttf`) })))
+  const chosen = page.getByRole('button', { name: 'Night Reader', exact: true })
+  await expect(chosen).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(async () => (await inPage(page)).flat()).toContain('Own')
+  await page.reload()
+  await ready(page)
+  await expect.poll(async () => (await inPage(page).catch(() => [])).flat()).toContain('Own')
+  await tool(page, 'Style')
+  await page.getByRole('button', { name: 'Remove Night Reader' }).click()
+  await expect(chosen).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Serif', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(async () => (await inPage(page))[0]).toMatch(/^"?Libron/)
+  await page.getByRole('button', { name: 'Literata', exact: true }).click()
+  await expect.poll(async () => (await inPage(page)).flat()).toContain('Literata')
+})
+
+test('the letters of the app, their size, the menu and dates are as chosen', async ({ context }) => {
+  const page = await library(context, [{ ...base, lastReadAt: new Date(2026, 6, 4, 12).getTime() }], { 'appearance.date_format': 'ISO' }, true)
+  await to(page, '/book/b')
+  await expect(page.getByText('2026-07-04').first()).toBeVisible()
+  await to(page, '/settings/theme')
+  await press(page, 'Mono')
+  await press(page, 'Large')
+  await page.getByRole('switch', { name: 'Navigation labels' }).click()
+  await page.getByLabel('Date format').selectOption('DAY_FIRST')
+  await page.reload()
+  await expect(page.locator('h1')).toHaveText('Appearance')
+  await expect(page.locator('html')).toHaveCSS('font-size', '18px')
+  await expect.poll(() => page.evaluate(() => document.fonts.check('16px "JetBrains Mono"') && getComputedStyle(document.body).fontFamily)).toContain('JetBrains Mono')
+  // Still there for whoever cannot see the icons.
+  const books = page.getByRole('navigation').getByRole('link', { name: 'Books' })
+  expect((await books.locator('.name').boundingBox())!.width).toBeLessThan(2)
+  await to(page, '/book/b')
+  await expect(page.getByText('4 Jul 2026').first()).toBeVisible()
+})
+
+test('a style is saved as a preset, also in the settings, where it is for all books', async ({ context }) => {
+  const page = await library(context, [{ ...base, fileAsset: await file() }])
+  await to(page, '/settings/reading')
+  await press(page, 'Sepia')
+  await page.getByLabel('Font size').fill('150')
+  await expect(page.locator('.sample')).toHaveCSS('background-color', 'rgb(238, 211, 163)')
+  await press(page, 'Save current style')
+  await page.getByLabel('Name', { exact: true }).fill('Evening')
+  await page.keyboard.press('Enter')
+  await press(page, 'Paper')
+  await page.getByLabel('Font size').fill('100')
+  await read(page)
+  await tool(page, 'Style')
+  await press(page, 'Evening')
+  await expect(page.getByLabel('Font size')).toHaveValue('150')
+  await expect(page.getByRole('button', { name: 'Sepia', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await press(page, 'Remove Evening')
+  await expect(page.getByRole('button', { name: 'Evening', exact: true })).toHaveCount(0)
+})
+
+test('taps at the sides can be turned off, the page can be darker, and selecting can highlight', async ({ context }) => {
+  const page = await library(context, [{ ...base, fileAsset: await file() }], { 'reader.tap_zone_mode': 'SWIPE_ONLY', 'reader.auto_mark_selection': 'true' })
+  await read(page)
+  // Not of the window: the notes can be beside the book.
+  const { x, y, width, height } = (await page.locator('iframe').boundingBox())!
+  const tapSide = () => page.mouse.click(x + width - 60, y + height / 2)
+  const place = () => page.locator('.foot p').textContent()
+  await expect.poll(place).toMatch(/of \d/) // the pages have been counted
+  const before = await place()
+  await tapSide()
+  await page.waitForTimeout(600)
+  expect(await place()).toBe(before)
+  await tool(page, 'Style')
+  await page.getByLabel('Reader brightness').fill('60')
+  await expect(page.locator('.dim')).toHaveCSS('opacity', '0.4')
+  await press(page, 'Tap and swipe')
+  await page.keyboard.press('Escape')
+  await tapSide()
+  await expect.poll(place).not.toBe(before)
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(place).toBe(before)
+  const mark = (from: number, to: number) => inBook(page).locator('#p').evaluate((element, [from, to]) => {
+    const selection = element.ownerDocument.getSelection()!
+    selection.setBaseAndExtent(element.firstChild!, from!, element.firstChild!, to!)
+  }, [from, to])
+  await mark(0, 12) // one word is only looked up
+  await expect(page.locator('.marks-actions')).toBeVisible()
+  await page.waitForTimeout(500)
+  await mark(13, 40)
+  await expect(page.locator('aside blockquote')).toHaveText(['travellers saw the lightho'])
 })

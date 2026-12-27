@@ -212,7 +212,18 @@ test('nothing moves when the user asks for less motion', async ({ context }) => 
   await page.evaluate(() => { location.hash = '/read/b' })
   await ready(page)
   await tool(page, 'Contents')
-  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
-  expect(await page.evaluate(() => [...document.querySelectorAll('*')]
-    .filter(element => getComputedStyle(element).transitionDuration !== '0s' || getComputedStyle(element).animationName !== 'none').length)).toBe(0)
+  // What is left only fades: everything is at its place from the first moment.
+  await page.evaluate(() => { location.hash = '/statistics' })
+  await expect(page.locator('h1')).toBeFocused()
+  expect(await page.evaluate(() => {
+    const animations = document.getAnimations()
+    const places = () => JSON.stringify(animations.map(({ effect }) => (effect as KeyframeEffect).target!.getBoundingClientRect()))
+    for (const animation of animations) {
+      animation.pause()
+      animation.currentTime = 0
+    }
+    const first = places()
+    for (const animation of animations) animation.finish()
+    return [animations.length > 0, first === places()]
+  })).toEqual([true, true])
 })

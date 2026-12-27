@@ -100,7 +100,7 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
     [words.shelves, own.shelves.length > 0 && links(own.shelves.map(({ id, name }) => ({ name, to: { shelf: id } })))],
     [words.tags, book.tags.length > 0 && links(book.tags.map(tag => ({ name: tag, to: { tag } })))],
     [words.format, text.formats[book.format] ?? book.format],
-    [words.finishBy, finishBy && `${new Date(`${finishBy}T12:00`).toLocaleDateString()} · ${planText(book, finishBy, view.finishedFrom)}`],
+    [words.finishBy, finishBy && `${day(Date.parse(`${finishBy}T12:00`))} · ${planText(book, finishBy, view.finishedFrom)}`],
     [words.loan, book.borrowed && (book.returnAt > 0 ? words.dueBack(day(book.returnAt)) : words.borrowed)],
     [words.pages, book.pages > 0 && book.pages.toLocaleString()],
     [words.time, book.readSeconds > 0 && text.duration(book.readSeconds)],

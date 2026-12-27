@@ -16,7 +16,10 @@ import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
 import { language, Languages, setLanguage } from '../language.ts'
 import { text } from '../text.ts'
-import { AppColors, setColor, setTheme, useTheme, type AppTheme } from '../theme.ts'
+import {
+  AppColors, AppFonts, iconFile, setColor, setDateStyle, setFont, setIcon, setMenuLabels, setMotion, setTextSize, setTheme, useDatesOf, useTheme,
+  type AppTheme, type DateStyle, type Motion, type TextSize,
+} from '../theme.ts'
 import { About } from './about.tsx'
 import { AddOfflinePage, AddPage } from './add.tsx'
 import { BookPage } from './book.tsx'
@@ -30,6 +33,7 @@ import {
   Chips, clock, day, DisconnectButton, Field, Icon, Mark, NewTabLink, Page, PlaceContext, Problem, Select, Status, useMedia, useWork, type Place,
 } from './parts.tsx'
 import { ReaderScreen } from './reader.tsx'
+import { ReadingSettings } from './reader-tools.tsx'
 import { useRoute } from './router.ts'
 import { StatisticsPage } from './statistics.tsx'
 import { syncLog, useSync, type Sync } from './sync.ts'
@@ -116,6 +120,7 @@ function Shell({ path, notice, sync, back, full, children }: {
   path: string; notice: ComponentChildren; sync: Sync; back: boolean; /** Its panes scroll, not the page. */ full: boolean; children: ComponentChildren
 }) {
   const rail = useMedia(Sizes.rail)
+  const labels = useTheme()[6]
   const here = menuItem(path, rail)
   const names = Object.keys(Menu) as MenuItem[]
   const place: Place = {
@@ -133,9 +138,9 @@ function Shell({ path, notice, sync, back, full, children }: {
       <nav aria-label={text.nav.label}>
         {rail && <a class="brand" href="#/" aria-hidden="true" tabIndex={-1}><Mark /></a>}
         {names.slice(0, rail ? undefined : 4).map(name => (
-          <a key={name} class={`to-${name}`} href={name === 'desk' ? '#/' : `#/${name}`} aria-current={here === name ? 'page' : undefined}>
+          <a key={name} class={`to-${name}`} href={name === 'desk' ? '#/' : `#/${name}`} aria-current={here === name ? 'page' : undefined} title={labels ? undefined : text.nav[name]}>
             <span class="pill"><Icon path={Menu[name]} /></span>
-            {text.nav[name]}
+            <span class="name">{text.nav[name]}</span>
           </a>
         ))}
       </nav>
@@ -240,9 +245,11 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
   const twoPanes = path.startsWith('/settings') ? side.settings : !view?.books.length ? false
     : path.startsWith('/notebook') ? side.notes : side.books && view.sideBySide && /^\/(books?|search|read)(\/|$)/.test(path)
 
+  useDatesOf(library?.settings)
+
   function page() {
     if (path.startsWith('/settings')) return (
-      <SettingsPage section={path.split('/')[2]} twoPanes={twoPanes} session={session} sync={sync} onLock={onLock} onDisconnect={onDisconnect} onToken={async token => {
+      <SettingsPage section={path.split('/')[2]} library={view && library} twoPanes={twoPanes} session={session} sync={sync} onLock={onLock} onDisconnect={onDisconnect} onToken={async token => {
         onSession(await replaceToken(store, session, token, sends.size > 0, api))
       }} />
     )
@@ -333,12 +340,13 @@ interface ConnectionProps {
 }
 
 /** The list of settings and one group of them: side by side, or one after the other. */
-function SettingsPage({ section, twoPanes, ...connection }: ConnectionProps & { section: string | undefined; twoPanes: boolean }) {
-  const [theme, color] = useTheme()
+function SettingsPage({ section, twoPanes, library, ...connection }: ConnectionProps & { section: string | undefined; twoPanes: boolean; library: Library | null }) {
+  const [theme, color, , , font] = useTheme()
   const groups: Record<string, [title: string, hint: string, page: ComponentChildren]> = {
     connection: [text.settings.connection, lastSync(connection.sync), <Connection {...connection} />],
     sync: [text.autoSync.title, text.autoSync.every(connection.sync.minutes), <AutoSync sync={connection.sync} />],
-    theme: [text.theme.title, `${text.theme.modes[theme]} · ${text.theme.colors[color]}`, <Theme />],
+    theme: [text.theme.page, `${text.theme.modes[theme]} · ${text.theme.colors[color]} · ${text.theme.fonts[font]}`, <Theme />],
+    ...library && { reading: [text.appearance.reading, '', <ReadingSettings synced={library.settings} />] },
     language: [text.language.title, Languages[language()]!, <Language />],
     dictionary: [text.dictionary.setting, '', <Dictionary />],
     storage: [text.storage.title, '', <Storage />],
@@ -439,7 +447,7 @@ function Dictionary() {
 
 function Theme() {
   const words = text.theme
-  const [theme, color] = useTheme()
+  const [theme, color, icon, motion, font, size, labels, dates] = useTheme()
   return (
     <>
       <p class="hint">{words.hint}</p>
@@ -451,6 +459,30 @@ function Theme() {
           <button key={one} type="button" aria-pressed={color === one} onClick={() => setColor(one)}><span class="palette" data-color={one} aria-hidden="true"><i /><i /></span>{words.colors[one]}</button>
         ))}
       </div>
+      <h2 class="colors-title">{words.font}</h2>
+      <p class="hint">{words.fontHint}</p>
+      <div class="tabs chips wrap" role="group" aria-label={words.font}>
+        {AppFonts.map(one => <button key={one} type="button" class="quiet small" data-font={one} aria-pressed={font === one} onClick={() => setFont(one)}>{words.fonts[one]}</button>)}
+      </div>
+      <h2 class="colors-title">{words.size}</h2>
+      <Chips joined label={words.size} value={size} options={Object.entries(words.sizes)} onChange={chosen => setTextSize(chosen as TextSize)} />
+      <label class="switch"><span>{words.labels}<small>{words.labelsHint}</small></span>
+        <input type="checkbox" role="switch" checked={labels} onChange={() => setMenuLabels(!labels)} /></label>
+      <div class="period">
+        <Select id="dates" label={words.dates} value={dates} options={Object.entries(words.dateStyles)} onChange={chosen => setDateStyle(chosen as DateStyle)} />
+      </div>
+      <p class="hint">{words.datesHint}</p>
+      <h2 class="colors-title">{words.motion}</h2>
+      <p class="hint">{words.motionHint}</p>
+      <Chips joined label={words.motion} value={motion} options={Object.entries(words.motions)} onChange={chosen => setMotion(chosen as Motion)} />
+      <h2 id="icons" class="colors-title">{words.icon}</h2>
+      <p class="hint">{words.iconHint}</p>
+      <div class="palettes" role="group" aria-labelledby="icons">
+        {AppColors.map(one => (
+          <button key={one} type="button" aria-pressed={icon === one} onClick={() => setIcon(one)}><img class="app-icon" src={iconFile(one)} alt="" />{words.colors[one]}</button>
+        ))}
+      </div>
+      <p class="hint">{words.iconInstalled}</p>
     </>
   )
 }

@@ -1,4 +1,5 @@
 import type { Chunk, SpokenBook } from './aloud.ts'
+import type { OwnFamily } from '../fonts.ts'
 import type { EngineAnnotation, ReaderEventName, ReaderEvents, RecognizedPages, VayanaReader } from './engine.ts'
 import { bookCss, type PageColors, type ReaderSettings } from './style.ts'
 
@@ -68,15 +69,15 @@ export class ReaderHost {
   }
 
   /** Only works once a book is open. */
-  style(settings: ReaderSettings, colors: PageColors, slide: boolean): void {
+  style(settings: ReaderSettings, colors: PageColors, slide: boolean, own: readonly OwnFamily[]): void {
     const { engine } = this
     const document = this.frame.contentDocument!
     // Around a PDF page, and wherever a page does not reach. recolor.ts reads both.
     document.documentElement.style.backgroundColor = colors.background
     document.documentElement.style.color = colors.ink
     this.view.renderer.setAttribute('max-column-count', settings.oneColumn ? '1' : '2')
-    const fonts = new URL(`${import.meta.env.BASE_URL}engine/fonts/`, location.href).href
-    engine.applyStyle(bookCss(settings, colors, fonts), settings.margin, settings.top, settings.bottom)
+    const base = new URL(import.meta.env.BASE_URL, location.href).href
+    engine.applyStyle(bookCss(settings, colors, base, own), settings.margin, settings.top, settings.bottom)
     engine.setBionicReading(settings.bionic)
     engine.setPageTurnAnimation(slide)
     engine.setPageColors(colors.background, colors.ink)

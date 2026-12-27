@@ -3,10 +3,17 @@ import type { ComponentChildren, TargetedSubmitEvent } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Note } from '../library/books.ts'
 import type { ReaderEvents } from '../reader/engine.ts'
-import type { Preset } from '../library/plans.ts'
-import { Ranges, readerSettings, Themes, type ReaderSettings } from '../reader/style.ts'
+import { readingPresets, type Preset } from '../library/plans.ts'
+import { sends } from '../flags.ts'
+import { Families, ownFamily, ownFont, pageColors, Ranges, readerSettings, Themes, type BuiltInFont, type ReaderSettings } from '../reader/style.ts'
+import type { JsonRecord } from '../sync/snapshot.ts'
 import { text } from '../text.ts'
-import { clock, Icon, Sheet } from './parts.tsx'
+import { useDark } from '../theme.ts'
+import { useLibrary } from './books.tsx'
+import { addFonts, removeFont, useOwnFonts } from './fonts.ts'
+import { farewell } from './motion.ts'
+import { clock, Icon, Problem, Sheet, useWork } from './parts.tsx'
+import { ownPresets, removePreset, savePreset, SettingsKey, stored } from './reader-store.ts'
 
 const words = text.reader
 export type Place = ReaderEvents['relocate']
@@ -110,7 +117,10 @@ export function Tools({ panel, title, bookmarked, extra, more, onPanel, onLeave,
   useLayoutEffect(() => {
     const shown = dialog.current!
     shown.showModal()
-    return () => shown.close() // gives the focus back to where it was
+    return () => {
+      farewell(shown)
+      shown.close() // gives the focus back to where it was
+    }
   }, [])
   const button = ({ icon, label, pressed, onClick }: Tool) => (
     <button key={icon} type="button" class="tool" aria-label={label} title={label} aria-pressed={pressed} onClick={onClick}><Icon path={Icons[icon]} /></button>
@@ -242,12 +252,101 @@ export function Recap({ readAt, chapter, notes, journal, due, onClose }: {
 const Aligns = { LEFT: 'M4 6h16M4 10h10M4 14h16M4 18h10', CENTER: 'M4 6h16M7 10h10M4 14h16M7 18h10', RIGHT: 'M4 6h16M10 10h10M4 14h16M10 18h10', JUSTIFIED: 'M4 6h16M4 10h16M4 14h16M4 18h16' } as const
 type Flags = { [K in keyof ReaderSettings]: ReaderSettings[K] extends boolean ? K : never }[keyof ReaderSettings]
 
-/** [forBook]: whether this book has a style of its own. */
+/** A choice that the user made, and can take away. */
+const Removable = ({ name, pressed, style, onClick, onRemove }: { name: string; pressed?: boolean; style?: Record<string, string>; onClick: () => void; onRemove: () => void }) => (
+  <span class="removable">
+    <button type="button" class="quiet small" aria-pressed={pressed} style={style} onClick={onClick}>{name}</button>
+    <button type="button" class="quiet small" aria-label={fill(text.appearance.removeFont, name)} title={fill(text.appearance.removeFont, name)} onClick={onRemove}><Icon path="M7 7l10 10M17 7L7 17" /></button>
+  </span>
+)
+
+/** Letters for books: the ones that are here, and files of the user's own. */
+function Fonts({ settings, change }: { settings: ReaderSettings; change: (changes: Partial<ReaderSettings>) => void }) {
+  const names = text.appearance
+  const { store } = useLibrary()
+  const own = useOwnFonts(store)
+  const { busy, problem, run } = useWork()
+  const picker = useRef<HTMLInputElement>(null)
+  const all = { ...names.fonts, ...names.fontNames }
+  return (
+    <>
+      <div role="group" aria-label={names.font}>
+        <p class="label">{names.font}</p>
+        <div class="tabs chips wrap">
+          {Object.entries(all).map(([font, name]) => (
+            <button key={font} type="button" class="quiet small" aria-pressed={settings.font === font} style={{ fontFamily: Families[font as BuiltInFont] }}
+              onClick={() => change({ font: font as BuiltInFont })}>{name}</button>
+          ))}
+          {own.map(({ family, css }) => (
+            <Removable key={family} name={family} pressed={settings.font === ownFont(family)} style={{ fontFamily: css }} onClick={() => change({ font: ownFont(family) })}
+              onRemove={() => void run(async () => {
+                await removeFont(store, family)
+                if (settings.font === ownFont(family)) change({ font: 'SERIF' })
+              })} />
+          ))}
+        </div>
+      </div>
+      <div>
+        <p class="label">{names.custom}</p>
+        <p class="hint">{names.customHint} {names.customFaces}</p>
+        <Problem error={problem} />
+        <button type="button" class="quiet small" disabled={busy} onClick={() => picker.current!.click()}>{busy ? names.importing : names.importFont}</button>
+        <input ref={picker} type="file" hidden multiple accept=".ttf,.otf,.woff,.woff2" aria-label={names.importFont} onChange={event => {
+          const input = event.currentTarget
+          const files = [...input.files ?? []]
+          input.value = '' // so that the same file can be chosen again
+          if (files.length) void run(async () => change({ font: ownFont(await addFonts(store, files)) }))
+        }} />
+      </div>
+    </>
+  )
+}
+
+function Presets({ settings, synced, change }: { settings: ReaderSettings; synced: Preset[]; change: (changes: Partial<ReaderSettings>) => void }) {
+  const names = text.appearance
+  const [own, setOwn] = useState(ownPresets)
+  const [naming, setNaming] = useState(false)
+  const apply = ({ style }: Preset) => {
+    const checked = readerSettings({}, style)
+    change(Object.fromEntries(Object.keys(style).map(key => [key, checked[key as keyof ReaderSettings]])))
+  }
+  return (
+    <div role="group" aria-label={names.presets}>
+      <p class="label">{names.presets}</p>
+      {!synced.length && !own.length && <p class="hint">{names.presetsHint}</p>}
+      <div class="tabs chips wrap">
+        {synced.map(one => <button key={one.id} type="button" class="quiet small" onClick={() => apply(one)}>{one.name}</button>)}
+        {own.map(one => <Removable key={one.id} name={one.name} onClick={() => apply(one)} onRemove={() => {
+          removePreset(one.name)
+          setOwn(ownPresets())
+        }} />)}
+        {!naming && <button type="button" class="quiet small" onClick={() => setNaming(true)}>{names.savePreset}</button>}
+      </div>
+      {naming && (
+        <form class="name-preset" onSubmit={event => {
+          event.preventDefault()
+          const name = String(new FormData(event.currentTarget).get('name')).trim()
+          if (!name) return
+          savePreset(name, settings)
+          setOwn(ownPresets())
+          setNaming(false)
+        }}>
+          <label for="preset">{names.presetName}</label>
+          <input id="preset" name="name" maxLength={80} required ref={input => input?.focus()} />
+          <button type="submit" class="small">{names.save}</button>
+        </form>
+      )}
+    </div>
+  )
+}
+
+/** [forBook]: whether this book has a style of its own. Null in the settings, which are for all books. */
 export function Style({ settings, fixed, forBook, changed, presets, change, onForBook }: {
-  settings: ReaderSettings; fixed: boolean; forBook: boolean; changed: boolean; presets: Preset[]
-  change: (changes: Partial<ReaderSettings> | null) => void; onForBook: (own: boolean) => void
+  settings: ReaderSettings; fixed: boolean; forBook: boolean | null; changed: boolean; presets: Preset[]
+  change: (changes: Partial<ReaderSettings> | null) => void; onForBook?: (own: boolean) => void
 }) {
   const names = text.appearance
+  const forAll = forBook === null
   const range = (name: keyof typeof Ranges, shown: string, other?: keyof typeof Ranges) => (
     <div class="range">
       <label for={name}>{names[name]}</label><output for={name}>{shown}</output>
@@ -261,34 +360,32 @@ export function Style({ settings, fixed, forBook, changed, presets, change, onFo
     <label class="switch"><span>{label}{hint && <small>{hint}</small>}</span><input type="checkbox" role="switch" checked={checked} onChange={onChange} /></label>
   )
   const flag = (name: Flags, label: string, hint = '') => flip(label, hint, settings[name], () => change({ [name]: !settings[name] }))
-  const choice = (label: string, chips: ComponentChildren) => <div role="group" aria-label={label}><p class="label">{label}</p><div class="tabs chips">{chips}</div></div>
+  const choice = (label: string, chips: ComponentChildren, hint = '') =>
+    <div role="group" aria-label={label}><p class="label">{label}</p>{hint && <p class="hint">{hint}</p>}<div class="tabs chips">{chips}</div></div>
+  const title = (words: string) => forAll ? <h2>{words}</h2> : <h3>{words}</h3>
+  const pdf = (
+    <>
+      <div><p class="label">{names.pdf}</p><p class="hint">{names.pdfHint}</p></div>
+      {flag('cropMargins', names.cropMargins, names.cropMarginsHint)}
+      {flag('fitWidth', names.fitWidth, names.fitWidthHint)}
+    </>
+  )
   return (
     <div class="appearance">
-      {!fixed && flip(names.forBook, '', forBook, () => onForBook(!forBook))}
-      {!fixed && presets.length > 0 && choice(names.presets, presets.map(({ id, name, style }) => (
-        <button key={id} type="button" class="quiet small" onClick={() => {
-          const checked = readerSettings({}, style)
-          change(Object.fromEntries(Object.keys(style).map(key => [key, checked[key as keyof ReaderSettings]])))
-        }}>{name}</button>
-      )))}
+      {!fixed && !forAll && flip(names.forBook, '', forBook, () => onForBook!(!forBook))}
+      {!fixed && <Presets settings={settings} synced={presets} change={change} />}
       {choice(names.theme, Object.entries(names.themes).map(([theme, name]) => (
         <button key={theme} type="button" class="quiet small" aria-pressed={settings.theme === theme} onClick={() => change({ theme: theme as ReaderSettings['theme'] })}>
           <i class="paper" style={theme === 'SYSTEM' ? undefined : { background: Themes[theme as keyof typeof Themes][0] }} />{name}
         </button>
       )))}
-      {fixed ? (
+      {!fixed && (
         <>
-          <div><p class="label">{names.pdf}</p><p class="hint">{names.pdfHint}</p></div>
-          {flag('cropMargins', names.cropMargins, names.cropMarginsHint)}
-          {flag('fitWidth', names.fitWidth, names.fitWidthHint)}
-          {flag('bold', names.darken, names.darkenHint)}
-          <div class="switch">
-            <span>{names.rotation}<small>{fill(names.rotated, settings.rotation)}</small></span>
-            <button type="button" class="quiet small" onClick={() => change({ rotation: (settings.rotation + 90) % 360 })}>{names.rotate}</button>
-          </div>
-        </>
-      ) : (
-        <>
+          {title(names.ofText)}
+          <Fonts settings={settings} change={change} />
+          {range('fontSize', `${settings.fontSize}%`)}
+          {flip(names.ownFonts, names.ownFontsHint, !settings.bookFonts, () => change({ bookFonts: !settings.bookFonts }))}
+          {range('lineHeight', `${settings.lineHeight.toFixed(1)}x`)}
           {choice(names.align, Object.entries(Aligns).map(([align, path]) => {
             const label = names.aligns[align as keyof typeof Aligns]
             const chosen = settings.align === align
@@ -298,32 +395,74 @@ export function Style({ settings, fixed, forBook, changed, presets, change, onFo
                 onClick={() => change({ align: chosen ? 'BOOK' : align as ReaderSettings['align'] })}><Icon path={path} /></button>
             )
           }))}
-          {range('fontSize', `${settings.fontSize}%`)}
-          {flip(names.ownFonts, names.ownFontsHint, !settings.bookFonts, () => change({ bookFonts: !settings.bookFonts }))}
-          {range('lineHeight', `${settings.lineHeight.toFixed(1)}x`)}
-          {range('margin', `${settings.margin}%`)}
-          {flip(names.linked, names.linkedHint, settings.linked, () => change({ linked: !settings.linked, ...!settings.linked && { bottom: settings.top } }))}
-          {range('top', fill(names.pixels, settings.top), settings.linked ? 'bottom' : undefined)}
-          {range('bottom', fill(names.pixels, settings.bottom), settings.linked ? 'top' : undefined)}
-          {choice(names.font, Object.entries(names.fonts).map(([font, name]) => (
-            <button key={font} type="button" class="quiet small" aria-pressed={settings.font === font} onClick={() => change({ font: font as ReaderSettings['font'] })}>{name}</button>
-          )))}
           {flag('bold', names.bolder, names.bolderHint)}
           {choice(names.hyphens, Object.entries(names.hyphenation).map(([hyphens, name]) => (
             <button key={hyphens} type="button" class="quiet small" aria-pressed={settings.hyphens === hyphens} onClick={() => change({ hyphens: hyphens as ReaderSettings['hyphens'] })}>{name}</button>
           )))}
           {flag('bionic', names.bionic, names.bionicHint)}
+        </>
+      )}
+      {title(names.ofPage)}
+      {fixed ? (
+        <>
+          {pdf}
+          {flag('bold', names.darken, names.darkenHint)}
+          <div class="switch">
+            <span>{names.rotation}<small>{fill(names.rotated, settings.rotation)}</small></span>
+            <button type="button" class="quiet small" onClick={() => change({ rotation: (settings.rotation + 90) % 360 })}>{names.rotate}</button>
+          </div>
+        </>
+      ) : (
+        <>
+          {range('margin', `${settings.margin}%`)}
+          {flip(names.linked, names.linkedHint, settings.linked, () => change({ linked: !settings.linked, ...!settings.linked && { bottom: settings.top } }))}
+          {range('top', fill(names.pixels, settings.top), settings.linked ? 'bottom' : undefined)}
+          {range('bottom', fill(names.pixels, settings.bottom), settings.linked ? 'top' : undefined)}
           {flag('oneColumn', names.oneColumn)}
         </>
       )}
+      {range('brightness', `${settings.brightness}%`)}
       {range('warm', settings.warm ? `${settings.warm}%` : names.hyphenation.OFF)}
-      {flag('personalPace', names.personalPace, names.personalPaceHint)}
       {flag('showHeader', names.showHeader, names.showHeaderHint)}
       {flag('showFooter', names.showFooter, names.showFooterHint)}
       {flag('autoHide', names.autoHide, names.autoHideHint)}
+      {document.fullscreenEnabled && flag('fullScreen', names.fullScreen, names.fullScreenHint)}
+      {forAll && pdf}
+      {title(names.ofControls)}
+      {choice(names.taps, Object.entries(names.tapZones).map(([taps, name]) => (
+        <button key={taps} type="button" class="quiet small" aria-pressed={settings.taps === taps} onClick={() => change({ taps: taps as ReaderSettings['taps'] })}>{name}</button>
+      )), names.tapsHint)}
+      {flag('slide', names.slide, names.slideHint)}
+      {sends.has('annotation') && flag('autoMark', names.autoMark, names.autoMarkHint)}
+      {flag('personalPace', names.personalPace, names.personalPaceHint)}
       {'wakeLock' in navigator && flag('keepAwake', names.keepAwake, names.keepAwakeHint)}
       {flag('letterKeys', names.letterKeys, names.letterKeysHint)}
       {changed && <button type="button" class="quiet" onClick={() => change(null)}>{names.reset}</button>}
     </div>
+  )
+}
+
+/** The same for all books, among the settings of the app. */
+export function ReadingSettings({ synced }: { synced: JsonRecord }) {
+  const [own, setOwn] = useState(() => stored(SettingsKey))
+  const settings = readerSettings(synced, own)
+  const colors = pageColors(settings.theme, useDark())
+  const fonts = useOwnFonts(useLibrary().store)
+  const change = (changes: Partial<ReaderSettings> | null) => {
+    const next = changes ? { ...stored(SettingsKey), ...changes } : {}
+    localStorage.setItem(SettingsKey, JSON.stringify(next))
+    setOwn(next)
+  }
+  return (
+    <>
+      <p class="hint">{text.appearance.readingHint}</p>
+      <p class="sample" style={{
+        background: colors.background, color: colors.ink, fontSize: `${settings.fontSize}%`, lineHeight: settings.lineHeight,
+        fontFamily: ownFamily(settings.font, fonts)?.css ?? Families[settings.font as BuiltInFont] ?? Families.SERIF,
+        textAlign: settings.align === 'BOOK' ? undefined : settings.align === 'JUSTIFIED' ? 'justify' : settings.align.toLowerCase(),
+        WebkitTextStroke: settings.bold ? '0.4px currentColor' : undefined, paddingInline: `${settings.margin}%`,
+      }}>{text.appearance.sample}</p>
+      <Style settings={settings} fixed={false} forBook={null} changed={Object.keys(own).length > 0} presets={readingPresets(synced)} change={change} />
+    </>
   )
 }

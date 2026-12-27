@@ -58,7 +58,9 @@ export function createInput(emit: (type: 'action' | 'externalLink', payload: unk
       // The engine reports a tap on a highlight from its own click listener, which may run after this one.
       const middle = across >= 1 / 3 && across <= 2 / 3
       setTimeout(() => {
-        if (!markTapped && !(middle && selected())) act(middle ? 'bars' : across < 1 / 3 ? 'left' : 'right')
+        if (markTapped || (middle && selected())) return
+        // The user may not want the sides to turn the page.
+        emit('action', middle ? 'bars' : { edge: across < 1 / 3 ? 'left' : 'right' })
       }, middle ? DoubleMillis : 0)
     })
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { actionOf, isLetterKey } from '../../src/reader/actions.ts'
+import { faceOf } from '../../src/fonts.ts'
 import { bookCss, pageColors, readerSettings, Themes } from '../../src/reader/style.ts'
 
 const luminance = (hex: string) => [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
@@ -34,6 +35,25 @@ test('the style of the book follows the settings', () => {
   assert.match(css({ fontSize: 140 }), /font-size:140%/)
   assert.match(css({ bookFonts: false }), /font-family:inherit/)
   assert.doesNotMatch(css({ bookFonts: true }), /font-family:inherit/)
+})
+
+test('a book is given the files of the chosen font, and never its name', () => {
+  const own = [{ family: "It's} mine", css: 'own-0', faces: [{ weight: '400', italic: false, url: 'blob:a' }, { weight: '700', italic: true, url: 'blob:b' }] }]
+  const css = (font: string) => bookCss(readerSettings({}, { font }), pageColors('PAPER', false), '/', own)
+  assert.match(css('LITERATA'), /url\('\/fonts\/Literata\.woff2'\).*font-family:'Literata', serif/)
+  assert.doesNotMatch(css('SERIF'), /Literata|'Own'/)
+  assert.match(css("own:It's} mine"), /url\('blob:a'\);font-weight:400;.*url\('blob:b'\);font-weight:700;font-style:italic.*font-family:'Own', 'Libron', serif/)
+  assert.doesNotMatch(css("own:It's} mine"), /mine/)
+  assert.match(css('own:Removed'), /font-family:'Libron', serif/)
+  assert.equal(readerSettings({}, { font: 'toString' }).font, 'SERIF')
+})
+
+test('the name of a font file says which face it is', () => {
+  for (const [file, family, weight, italic] of [
+    ['Bitter-Regular.ttf', 'Bitter', '400', false], ['Bitter-BoldItalic.ttf', 'Bitter', '700', true], ['Bitter Semi_Bold.otf', 'Bitter Semi', '700', false],
+    ['Source_Serif-SemiBold.woff2', 'Source Serif', '600', false], ['Literata-Italic-VariableFont_opsz,wght.ttf', 'Literata', '100 900', true],
+    ['Bitter[wght].ttf', 'Bitter', '100 900', false], ['OpenDyslexic.woff', 'OpenDyslexic', '400', false], ['Bold.ttf', 'Bold', '400', false],
+  ] as const) assert.deepEqual(faceOf(file), { family, weight, italic }, file)
 })
 
 test('keys with a modifier stay with the browser', () => {

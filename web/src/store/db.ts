@@ -1,13 +1,15 @@
 /**
- * Everything this browser keeps (DESIGN.md 5). All but the outbox is a copy of what is on GitHub: wiping it loses nothing.
- * All of it belongs to one repository, and every write names the one it is for. A sync that was still running when the
+ * Everything this browser keeps (DESIGN.md 5). All but the outbox and the user's own fonts is a copy of what is on GitHub:
+ * wiping it loses nothing. All but the fonts belongs to one repository, and every write names the one it is for. A sync that was still running when the
  * user disconnected or changed repository is then refused, instead of bringing the old data back.
  */
 import type { Bytes } from '../bytes.ts'
+import type { FontFile } from '../fonts.ts'
 import { keyOf, type Change } from '../sync/draft.ts'
 
-const Version = 3 // 1: meta, documents, files. 2: covers. 3: outbox
-const Stores = ['meta', 'documents', 'files', 'covers', 'outbox'] as const
+const Version = 4 // 1: meta, documents, files. 2: covers. 3: outbox. 4: fonts
+const OfRepository = ['meta', 'documents', 'files', 'covers', 'outbox'] as const
+const Stores = [...OfRepository, 'fonts'] as const
 type StoreName = typeof Stores[number]
 
 /** The version of the library that is on this device. */
@@ -68,9 +70,9 @@ export class Store {
 
   /** Makes [repository] the one this storage is for. What was kept for another is removed. */
   async useRepository(repository: string): Promise<void> {
-    await this.run(Stores, 'readwrite', async store => {
+    await this.run(OfRepository, 'readwrite', async store => {
       if (await result(store('meta').get('repository')) === repository) return
-      for (const name of Stores) store(name).clear()
+      for (const name of OfRepository) store(name).clear()
       store('meta').put(repository, 'repository')
     })
   }
@@ -210,6 +212,25 @@ export class Store {
 
   async putCover(repository: string, assetId: string, thumbnail: Bytes): Promise<void> {
     await this.write(repository, ['covers'], async store => void store('covers').put(thumbnail, assetId))
+  }
+
+  fonts(): Promise<FontFile[]> {
+    return this.run(['fonts'], 'readonly', store => result(store('fonts').getAll()))
+  }
+
+  /** Each takes the place of the same face of the same font. */
+  async putFonts(fonts: readonly FontFile[]): Promise<void> {
+    await this.run(['fonts'], 'readwrite', async store => {
+      for (const font of fonts) store('fonts').put(font, `${font.family}/${font.weight}/${font.italic}`)
+    })
+  }
+
+  async removeFont(family: string): Promise<void> {
+    await this.run(['fonts'], 'readwrite', async store => {
+      for (const key of await result(store('fonts').getAllKeys())) {
+        if ((key as string).startsWith(`${family}/`)) store('fonts').delete(key)
+      }
+    })
   }
 
   private write(repository: string, names: StoreName[], work: (store: (name: StoreName) => IDBObjectStore) => Promise<void>) {
