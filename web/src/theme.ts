@@ -65,7 +65,8 @@ export function appIcon(): AppColor {
   return AppColors.find(color => color === saved) ?? 'teal'
 }
 /** Drawn by scripts/icons.mjs. Teal is in index.html, and has no colour in its name. */
-export const iconFile = (color: AppColor, end = '.svg') => `${import.meta.env.BASE_URL}icon${color === 'teal' ? '' : `-${color}`}${end}`
+/** Not in a folder named icons: many Apache hosts serve their own pictures at that address. */
+export const iconFile = (color: AppColor, end = '.svg') => `${import.meta.env.BASE_URL}app-icons/icon${color === 'teal' ? '' : `-${color}`}${end}`
 /** A colour of style.css as it is now, for where styles do not reach. */
 export function shownColor(name: 'page' | 'ink' | 'soft-ink' | 'panel' | 'accent', scheme = ''): string {
   const probe = document.createElement('i')
@@ -97,7 +98,7 @@ export function applyTheme(): void {
 function applyIcon(): void {
   const icon = appIcon()
   const link = (rel: string, address: string) => document.querySelector(`link[rel=${rel}]`)?.setAttribute('href', address)
-  link('manifest', `${import.meta.env.BASE_URL}manifest${icon === 'teal' ? '' : `-${icon}`}.webmanifest`)
+  link('manifest', `${import.meta.env.BASE_URL}manifests/manifest${icon === 'teal' ? '' : `-${icon}`}.webmanifest`)
   link('icon', iconFile(icon))
   link('apple-touch-icon', iconFile(icon, '-180.png'))
 }

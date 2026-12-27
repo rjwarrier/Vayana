@@ -8,20 +8,20 @@ import { chromium } from '@playwright/test'
 
 const folder = new URL('../public/', import.meta.url)
 const read = path => readFileSync(new URL(path, folder), 'utf8')
-const icon = read('icon.svg')
-const manifest = read('manifest.webmanifest')
+const icon = read('app-icons/icon.svg')
+const manifest = read('manifests/manifest.webmanifest')
 const browser = await chromium.launch()
 const page = await browser.newPage()
 for (const [, color, rules] of read('../src/ui/style.css').matchAll(/^\[data-color=(\w+)\] \{([^}]*)\}/gm)) {
   const light = name => new RegExp(`--${name}: light-dark\\((#\\w+)`).exec(rules)[1]
   const drawn = icon.replaceAll('#006a60', light('accent'))
-  writeFileSync(new URL(`icon-${color}.svg`, folder), drawn)
-  writeFileSync(new URL(`manifest-${color}.webmanifest`, folder), manifest.replaceAll('icon-', `icon-${color}-`)
+  writeFileSync(new URL(`app-icons/icon-${color}.svg`, folder), drawn)
+  writeFileSync(new URL(`manifests/manifest-${color}.webmanifest`, folder), manifest.replaceAll('/icon-', `/icon-${color}-`)
     .replace('#006a60', light('accent')).replace('#f4fbf8', light('page')))
   await page.setContent(`<style>body { margin: 0 } svg { display: block; width: 100vw }</style>${drawn}`)
   for (const size of [180, 192, 512]) {
     await page.setViewportSize({ width: size, height: size })
-    await page.screenshot({ path: new URL(`icon-${color}-${size}.png`, folder).pathname.replace(/^\/(?=\w:)/, '') })
+    await page.screenshot({ path: new URL(`app-icons/icon-${color}-${size}.png`, folder).pathname.replace(/^\/(?=\w:)/, '') })
   }
 }
 await browser.close()

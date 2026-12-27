@@ -282,17 +282,22 @@ test('the icon of the installed app can be chosen, for one and the same app', as
     await expect(icon).toHaveAttribute('aria-pressed', 'true')
     await shell.goto('/')
     const color = await page.evaluate(() => localStorage.getItem('vayana.icon'))
-    await expect(shell.locator('link[rel=manifest]')).toHaveAttribute('href', color === 'teal' ? /manifest\.webmanifest$/ : `/manifest-${color}.webmanifest`)
+    await expect(shell.locator('link[rel=manifest]')).toHaveAttribute('href', color === 'teal' ? /manifests\/manifest\.webmanifest$/ : `/manifests/manifest-${color}.webmanifest`)
     const { url, data, errors, manifest } = await devtools.send('Page.getAppManifest') as any
     expect(errors).toEqual([])
     ids.add(manifest.id)
+    // The app is the folder above the one of its manifest.
+    const { start_url: start, scope } = JSON.parse(data)
+    expect([start, scope].map(path => new URL(path, url).pathname)).toEqual(['/', '/'])
     const links = await shell.locator('link[rel=icon], link[rel=apple-touch-icon]').evaluateAll(all => all.map(link => (link as HTMLLinkElement).href))
     for (const address of [...links, ...JSON.parse(data).icons.map(({ src }: { src: string }) => new URL(src, url).href)]) {
       expect((await shell.request.get(address)).ok(), address).toBe(true)
       pictures.add(address)
     }
   }
-  expect([ids.size, pictures.size]).toEqual([1, 7 * 4])
+  // The one it had before the manifests got a folder: another would be a second app beside the installed one.
+  expect([...ids]).toEqual([new URL('/', shell.url()).href])
+  expect(pictures.size).toBe(7 * 4)
   // The colours of the screens are another choice.
   await expect(page.locator('html')).toHaveAttribute('data-color', 'teal')
 })

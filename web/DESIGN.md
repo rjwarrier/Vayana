@@ -136,7 +136,7 @@ web/
   DESIGN.md  PLAN.md  README.md
   package.json  vite.config.ts  tsconfig.json
   index.html  reader.html
-  public/      manifest.webmanifest, icons, _headers
+  public/      app-icons/  manifests/  fonts/  engine/
   scripts/     copy-reader.mjs        copies the engine from reader/engine-web
   csp.ts       the headers of 4.4
   src/
@@ -506,7 +506,7 @@ At the top of every page are the time of the last sync, which `localStorage` kee
 
 The parts are Material 3's, in the colours of the app's scheme, all in `style.css` and `parts.tsx`: filled and tonal buttons that square off while pressed, chips with a tick, connected buttons (`Chips joined`) for a few short choices, switches for what takes effect at once and checkboxes for what belongs to a form or a list, outlined fields with the label in the line, a search bar, thick sliders, wavy progress for the few numbers that matter most (`Progress wavy`), and a floating button for adding books. The colour themes (`data-color` in `style.css`, chosen in the settings) are only on the web, since the app takes the colours of the phone's wallpaper; each keeps the lightness of the teal scheme, in light and in dark. State layers replace ripples, and nothing moves with reduced motion.
 
-The icon of the installed app comes in the same seven colours (`vayana.icon`, chosen apart from the colour of the screens). Each has its own manifest and pictures in `public/`, drawn by `scripts/icons.mjs`, all with one `id`, so they are one app. `theme.ts` points `index.html` at the chosen one. Chrome 144 and later offer the new icon to an app that is already installed when its address changes; iOS keeps the one it was added with.
+The icon of the installed app comes in the same seven colours (`vayana.icon`, chosen apart from the colour of the screens). Each has its own manifest in `public/manifests/` and pictures in `public/app-icons/` (many Apache hosts keep `/icons/` for themselves), drawn by `scripts/icons.mjs`, all with one `id`, so they are one app. `theme.ts` points `index.html` at the chosen one. Chrome 144 and later offer the new icon to an app that is already installed when its address changes; iOS keeps the one it was added with.
 
 The letters of the app (`vayana.font`), their size, the words of the menu and the form of dates are chosen under "Appearance" and stay in this browser. Dates start as they are on Android; the letters start as those of the device.
 
