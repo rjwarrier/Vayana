@@ -431,7 +431,8 @@ a:hover .words b { text-decoration: underline; }
 .desk-card > .cover { flex: none; align-self: start; width: 5.5rem; }
 .desk-card > .cover:not(:has(img)) { padding: .5rem; }
 .desk-words { flex: 1; display: flex; flex-direction: column; align-items: start; gap: .25rem; }
-.desk-words h3 { margin: 0; padding-inline-end: 2.25rem; overflow-wrap: anywhere; }
+.desk-words h3 { margin: 0; padding-inline-end: 2.25rem; }
+.desk-words :is(h3, .hint) { overflow-wrap: anywhere; }
 .desk-words p { margin: 0; }
 .desk-words .progress { width: 100%; margin: .25rem 0 .5rem; }
 .desk-words .main { margin: auto 0 0; }

@@ -173,7 +173,8 @@ export class ReaderHost {
     start: cfi => this.request(id => this.engine.startSpeech(id, cfi)) as unknown as Promise<Chunk>,
     next: () => this.request(id => this.engine.nextSpeechChunk(id)) as unknown as Promise<Chunk>,
     mark: (id, start, end) => void this.engine.markSpeech(id, start, end),
-    stop: () => this.engine.stopSpeech(),
+    // Leaving the book takes its frame off the page before anything here is told.
+    stop: () => this.frame.contentWindow?.VayanaReader.stopSpeech(),
   }
 
   close(): void {

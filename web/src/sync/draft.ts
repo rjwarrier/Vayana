@@ -6,6 +6,7 @@ import { detailIn, finishThreshold, type DetailField } from '../library/books.ts
 import { lookupGrave } from '../library/lookups.ts'
 import { offlineFields, OfflineFormats, withFormat, type OfflineState } from '../library/offline.ts'
 import type { AssetReference } from '../crypto/envelope.ts'
+import { resetMark, settleBook } from './graves.ts'
 import { overlayProgress, progressStamp, readNextStamp } from './overlay.ts'
 import { SliceKinds, isRecord, type JsonRecord, type Manifest, type Parts } from './snapshot.ts'
 
@@ -137,22 +138,35 @@ export class Draft {
     if (this.find('books', id)) return id
     const hash = this.find('bookAliases', id)?.fileHash
     if (!hash) return id
-    const target = bookWithFile(this.list('books'), hash)
+    const target = this.withFile(hash)
     return target ? String(target.syncId) : id
   }
 
   /** A copy of a live book with its reading position laid over it, or null when it is gone or has another file now. */
   book(id: string, hash?: string): JsonRecord | null {
     const record = this.find('books', this.bookId(id))
-    if (!record || record.isDeleted === true || (hash !== undefined && record.fileHash !== hash)) return null
+    if (!record || (hash !== undefined && record.fileHash !== hash)) return null
     const book = { ...record }
     overlayProgress([book], this.list('readingProgress').filter(entry => isRecord(entry) && entry.fileHash === book.fileHash))
-    return book
+    const settled = settleBook(book, this.deletedAt)
+    return settled?.isDeleted === true ? null : settled
   }
+
+  /** The live book with this file. */
+  withFile(hash: unknown): JsonRecord | undefined {
+    return this.list('books').find(book => isRecord(book) && book.fileHash === hash && !this.isGone(book))
+  }
+
+  private isGone(book: JsonRecord): boolean {
+    const settled = settleBook(book, this.deletedAt)
+    return !settled || settled.isDeleted === true
+  }
+
+  readonly deletedAt = (mark: string): number => time(this.find('tombstones', mark)?.deletedAt)
 
   /** When the reading statistics of a book were last cleared. What was read before that does not come back. */
   resetAt(bookId: unknown): number {
-    return time(this.find('tombstones', `reading_progress_reset:reset:${bookId}`)?.deletedAt)
+    return this.deletedAt(resetMark(bookId))
   }
 
   checkClock(stamp: number): void {
@@ -321,7 +335,8 @@ function applyDetail(draft: Draft, { at, book: id, field, from, to }: Of<'detail
 /** What softDelete and restore of BookRepositoryImpl.kt do. A book that was deleted for good stays gone. */
 function applyDeletion(draft: Draft, { at, book: id, deleted }: Of<'deletion'>): void {
   const book = draft.find('books', draft.bookId(id))
-  if (!book || (book.isDeleted === true) === deleted || draft.find('tombstones', `book_purge:purge:${book.syncId}`)) return
+  const settled = book && settleBook(book, draft.deletedAt)
+  if (!settled || (settled.isDeleted === true) === deleted) return
   const grave = `book:${book.syncId}`
   const decidedAt = Math.max(time(book.deletionUpdatedAt), time(draft.find('tombstones', grave)?.deletedAt))
   draft.checkClock(decidedAt)
@@ -372,12 +387,10 @@ const setBlobs = (draft: Draft, blobs: Record<string, string>) => {
 
 /** Not when it was sent before, or when another device added the same file in the meantime. */
 function applyBook(draft: Draft, { record, blobs }: Of<'book'>): void {
-  if (draft.find('books', String(record.syncId)) || bookWithFile(draft.list('books'), record.fileHash)) return
+  if (draft.find('books', String(record.syncId)) || draft.withFile(record.fileHash)) return
   draft.put('books', record)
   setBlobs(draft, blobs)
 }
-export const bookWithFile = (books: readonly JsonRecord[], hash: unknown) =>
-  books.find(book => isRecord(book) && book.fileHash === hash && book.isDeleted !== true)
 
 /** What updateCover of BookRepositoryImpl.kt does. A phone takes any cover that is not the one it has. */
 function applyCover(draft: Draft, { at, book: id, asset, blobs }: Of<'cover'>): void {

@@ -149,7 +149,7 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
                   <tr key={session.id}>
                     <td>{day(session.startedAt)}</td>
                     <td>{text.duration(session.seconds)}</td>
-                    <td>{session.device || words.unknownDevice}</td>
+                    <td class="long">{session.device || words.unknownDevice}</td>
                     {editable && <td><DeleteSession book={book} session={session} /></td>}
                   </tr>
                 ))}

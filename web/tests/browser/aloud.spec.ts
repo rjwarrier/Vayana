@@ -93,3 +93,16 @@ test('says so when there is no voice for the language', async ({ context }) => {
   await bar(page).getByRole('button', { name: 'Close' }).click()
   await expect(bar(page)).toHaveCount(0)
 })
+
+test('leaving the book while it is read stops the voice without an error', async ({ context }) => {
+  const page = await read(context, [['Here', 'en-US', true]])
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await start(page)
+  await expect.poll(() => said(page)).toEqual(['First sentence.'])
+  await page.evaluate(() => { location.hash = '/books' })
+  await expect(page.getByRole('heading', { level: 1, name: 'Books' })).toBeVisible()
+  await expect(page.locator('iframe')).toHaveCount(0)
+  await finish(page)
+  expect([await said(page), errors]).toEqual([['First sentence.'], []])
+})

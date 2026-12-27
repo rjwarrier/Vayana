@@ -95,7 +95,7 @@ function Time({ period }: { period: Period }) {
           <table>
             <thead><tr><th scope="col">{words.book}</th><th scope="col">{words.time}</th></tr></thead>
             <tbody>{stats.books.map(({ book, seconds }) => (
-              <tr key={book.id}><td><a href={bookLink(book.id)}>{book.title || text.book.untitled}</a></td><td>{text.duration(seconds)}</td></tr>
+              <tr key={book.id}><td class="long"><a href={bookLink(book.id)}>{book.title || text.book.untitled}</a></td><td>{text.duration(seconds)}</td></tr>
             ))}</tbody>
           </table>
         </>
@@ -106,7 +106,7 @@ function Time({ period }: { period: Period }) {
           <table>
             <thead><tr><th scope="col">{text.book.device}</th><th scope="col">{words.time}</th></tr></thead>
             <tbody>
-              {stats.devices.map(({ name, seconds }) => <tr key={name}><td>{name}</td><td>{text.duration(seconds)}</td></tr>)}
+              {stats.devices.map(({ name, seconds }) => <tr key={name}><td class="long">{name}</td><td>{text.duration(seconds)}</td></tr>)}
               {stats.unnamed > 0 && <tr><td>{text.book.unknownDevice}</td><td>{text.duration(stats.unnamed)}</td></tr>}
             </tbody>
           </table>

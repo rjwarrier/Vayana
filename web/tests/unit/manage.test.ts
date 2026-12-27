@@ -125,3 +125,28 @@ test('changes of every kind to a library with records of every kind leave all ot
     fake.stop()
   }
 })
+
+test('a phone that only sent the mark of a deletion', () => {
+  const mark = (entityType: string, syncId: string, deletedAt: number) => ({ syncId, entityType, deletedAt })
+  const read = { ...Book, isDeleted: false, lastReadAt: 900, startedReadingAt: 800, totalReadingSeconds: 600, readingPercent: 0.5, readingDisposition: 'READING' }
+  const session = { syncId: 's', bookSyncId: 'b', startedAt: 850, endedAt: 900, durationSeconds: 50 }
+  const shown = (book: JsonRecord, ...tombstones: JsonRecord[]) =>
+    assembleSnapshot({ document: { books: [book], readingSessions: [session], tombstones }, paths: new Map() } as unknown as Manifest, new Map())
+  // To Recently deleted, unless it was restored after that.
+  assert.deepEqual(shown(read, mark('book', 'b', 2000)).books, [{ ...read, isDeleted: true, deletionUpdatedAt: 2000, updatedAt: 2000 }])
+  assert.equal(shown({ ...read, deletionUpdatedAt: 2001 }, mark('book', 'b', 2000)).books[0]!.isDeleted, false)
+  assert.deepEqual(shown(read, mark('book', 'b', 2000), mark('book_purge', 'purge:b', 2000)).books, [])
+  assert.deepEqual(shown(read, mark('reading_session', 's', 2000)).readingSessions, [])
+  // Cleared statistics: what was read later stays.
+  const cleared = shown(read, mark('reading_progress_reset', 'reset:b', 900))
+  assert.deepEqual([cleared.books, cleared.readingSessions], [[{ ...Book, isDeleted: false, totalReadingSeconds: 0, readingPercent: 0, readingDisposition: 'ACTIVE' }], []])
+  assert.equal(shown(read, mark('reading_progress_reset', 'reset:b', 860)).books[0]!.totalReadingSeconds, 600)
+
+  // It can be restored here, the same file can be added again, and nothing else is written about it.
+  const lists = { books: [Book], tombstones: [mark('book', 'b', 2000)] }
+  const back = apply(lists, { kind: 'deletion', at: 3000, book: 'b', deleted: false })
+  assert.deepEqual([back.books, back.tombstones], [[{ ...Book, isDeleted: false, deletionUpdatedAt: 3000, updatedAt: 3000 }], []])
+  assert.deepEqual(apply(lists, { kind: 'deletion', at: 3000, book: 'b', deleted: true }).touched, [])
+  assert.deepEqual(apply(lists, { kind: 'rating', at: 3000, book: 'b', rating: 4 }).touched, [])
+  assert.equal(apply(lists, { kind: 'book', at: 3000, book: 'c', record: { syncId: 'c', fileHash: 'hash-b' }, blobs: {} }).books!.length, 2)
+})

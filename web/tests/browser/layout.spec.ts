@@ -143,3 +143,17 @@ test('a menu of the desk stays open while the window changes its shape', async (
   // On a phone it is at the bottom.
   await expect.poll(async () => { const box = (await menu.boundingBox())!; return Math.round(box.y + box.height) }).toBe(800)
 })
+
+test('a very long word does not make a narrow screen scroll sideways', async ({ context }) => {
+  const long = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft'
+  const now = Date.now()
+  await publish(fake, 'books', { books: [{ syncId: 'l', fileHash: 'l', title: long, author: long, format: 'EPUB', createdAt: 1, updatedAt: 1, readingDisposition: 'READING', totalReadingSeconds: 900 }] })
+  await publish(fake, 'reading-sessions', { readingSessions: [{ syncId: 's', bookSyncId: 'l', startedAt: now - 700_000, endedAt: now, durationSeconds: 700, deviceName: long }] })
+  const page = await openLibrary(context, port)
+  await page.setViewportSize({ width: 320, height: 640 })
+  for (const path of ['/', '/statistics', '/book/l']) {
+    await to(page, path)
+    await expect(page.getByText(long).first()).toBeAttached()
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), path).toBe(320)
+  }
+})

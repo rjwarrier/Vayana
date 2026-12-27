@@ -3,6 +3,7 @@
  * came in: a field this app does not know must survive when the record is published again.
  */
 import { MaxSliceBytes } from './zip.ts'
+import { isSessionGone, settleBook } from './graves.ts'
 import { overlayProgress } from './overlay.ts'
 
 export type JsonRecord = Record<string, unknown>
@@ -107,7 +108,7 @@ export function parseParts(manifest: Manifest, sliceTexts: ReadonlyMap<string, s
   }))
 }
 
-/** Every record of the library, with the reading positions laid over the books. The records in [parts] stay as they are. */
+/** Every record of the library, with the reading positions laid over the books and without what was deleted. The records in [parts] stay as they are. */
 export function assembleSnapshot(manifest: Manifest, parts: Parts): Snapshot {
   const snapshot = {} as Snapshot
   const append = (array: RecordArray, records: unknown) => {
@@ -129,5 +130,9 @@ export function assembleSnapshot(manifest: Manifest, parts: Parts): Snapshot {
   }
   snapshot.books = snapshot.books.map(book => ({ ...book }))
   overlayProgress(snapshot.books, progress)
+  const marks = new Map(snapshot.tombstones.map(({ entityType, syncId, deletedAt }) => [`${entityType}:${syncId}`, Number(deletedAt) || 0]))
+  const deletedAt = (mark: string) => marks.get(mark) ?? 0
+  snapshot.books = snapshot.books.map(book => settleBook(book, deletedAt)).filter(book => book !== null)
+  snapshot.readingSessions = snapshot.readingSessions.filter(session => !isSessionGone(session, deletedAt))
   return snapshot
 }
