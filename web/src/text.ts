@@ -215,7 +215,9 @@ export const text = {
     series: 'Series', taglineName: 'Tagline', watermark: 'vayana', tagline: 'read, undisturbed',
     shareImage: 'Share image', saveImage: 'Save image', shareText: 'Share text', copyText: 'Copy text', copied: 'Copied.', saved: 'Saved.',
   },
-  theme: { title: 'Theme', hint: 'Choose how the app handles light and dark mode.', modes: { system: 'System', light: 'Light', dark: 'Dark', amoled: 'Amoled' } },
+  theme: { title: 'Theme', hint: 'Choose how the app handles light and dark mode.', modes: { system: 'System', light: 'Light', dark: 'Dark', amoled: 'Amoled' },
+    color: 'Colour', colorHint: 'Each colour has a light and a dark version.',
+    colors: { teal: 'Teal', blue: 'Blue', violet: 'Violet', rose: 'Rose', amber: 'Amber', green: 'Green', graphite: 'Graphite' } },
   find: {
     title: 'Search', label: 'Search books, notes, highlights', link: 'Search notes and inside books too', phrase: 'Use double quotes to search for an exact phrase.',
     show: 'Show', all: 'All (%1$d)', books: 'Books (%1$d)', notes: 'Notes (%1$d)', inside: 'Book contents',

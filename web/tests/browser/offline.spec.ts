@@ -55,7 +55,7 @@ async function connect(): Promise<Page> {
 const go = (page: Page, hash: string) => page.evaluate(hash => { location.hash = hash }, hash)
 
 test('kept books open with the network off, after a restart', async ({ playwright, browserName }) => {
-  test.setTimeout(60_000)
+  test.setTimeout(100_000)
   const chapter = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body><p>Read on the train.</p></body></html>'
   await publish(fake, 'books', { books: [
     { syncId: 'e', title: 'Kept', format: 'EPUB', createdAt: 1, fileAsset: await upload(fake, epub(['one.xhtml'], { 'one.xhtml': chapter })) },
@@ -68,7 +68,8 @@ test('kept books open with the network off, after a restart', async ({ playwrigh
   for (const id of ['e', 'p', 'h']) {
     await go(page, `#/book/${id}`)
     await page.getByRole('button', { name: 'Keep offline' }).click()
-    await expect(page.getByText('In this browser, also without a network.')).toBeVisible({ timeout: 15_000 })
+    // With a PDF come the 188 files of its reader, which take a while on a busy computer.
+    await expect(page.getByText('In this browser, also without a network.')).toBeVisible({ timeout: 45_000 })
   }
   await go(page, '#/books')
   const states = () => page.locator('.covers .file-state').evaluateAll(all => all.map(state => `${state.closest('a')!.querySelector('b')!.textContent}: ${state.textContent}`).sort())

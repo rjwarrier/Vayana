@@ -134,3 +134,10 @@ test('damaged records do not break the list', () => {
   const broken = toBook({ syncId: 'x', title: 5, tagsCsv: {}, readingPercent: 'half', coverAsset: 'no', rating: 99, lastReadAt: -1 })
   assert.deepEqual([broken.title, broken.tags, broken.percent, broken.cover, broken.rating, broken.lastReadAt], ['', [], 0, null, 5, 0])
 })
+
+test('a book deleted for good is not among the recently deleted', async () => {
+  const sample = JSON.parse(await readFile(new URL('../golden/library/expected.json', import.meta.url), 'utf8'))
+  const gone = { title: 'x', isDeleted: true, deletionUpdatedAt: 5 }
+  const snapshot = { ...sample, books: [{ syncId: 'a', ...gone }, { syncId: 'b', ...gone }], tombstones: [{ syncId: 'purge:a', entityType: 'book_purge', deletedAt: 5 }] }
+  assert.deepEqual(viewLibrary({ snapshot, settings: {} }).deleted.map(({ book }) => book.id), ['b'])
+})

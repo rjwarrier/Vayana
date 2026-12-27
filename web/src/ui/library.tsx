@@ -16,7 +16,7 @@ import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
 import { language, Languages, setLanguage } from '../language.ts'
 import { text } from '../text.ts'
-import { appTheme, setTheme, type AppTheme } from '../theme.ts'
+import { AppColors, setColor, setTheme, useTheme, type AppTheme } from '../theme.ts'
 import { About } from './about.tsx'
 import { AddOfflinePage, AddPage } from './add.tsx'
 import { BookPage } from './book.tsx'
@@ -334,10 +334,11 @@ interface ConnectionProps {
 
 /** The list of settings and one group of them: side by side, or one after the other. */
 function SettingsPage({ section, twoPanes, ...connection }: ConnectionProps & { section: string | undefined; twoPanes: boolean }) {
+  const [theme, color] = useTheme()
   const groups: Record<string, [title: string, hint: string, page: ComponentChildren]> = {
     connection: [text.settings.connection, lastSync(connection.sync), <Connection {...connection} />],
     sync: [text.autoSync.title, text.autoSync.every(connection.sync.minutes), <AutoSync sync={connection.sync} />],
-    theme: [text.theme.title, text.theme.modes[appTheme()], <Theme />],
+    theme: [text.theme.title, `${text.theme.modes[theme]} · ${text.theme.colors[color]}`, <Theme />],
     language: [text.language.title, Languages[language()]!, <Language />],
     dictionary: [text.dictionary.setting, '', <Dictionary />],
     storage: [text.storage.title, '', <Storage />],
@@ -438,14 +439,18 @@ function Dictionary() {
 
 function Theme() {
   const words = text.theme
-  const [theme, choose] = useState(appTheme)
+  const [theme, color] = useTheme()
   return (
     <>
       <p class="hint">{words.hint}</p>
-      <Chips joined label={words.title} value={theme} options={Object.entries(words.modes)} onChange={mode => {
-        setTheme(mode as AppTheme)
-        choose(mode as AppTheme)
-      }} />
+      <Chips joined label={words.title} value={theme} options={Object.entries(words.modes)} onChange={mode => setTheme(mode as AppTheme)} />
+      <h2 id="colors" class="colors-title">{words.color}</h2>
+      <p class="hint">{words.colorHint}</p>
+      <div class="palettes" role="group" aria-labelledby="colors">
+        {AppColors.map(one => (
+          <button key={one} type="button" aria-pressed={color === one} onClick={() => setColor(one)}><span class="palette" data-color={one} aria-hidden="true"><i /><i /></span>{words.colors[one]}</button>
+        ))}
+      </div>
     </>
   )
 }

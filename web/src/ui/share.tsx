@@ -1,7 +1,7 @@
 /** A passage as a picture, like the quote card of Android (QuoteShareCard.kt). It is drawn here and sent nowhere. */
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Book } from '../library/books.ts'
-import { isDark } from '../theme.ts'
+import { shownColor } from '../theme.ts'
 import { text } from '../text.ts'
 import { useLibrary } from './books.tsx'
 import { Chips, Problem, saveBlob, Status, useWork } from './parts.tsx'
@@ -16,7 +16,7 @@ const Palettes = {
   PAPER: ['#f7f1e6', '#231f1a', '#6b7280', '#4a7041'], SEPIA: ['#eed3a3', '#2b2115', '#8a5a2b', '#8a5a2b'], ROSE: ['#f7e8ea', '#2b181d', '#6b7280', '#9c3d54'],
   FOREST: ['#2a3f23', '#f5f0e8', '#c8dcc3', '#6f9a64'], MIDNIGHT: ['#131c27', '#f8f4ec', '#8a9bb0', '#5de8e0'], INK: ['#080d13', '#ffffff', '#8a9bb0', '#e8e0d0'],
 } as const
-const appColors = () => isDark() ? ['#0e1513', '#dde4e1', '#bec9c5', '#82d5c9'] as const : ['#f4fbf8', '#161d1b', '#3f4946', '#006a60'] as const
+const appColors = () => [shownColor('page'), shownColor('ink'), shownColor('soft-ink'), shownColor('accent')] as const
 
 interface Look {
   layout: 'CLASSIC' | 'CENTERED' | 'MINIMAL' | 'BACKDROP'; shape: keyof typeof Heights; palette: keyof typeof Palettes | 'APP'; font: keyof typeof Fonts

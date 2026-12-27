@@ -81,5 +81,5 @@ test('Read next leaves out what is being read, and the settings of the phone cou
 })
 
 test('a graph has a few lines at round minutes', () => {
-  assert.deepEqual([1, 20, 118, 150, 1440].map(gridMinutes), [[0], [0, 5, 10, 15, 20], [0, 30, 60, 90], [0, 60, 120], [0, 480, 960, 1440]])
+  assert.deepEqual([1, 20, 118, 120, 150, 1440].map(gridMinutes), [[0], [0, 5, 10, 15, 20], [0, 30, 60, 90], [0, 60, 120], [0, 60, 120], [0, 480, 960, 1440]])
 })

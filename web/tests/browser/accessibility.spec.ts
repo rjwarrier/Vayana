@@ -101,6 +101,15 @@ for (const scheme of ['light', 'dark'] as const) {
         expect(await faults(page), `${path} at ${width}`).toEqual([])
       }
     }
+    for (const color of ['blue', 'violet', 'rose', 'amber', 'green', 'graphite']) {
+      await page.evaluate(color => { document.documentElement.dataset.color = color }, color)
+      for (const path of ['/', '/books', '/book/b', '/statistics', '/settings/theme']) {
+        await page.evaluate(path => { location.hash = path }, path)
+        await expect(page.locator('h1')).toBeFocused()
+        expect(await faults(page), `${path} in ${color}`).toEqual([])
+      }
+    }
+    await page.evaluate(() => { document.documentElement.dataset.color = 'teal' })
     await page.evaluate(() => { location.hash = '/words' })
     await page.getByRole('button', { name: 'Show the definition' }).click()
     expect(await faults(page), 'a word').toEqual([])

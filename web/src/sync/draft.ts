@@ -321,7 +321,7 @@ function applyDetail(draft: Draft, { at, book: id, field, from, to }: Of<'detail
 /** What softDelete and restore of BookRepositoryImpl.kt do. A book that was deleted for good stays gone. */
 function applyDeletion(draft: Draft, { at, book: id, deleted }: Of<'deletion'>): void {
   const book = draft.find('books', draft.bookId(id))
-  if (!book || (book.isDeleted === true) === deleted || draft.find('tombstones', `book_purge:book_purge:${book.syncId}`)) return
+  if (!book || (book.isDeleted === true) === deleted || draft.find('tombstones', `book_purge:purge:${book.syncId}`)) return
   const grave = `book:${book.syncId}`
   const decidedAt = Math.max(time(book.deletionUpdatedAt), time(draft.find('tombstones', grave)?.deletedAt))
   draft.checkClock(decidedAt)

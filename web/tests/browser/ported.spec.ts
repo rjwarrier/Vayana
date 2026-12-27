@@ -104,7 +104,7 @@ test('a selected passage can be translated, searched for and made a picture', as
   await expect(card).toHaveJSProperty('height', 1920)
   const ground = () => card.evaluate(canvas => [...(canvas as HTMLCanvasElement).getContext('2d')!.getImageData(5, 5, 1, 1).data].slice(0, 3))
   await press(page, 'Paper')
-  expect(await ground()).toEqual([0xf7, 0xf1, 0xe6])
+  await expect.poll(ground).toEqual([0xf7, 0xf1, 0xe6])
   const saved = page.waitForEvent('download')
   await press(page, 'Save image')
   expect((await saved).suggestedFilename()).toBe('quote.png')
@@ -236,6 +236,24 @@ test('the theme is chosen at once and kept', async ({ context }) => {
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+})
+
+test('a colour has a light and a dark version, and is kept', async ({ context }) => {
+  const page = await library(context, [base])
+  await to(page, '/settings/theme')
+  const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  // As index.html has it.
+  await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', '<meta name="theme-color">'))
+  await press(page, 'Violet')
+  await press(page, 'Light')
+  expect(await ground()).toBe('rgb(250, 248, 255)')
+  await press(page, 'Dark')
+  expect(await ground()).toBe('rgb(21, 18, 25)')
+  await expect(page.locator('meta[name=theme-color]').first()).toHaveAttribute('content', 'rgb(33, 30, 37)')
+  await press(page, 'Amoled')
+  expect(await ground()).toBe('rgb(0, 0, 0)')
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-color', 'violet')
 })
 
 test('a chosen theme does not follow the device, and System does', async ({ context }) => {

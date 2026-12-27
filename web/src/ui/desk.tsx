@@ -24,6 +24,9 @@ const Choices = 30
 const minutesOf = ({ seconds }: DeskDay) => Math.floor(seconds / 60)
 const titleOf = (book: Book) => book.title || text.book.untitled
 
+/** Short enough for the edge of the card. */
+const hours = new Intl.NumberFormat([], { style: 'unit', unit: 'hour', unitDisplay: 'narrow' })
+
 /** One set of numbers, three pictures of it. */
 function Week({ days, goal }: { days: DeskDay[]; goal: number }) {
   const [chart, setChart] = useState(() => Charts.find(name => name === localStorage.getItem(ChartKey)) ?? 'line')
@@ -38,6 +41,7 @@ function Week({ days, goal }: { days: DeskDay[]; goal: number }) {
     const { seconds } = days[index]!
     return chart === 'line' && height(seconds) > 14 && [days[index - 1], days[index + 1]].every(near => !near || near.seconds > seconds)
   }
+  const grid = gridMinutes(most / 60)
   const nameOf = ({ date }: DeskDay, index: number) => index === 6 ? text.home.today : date.toLocaleDateString([], { weekday: 'short' })
   return (
     <div class="week">
@@ -49,8 +53,8 @@ function Week({ days, goal }: { days: DeskDay[]; goal: number }) {
         }}><span class="unseen">{words.switchChart}: </span>{words.charts[chart]} <span aria-hidden="true">⇄</span></button>
       </div>
       <div class={`plot ${chart}`}>
-        {chart !== 'heatmap' && gridMinutes(most / 60).map(minutes =>
-          <span key={minutes} class="grid-line" style={{ '--at': height(minutes * 60) / 100 }} aria-hidden="true"><span>{minutes}</span></span>)}
+        {chart !== 'heatmap' && grid.map(minutes =>
+          <span key={minutes} class="grid-line" style={{ '--at': height(minutes * 60) / 100 }} aria-hidden="true"><span>{minutes && grid[1]! >= 60 ? hours.format(minutes / 60) : minutes}</span></span>)}
         {chart !== 'heatmap' && goal > 0 && <span class="goal-line" style={{ '--at': height(goal * 60) / 100 }} />}
         {chart !== 'heatmap' && total > 0 && <span class="average-line" style={{ '--at': height(total / 7) / 100 }} />}
         {chart === 'line' && (

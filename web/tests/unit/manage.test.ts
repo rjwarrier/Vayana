@@ -68,7 +68,7 @@ test('deleting and restoring a book', () => {
   assert.deepEqual([back.books, back.tombstones], [[{ ...Book, isDeleted: false, deletionUpdatedAt: 3000, updatedAt: 3000 }], []])
   assert.deepEqual(apply(gone, move(1500, false)).touched, []) // deleted again later, elsewhere
   assert.deepEqual(apply(back, move(2500, true)).touched, [])
-  assert.deepEqual(apply({ ...gone, tombstones: [{ syncId: 'book_purge:b', entityType: 'book_purge', deletedAt: 2000 }] }, move(3000, false)).touched, [])
+  assert.deepEqual(apply({ ...gone, tombstones: [{ syncId: 'purge:b', entityType: 'book_purge', deletedAt: 2000 }] }, move(3000, false)).touched, [])
 })
 
 test('shelves and the books on them', () => {

@@ -13,9 +13,9 @@ function secondsWithin({ startedAt, endedAt, seconds, intervals }: ReadingSessio
   return endedAt <= startedAt ? 0 : Math.floor(seconds * overlap(startedAt, endedAt) / (endedAt - startedAt))
 }
 
-/** The minutes at which a graph up to [most] minutes gets its lines: round ones, and never more than five. */
+/** The minutes at which a graph up to [most] minutes gets its lines: round ones, never more than five, and whole hours from two hours on. */
 export function gridMinutes(most: number): number[] {
-  const step = [5, 10, 15, 20, 30, 60, 120, 240, 480].find(step => most / step < 5)!
+  const step = [5, 10, 15, 20, 30, 60, 120, 240, 480].find(step => most / step < 5 && (step >= 60 || most < 120))!
   return Array.from({ length: Math.floor(most / step) + 1 }, (_, index) => index * step)
 }
 

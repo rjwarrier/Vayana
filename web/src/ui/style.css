@@ -1,6 +1,6 @@
 /* The colours of the Android app's light and dark schemes (core/designsystem Palette.kt). */
-:root {
-  color-scheme: light dark;
+:root { color-scheme: light dark; }
+:root, [data-color=teal] {
   --page: light-dark(#f4fbf8, #0e1513);
   --ink: light-dark(#161d1b, #dde4e1);
   --soft-ink: light-dark(#3f4946, #bec9c5);
@@ -12,10 +12,56 @@
   --on-chosen: light-dark(#05201c, #cce8e1);
   --raised-accent: light-dark(#9ef2e5, #005047);
   --on-raised-accent: light-dark(#00201c, #9ef2e5);
+  /* On the coloured pages of the reader, and on the dark ground of a message. */
+  --deep-accent: light-dark(#004d45, #82d5c9);
+  --inverse-accent: light-dark(#82d5c9, #006a60);
   --bad: light-dark(#b3261e, #f2b8b5);
   --on-bad: light-dark(#fff, #601410);
   --bad-panel: light-dark(#f9dedc, #8c1d18);
   --on-bad-panel: light-dark(#410e0b, #f9dedc);
+}
+/* The other colours to choose from. Every one is as light as its teal counterpart, so they are read equally well. */
+[data-color=blue] {
+  --page: light-dark(#f6faff, #0f141a); --ink: light-dark(#171c22, #dee3ea); --soft-ink: light-dark(#414750, #c0c7d1);
+  --panel: light-dark(#e9eef4, #1b2026); --line: light-dark(#717780, #8b919a); --accent: light-dark(#285fa1, #a0c9fe);
+  --on-accent: light-dark(#fff, #163152); --chosen: light-dark(#d1e4fc, #39485b); --on-chosen: light-dark(#0e1c2f, #d1e4fc);
+  --raised-accent: light-dark(#d0e5ff, #1c477b); --on-raised-accent: light-dark(#071c35, #d0e5ff); --deep-accent: light-dark(#1b4477, #a0c9fe);
+  --inverse-accent: light-dark(#a0c9fe, #285fa1);
+}
+[data-color=violet] {
+  --page: light-dark(#faf8ff, #151219); --ink: light-dark(#1d1a21, #e4e1e9); --soft-ink: light-dark(#49454f, #c8c5d0);
+  --panel: light-dark(#efedf3, #211e25); --line: light-dark(#787580, #928f9a); --accent: light-dark(#6e4ca1, #d2bbfe);
+  --on-accent: light-dark(#fff, #37294f); --chosen: light-dark(#e7defa, #4a4359); --on-chosen: light-dark(#20182e, #e7defa);
+  --raised-accent: light-dark(#e8deff, #53397c); --on-raised-accent: light-dark(#221535, #e8deff); --deep-accent: light-dark(#503677, #d2bbfe);
+  --inverse-accent: light-dark(#d2bbfe, #6e4ca1);
+}
+[data-color=rose] {
+  --page: light-dark(#fff8f9, #1a1113); --ink: light-dark(#22191b, #eae0e2); --soft-ink: light-dark(#504447, #d1c3c6);
+  --panel: light-dark(#f4eced, #261d1f); --line: light-dark(#807477, #9a8e91); --accent: light-dark(#9a3f5d, #ffb0c5);
+  --on-accent: light-dark(#fff, #4e222f); --chosen: light-dark(#fbdae2, #5a3f46); --on-chosen: light-dark(#2d141c, #fbdae2);
+  --raised-accent: light-dark(#ffd9e2, #762e46); --on-raised-accent: light-dark(#320f1b, #ffd9e2); --deep-accent: light-dark(#712c43, #ffb0c5);
+  --inverse-accent: light-dark(#ffb0c5, #9a3f5d);
+}
+[data-color=amber] {
+  --page: light-dark(#fff8f3, #18120e); --ink: light-dark(#201a15, #e8e1dc); --soft-ink: light-dark(#4e453e, #cfc5bd);
+  --panel: light-dark(#f2ede8, #241e19); --line: light-dark(#7e756e, #988f88); --accent: light-dark(#885118, #f7ba84);
+  --on-accent: light-dark(#fff, #482807); --chosen: light-dark(#f6deca, #564333); --on-chosen: light-dark(#2a1807, #f6deca);
+  --raised-accent: light-dark(#feddc0, #673c0f); --on-raised-accent: light-dark(#2b1603, #feddc0); --deep-accent: light-dark(#633a0e, #f7ba84);
+  --inverse-accent: light-dark(#f7ba84, #885118);
+}
+[data-color=green] {
+  --page: light-dark(#f5fbf4, #10150f); --ink: light-dark(#181d17, #dee4dd); --soft-ink: light-dark(#414940, #c0c9bf);
+  --panel: light-dark(#eaefe9, #1c211b); --line: light-dark(#717970, #8b938a); --accent: light-dark(#356930, #9cd496);
+  --on-accent: light-dark(#fff, #183715); --chosen: light-dark(#d3e8d0, #3a4b38); --on-chosen: light-dark(#0f200d, #d3e8d0);
+  --raised-accent: light-dark(#b8f1b1, #264f22); --on-raised-accent: light-dark(#0c200a, #b8f1b1); --deep-accent: light-dark(#254d21, #9cd496);
+  --inverse-accent: light-dark(#9cd496, #356930);
+}
+[data-color=graphite] {
+  --page: light-dark(#f9f9fa, #131414); --ink: light-dark(#1b1c1c, #e2e2e3); --soft-ink: light-dark(#464748, #c6c7c7);
+  --panel: light-dark(#edeeee, #1f2020); --line: light-dark(#767778, #909192); --accent: light-dark(#5a5e63, #c1c7cd);
+  --on-accent: light-dark(#fff, #2e3033); --chosen: light-dark(#e0e2e4, #454748); --on-chosen: light-dark(#1a1c1e, #e0e2e4);
+  --raised-accent: light-dark(#dee3e9, #43474b); --on-raised-accent: light-dark(#1a1c1d, #dee3e9); --deep-accent: light-dark(#414448, #c1c7cd);
+  --inverse-accent: light-dark(#c1c7cd, #5a5e63);
 }
 /* Chosen in the settings. Otherwise the device decides. */
 :root[data-theme=light] { color-scheme: light; }
@@ -305,13 +351,13 @@ a:hover .words b { text-decoration: underline; }
 .week { margin-top: 1.25rem; }
 .week h3 { font-size: 1rem; }
 .week .section-head { margin-bottom: .5rem; }
-/* Goes into the edges of its card, where the minutes of the lines stand. */
-.plot { --tall: 12rem; --side: 1.5rem; position: relative; margin-inline: -.75rem; padding-left: var(--side); }
-.plot.heatmap { --tall: 4rem; margin: 0; padding: 0; }
+/* As wide as the progress above it. The minutes of its lines stand in the edge of the card. */
+.plot { --tall: 12rem; position: relative; }
+.plot.heatmap { --tall: 4rem; }
 .plot ol { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); margin: 0; padding: 0; list-style: none; }
 .plot { --grid: color-mix(in srgb, var(--line) 28%, transparent); }
 .plot svg {
-  position: absolute; top: 0; left: var(--side); width: calc(100% - var(--side)); height: var(--tall); overflow: visible;
+  position: absolute; top: 0; left: 0; width: 100%; height: var(--tall); overflow: visible;
 }
 .plot polyline { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .mark-space { position: relative; display: block; height: var(--tall); }
@@ -325,9 +371,15 @@ a:hover .words b { text-decoration: underline; }
 .value { position: absolute; left: 50%; margin-bottom: .4375rem; font-size: .8125rem; font-weight: 600; line-height: 1.2; transform: translateX(-50%); --edge: 0 0 2px var(--panel); text-shadow: var(--edge), var(--edge), var(--edge), var(--edge); }
 .value.under-point { margin-bottom: 0; transform: translate(-50%, calc(100% + .4375rem)); }
 /* Measured from the bottom of the marks, above the names of the days. */
-.goal-line, .average-line, .grid-line { position: absolute; left: var(--side); right: 0; bottom: calc(1.5rem + var(--tall) * var(--at)); }
+.goal-line, .average-line, .grid-line { position: absolute; left: 0; right: 0; bottom: calc(1.5rem + var(--tall) * var(--at)); }
 .grid-line { border-top: 1px solid var(--grid); }
-.grid-line > span { position: absolute; right: 100%; margin-right: .25rem; color: var(--soft-ink); font-size: .6875rem; line-height: 1; translate: 0 -50%; }
+/* The frame of the graph, whose lower side is the line of nothing read. */
+.plot:not(.heatmap)::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: var(--tall);
+  border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); border-radius: .5rem;
+}
+.plot > .grid-line:first-child { border-color: transparent; }
+.grid-line > span { position: absolute; right: 100%; margin-right: .1875rem; color: var(--soft-ink); font-size: .6875rem; line-height: 1; white-space: nowrap; translate: 0 -50%; }
 .goal-line { border-top: 1px dashed var(--soft-ink); }
 .average-line { border-top: 2px dotted var(--accent); opacity: .7; }
 .heatmap .mark-space { display: grid; place-content: center; }
@@ -348,6 +400,14 @@ a:hover .words b { text-decoration: underline; }
 }
 .chips { flex-wrap: nowrap; margin: .5rem -.375rem 0; padding: .375rem; overflow-x: auto; scrollbar-width: none; }
 .chips button { flex: none; }
+/* Every one shows its own colours, light on one side and dark on the other. */
+.colors-title { margin-top: 1.5rem; font-size: 1.0625rem; }
+.palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: .5rem; max-width: 34rem; }
+.palettes button { display: grid; justify-items: center; gap: .5rem; padding: .75rem .25rem; border-radius: 1.25rem; background-color: var(--panel); color: var(--ink); font-size: .875rem; }
+.palettes [aria-pressed=true] { background-color: var(--chosen); color: var(--on-chosen); box-shadow: inset 0 0 0 2px var(--accent); }
+.palette { display: flex; width: 3rem; height: 3rem; overflow: hidden; border: 1px solid var(--line); border-radius: 50%; }
+.palette > i { flex: 1; background: linear-gradient(var(--accent) 50%, var(--page) 0); color-scheme: light; }
+.palette > i + i { color-scheme: dark; }
 /* A few choices as one block. The chosen one is round. */
 .joined { gap: .125rem; max-width: 34rem; }
 .joined button { flex: 1 0 auto; min-height: 2.75rem; padding-inline: .75rem; border-color: transparent; border-radius: .5rem; background-color: color-mix(in srgb, var(--ink) 9%, var(--page)); }
@@ -520,7 +580,7 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
 .reader {
   --panel: color-mix(in srgb, var(--ink) 9%, var(--page));
   --soft-ink: color-mix(in srgb, var(--ink) 80%, var(--page));
-  --accent: light-dark(#004d45, #82d5c9);
+  --accent: var(--deep-accent);
   --chosen: color-mix(in srgb, var(--accent) 22%, var(--page));
   --on-chosen: var(--ink);
   position: fixed; inset: 0; display: grid; background: var(--page); color: var(--ink);
@@ -628,7 +688,7 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
 .aloud details > div { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
 .aloud details .select { flex: 1 1 6rem; }
 .undo { position: fixed; z-index: 4; border: 0; border-radius: .5rem; background: var(--ink); color: var(--page); box-shadow: 0 .25rem .75rem #0004; }
-.undo button { background-color: transparent; color: light-dark(#82d5c9, #006a60); }
+.undo button { background-color: transparent; color: var(--inverse-accent); }
 .undo p { flex: none; }
 .tool { flex: none; width: 2.75rem; height: 2.75rem; padding: .6875rem; border-radius: 50%; background: transparent; color: var(--ink); }
 .tool:hover { background-color: var(--panel); }

@@ -241,7 +241,7 @@ export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | '
     })),
     cards: toCards(snapshot.vocabularyCards),
     lookups: toLookups(snapshot.wordLookupCounters, snapshot.tombstones),
-    deleted: snapshot.books.filter(record => record.isDeleted === true && words(record.syncId) && !purged.has(`book_purge:${words(record.syncId)}`))
+    deleted: snapshot.books.filter(record => record.isDeleted === true && words(record.syncId) && !purged.has(`purge:${words(record.syncId)}`))
       .map(record => {
         const at = count(record.deletionUpdatedAt) || count(record.updatedAt)
         return { book: toBook(record), at, until: keepDays ? at + keepDays * 24 * 60 * 60 * 1000 : 0 }
