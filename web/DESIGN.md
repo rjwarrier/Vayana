@@ -250,7 +250,7 @@ The app is static, but the host matters:
 - **It should send headers.** GitHub Pages cannot. A `<meta>` policy covers most of the policy above, but `frame-ancestors` only works as a header.
 - **Every release is trusted code.** Whoever controls the host can ship code that reads the token. Publish the source commit in the About screen and keep the build reproducible.
 
-Recommended: a dedicated domain on a static host that supports a `_headers` file, or on Apache or LiteSpeed, which read the `.htaccess` file of the build. The same build can be self-hosted. It needs HTTPS or `localhost`.
+Recommended: a dedicated domain on a static host that supports a `_headers` file, or on Apache or LiteSpeed, which read the `.htaccess` file of the build. The same build can be self-hosted. It needs HTTPS or `localhost`. Both files also tell browsers to use only HTTPS for this one address for a year (HSTS), so its certificate must not lapse.
 
 ## 5. Local storage
 

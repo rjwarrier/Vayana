@@ -7,6 +7,8 @@ import { securityHeaders } from './csp.ts'
 
 /** What hosts read, not browsers. */
 const HostFiles = ['_headers', '.htaccess']
+/** Only for hosts: always HTTPS, for a year. Only this address, as the user's other sites are not ours to decide on. */
+const hostHeaders = { ...securityHeaders, 'Strict-Transport-Security': 'max-age=31536000' }
 
 /**
  * The policy for the host, so the deployed one is the one the tests ran with: `_headers` for Netlify and Cloudflare,
@@ -15,11 +17,11 @@ const HostFiles = ['_headers', '.htaccess']
 const headersFile: Plugin = {
   name: 'vayana-headers',
   generateBundle() {
-    const lines = Object.entries(securityHeaders).map(([name, value]) => `  ${name}: ${value}`)
+    const lines = Object.entries(hostHeaders).map(([name, value]) => `  ${name}: ${value}`)
     this.emitFile({ type: 'asset', fileName: '_headers', source: `/*\n${lines.join('\n')}\n` })
     this.emitFile({
       type: 'asset', fileName: '.htaccess',
-      source: `${Object.entries(securityHeaders).map(([name, value]) => `Header always set ${name} "${value}"`).join('\n')}
+      source: `${Object.entries(hostHeaders).map(([name, value]) => `Header always set ${name} "${value}"`).join('\n')}
 # Asks each time if a file is new, so an update is seen at once.
 Header set Cache-Control "no-cache"
 
