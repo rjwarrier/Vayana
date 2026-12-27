@@ -427,7 +427,9 @@ Besides Android's Serif, Sans and Mono a book can have Literata, Inter, Manrope 
 
 Synced reader settings (`reader.font_size_percent`, `reader.line_height`, `reader.theme` and the rest of the portable list) are the starting values. Changes made on the web stay in this browser. A large monitor and a phone rarely want the same margins, and this avoids writing `settings`.
 
-On wide windows the engine shows two columns. The user can choose always one. A book can have a style of its own (size, line height, font, side margin), which like the rest stays in this browser.
+On wide windows the engine shows two columns. The user can choose always one. A book can have a style of its own (size, line height, font, side margins), which like the rest stays in this browser.
+
+The left and right margins are in pixels, like the top and bottom ones, and can go down to nothing. Android has a percentage, and its page leaves at least 7% free beside that. The web app keeps to it until a margin is chosen here; `side-margins` of the paginator then has the exact space. Neither takes more than a quarter of the page, and two columns keep at least 24 pixels between them.
 
 PDF pages take the colours of the theme too. pdf.js does that with a canvas filter, which WebKit does not have, so `recolor.ts` gets the same colours there by blending. Shades between black and white come out a little lighter than in other browsers.
 

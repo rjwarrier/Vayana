@@ -28,8 +28,12 @@ export interface ReaderSettings {
   fontSize: number
   lineHeight: number
   font: BuiltInFont | `own:${string}`
-  /** Percent of the width, on each side. */
+  /** Android's, in percent of the width on each side. The page has some space beside that. Used until [left] and [right] are set. */
   margin: number
+  /** Beside the text, in pixels. */
+  left: number | null
+  right: number | null
+  linkedSides: boolean
   bookFonts: boolean
   align: 'BOOK' | 'JUSTIFIED' | 'LEFT' | 'CENTER' | 'RIGHT'
   hyphens: 'BOOK' | 'ON' | 'OFF'
@@ -71,6 +75,7 @@ export interface ReaderSettings {
 
 export const Ranges = {
   fontSize: { min: 80, max: 250, step: 5 }, lineHeight: { min: 1.2, max: 4, step: 0.1 }, margin: { min: 0, max: 24, step: 2 },
+  left: { min: 0, max: 400, step: 4 }, right: { min: 0, max: 400, step: 4 },
   top: { min: 16, max: 160, step: 4 }, bottom: { min: 16, max: 160, step: 4 }, warm: { min: 0, max: 60, step: 5 },
   brightness: { min: 20, max: 100, step: 5 },
 } as const
@@ -83,6 +88,8 @@ const within = (range: { min: number; max: number }, fallback: number) => (value
 }
 const flag = (fallback: boolean) => (value: unknown) => value === undefined ? fallback : value === true || value === 'true'
 
+const side = (value: unknown) => typeof value === 'number' ? within(Ranges.left, 0)(value) : null
+
 /** How each setting is called on Android, and how to read it. Synced settings are all text. */
 const Known: { [K in keyof ReaderSettings]: [key: string | null, read: (value: unknown) => ReaderSettings[K]] } = {
   theme: ['reader.theme', oneOf(ThemeNames, 'SYSTEM')],
@@ -90,6 +97,9 @@ const Known: { [K in keyof ReaderSettings]: [key: string | null, read: (value: u
   lineHeight: ['reader.line_height', within(Ranges.lineHeight, 1.5)],
   font: ['reader.font_family', readFont],
   margin: ['reader.side_margin_percent', within(Ranges.margin, 10)],
+  left: [null, side],
+  right: [null, side],
+  linkedSides: [null, flag(true)],
   bookFonts: ['reader.publisher_styles', flag(true)],
   align: ['reader.text_align', oneOf(['BOOK', 'JUSTIFIED', 'LEFT', 'CENTER', 'RIGHT'], 'BOOK')],
   hyphens: ['reader.hyphenation', oneOf(['BOOK', 'ON', 'OFF'], 'BOOK')],
@@ -125,6 +135,24 @@ export function readerSettings(synced: JsonRecord, own: Partial<Record<keyof Rea
     return [name, read(changed !== undefined ? changed : key ? synced[key] : undefined)]
   })) as unknown as ReaderSettings
 }
+
+/** As the engine has it: neither may take more than a quarter of the page. */
+export const mostBeside = (width: number) => Math.min(Math.floor(width / 4 / Ranges.left.step) * Ranges.left.step, Ranges.left.max)
+
+/** The space beside the text now, on a page of this size. Without a choice in pixels it is what the engine makes of the percentage. */
+export function sideMargins({ margin, left, right, oneColumn }: ReaderSettings, width: number, height: number): [left: number, right: number] {
+  const most = mostBeside(width)
+  if (left !== null && right !== null) return [Math.min(left, most), Math.min(right, most)]
+  const content = Math.max(width * (1 - margin / 50), 240)
+  const lying = width > height
+  const column = width < 700 ? content : lying && width >= 900 ? content * 0.45 : Math.min(content, 760)
+  const page = Math.min(column * (lying && !oneColumn ? 2 : 1), width * (1 - Gap))
+  const beside = (width - page) / 2 + Gap / (1 - Gap) * page / 2
+  const rounded = Math.min(Math.round(beside / Ranges.left.step) * Ranges.left.step, most)
+  return [rounded, rounded]
+}
+/** Of the paginator: the part of the width that is always left free. */
+const Gap = 0.07
 
 export interface PageColors { background: string; ink: string; dark: boolean }
 

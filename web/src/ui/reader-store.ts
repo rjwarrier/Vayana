@@ -21,8 +21,8 @@ export const ownPresets = (): Preset[] => Object.entries(stored(PresetsKey)).fla
 const keepPresets = (all: Preset[]) =>
   localStorage.setItem(PresetsKey, JSON.stringify(Object.fromEntries(all.slice(-MostPresets).map(({ name, style }) => [name, style]))))
 /** What a preset of Android has too. One of the same name is replaced. */
-export function savePreset(name: string, { fontSize, lineHeight, font, margin, theme, bold, align, hyphens, bookFonts }: ReaderSettings): void {
-  const style = { fontSize, lineHeight, font, margin, theme, bold, align, hyphens, bookFonts }
+export function savePreset(name: string, { fontSize, lineHeight, font, margin, left, right, theme, bold, align, hyphens, bookFonts }: ReaderSettings): void {
+  const style = { fontSize, lineHeight, font, margin, left, right, theme, bold, align, hyphens, bookFonts }
   keepPresets([...ownPresets().filter(one => one.name !== name), { id: '', name, style }])
 }
 export const removePreset = (name: string) => keepPresets(ownPresets().filter(one => one.name !== name))

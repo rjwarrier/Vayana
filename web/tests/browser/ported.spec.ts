@@ -496,3 +496,51 @@ test('the tools fit on a small phone with large text', async ({ context }) => {
   await tool(page, 'Style')
   expect(await page.locator('dialog.tools').evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)).toBe(0)
 })
+
+/** The free space left and right of the text of this page, and between its columns if there are two. */
+const beside = (page: Page) => page.evaluate(() => {
+  const reader = document.querySelector('iframe')!.contentDocument!
+  const { renderer } = reader.querySelector('foliate-view') as any
+  const { doc } = renderer.getContents()[0]
+  const at = doc.defaultView.frameElement.getBoundingClientRect().left
+  const width = reader.documentElement.clientWidth
+  const columns = [...new Set([...doc.querySelectorAll('p')].flatMap(one => [...one.getClientRects()]).filter(({ left, right }) => at + left >= -1 && at + right <= width + 1)
+    .map(({ left, right }) => `${Math.round(at + left)} ${Math.round(width - at - right)}`))].map(one => one.split(' ').map(Number)).sort(([a], [b]) => a! - b!)
+  return { left: columns[0]![0]!, right: columns.at(-1)![1]!, between: columns.length > 1 ? columns[1]![0]! - (width - columns[0]![1]!) : null, columns: columns.length }
+})
+
+test('the left and right margins are as wide as chosen, down to nothing', async ({ context }) => {
+  const page = await library(context, [{ ...base, fileAsset: await file() }], { 'appearance.landscape_two_column_layout': 'false' })
+  const [left, right] = [page.getByLabel('Left margin'), page.getByLabel('Right margin')]
+  for (const [width, height, columns] of [[390, 800, 1], [844, 390, 2], [768, 1024, 1], [1280, 800, 2]] as const) {
+    await page.evaluate(() => { location.hash = '/'; localStorage.removeItem('vayana.reader') })
+    await page.setViewportSize({ width, height })
+    await read(page)
+    await tool(page, 'Style')
+    // Until something is chosen, the page is as wide as before, and the slider says how much that leaves.
+    const usual = await beside(page)
+    expect(usual.columns, `${width}`).toBe(columns)
+    const most = Number(await left.getAttribute('max'))
+    expect(Math.abs(Math.min(usual.left, most) - Number(await left.inputValue())), `usual at ${width}: ${usual.left}`).toBeLessThanOrEqual(4)
+    for (const wanted of [16, 48, 96]) {
+      await left.fill(String(wanted))
+      await expect(right).toHaveValue(String(wanted))
+      const used = Math.min(wanted, most)
+      await expect.poll(async () => { const { left, right, columns } = await beside(page); return [left, right, columns] }, `${wanted} at ${width}`).toEqual([used, used, columns])
+      if (columns === 2) expect((await beside(page)).between).toBeGreaterThanOrEqual(32)
+    }
+    await page.getByLabel('Link left and right').uncheck()
+    await left.fill('24')
+    await expect.poll(async () => { const { left, right } = await beside(page); return [left, right] }).toEqual([24, Math.min(96, most)])
+    await right.fill('0')
+    await left.fill('0')
+    // Two columns need some space between them, and half of it is beside each.
+    await expect.poll(async () => { const { left, right } = await beside(page); return [left, right] }).toEqual(columns === 2 ? [12, 12] : [0, 0])
+    await page.keyboard.press('Escape')
+  }
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(async () => (await beside(page)).left).toBe(12)
+  await tool(page, 'Style')
+  await page.getByRole('button', { name: 'Use the settings of the Android app' }).click()
+  await expect.poll(async () => (await beside(page)).left).toBeGreaterThan(100)
+})

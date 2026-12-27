@@ -5,7 +5,7 @@ import type { Note } from '../library/books.ts'
 import type { ReaderEvents } from '../reader/engine.ts'
 import { readingPresets, type Preset } from '../library/plans.ts'
 import { sends } from '../flags.ts'
-import { Families, ownFamily, ownFont, pageColors, Ranges, readerSettings, Themes, type BuiltInFont, type ReaderSettings } from '../reader/style.ts'
+import { Families, ownFamily, ownFont, mostBeside, pageColors, Ranges, readerSettings, sideMargins, Themes, type BuiltInFont, type ReaderSettings } from '../reader/style.ts'
 import type { JsonRecord } from '../sync/snapshot.ts'
 import { text } from '../text.ts'
 import { useDark } from '../theme.ts'
@@ -308,7 +308,8 @@ function Presets({ settings, synced, change }: { settings: ReaderSettings; synce
   const [naming, setNaming] = useState(false)
   const apply = ({ style }: Preset) => {
     const checked = readerSettings({}, style)
-    change(Object.fromEntries(Object.keys(style).map(key => [key, checked[key as keyof ReaderSettings]])))
+    // One of Android has a percentage, which counts again without the pixels.
+    change({ left: null, right: null, ...Object.fromEntries(Object.keys(style).map(key => [key, checked[key as keyof ReaderSettings]])) })
   }
   return (
     <div role="group" aria-label={names.presets}>
@@ -341,18 +342,31 @@ function Presets({ settings, synced, change }: { settings: ReaderSettings; synce
 }
 
 /** [forBook]: whether this book has a style of its own. Null in the settings, which are for all books. */
-export function Style({ settings, fixed, forBook, changed, presets, change, onForBook }: {
-  settings: ReaderSettings; fixed: boolean; forBook: boolean | null; changed: boolean; presets: Preset[]
+export function Style({ settings, fixed, forBook, changed, presets, page, change, onForBook }: {
+  settings: ReaderSettings; fixed: boolean; forBook: boolean | null; changed: boolean; presets: Preset[]; page: { clientWidth: number; clientHeight: number }
   change: (changes: Partial<ReaderSettings> | null) => void; onForBook?: (own: boolean) => void
 }) {
   const names = text.appearance
   const forAll = forBook === null
-  const range = (name: keyof typeof Ranges, shown: string, other?: keyof typeof Ranges) => (
+  type Range = Exclude<keyof typeof Ranges, 'margin' | 'left' | 'right'>
+  const range = (name: Range, shown: string, other?: Range) => (
     <div class="range">
       <label for={name}>{names[name]}</label><output for={name}>{shown}</output>
       <input id={name} type="range" {...Ranges[name]} value={settings[name]} style={{ '--at': `${(settings[name] - Ranges[name].min) / (Ranges[name].max - Ranges[name].min) * 100}%` }} aria-valuetext={shown} onInput={event => {
         const value = Number(event.currentTarget.value)
         change({ [name]: value, ...other && { [other]: value } })
+      }} />
+    </div>
+  )
+  const sides = sideMargins(settings, page.clientWidth, page.clientHeight)
+  const most = mostBeside(page.clientWidth)
+  const side = (name: 'left' | 'right', now: number) => (
+    <div class="range">
+      <label for={name}>{names[name]}</label><output for={name}>{fill(names.pixels, now)}</output>
+      <input id={name} type="range" {...Ranges[name]} max={most} value={now} style={{ '--at': `${now / most * 100}%` }} aria-valuetext={fill(names.pixels, now)} onInput={event => {
+        const value = Number(event.currentTarget.value)
+        // Both are kept, as one alone would leave the other to Android's percentage.
+        change(settings.linkedSides ? { left: value, right: value } : { left: sides[0], right: sides[1], [name]: value })
       }} />
     </div>
   )
@@ -414,7 +428,9 @@ export function Style({ settings, fixed, forBook, changed, presets, change, onFo
         </>
       ) : (
         <>
-          {range('margin', `${settings.margin}%`)}
+          {flip(names.linkedSides, names.linkedHint, settings.linkedSides, () => change({ linkedSides: !settings.linkedSides, ...!settings.linkedSides && settings.left !== null && { right: settings.left } }))}
+          {side('left', sides[0])}
+          {side('right', sides[1])}
           {flip(names.linked, names.linkedHint, settings.linked, () => change({ linked: !settings.linked, ...!settings.linked && { bottom: settings.top } }))}
           {range('top', fill(names.pixels, settings.top), settings.linked ? 'bottom' : undefined)}
           {range('bottom', fill(names.pixels, settings.bottom), settings.linked ? 'top' : undefined)}
@@ -448,6 +464,8 @@ export function ReadingSettings({ synced }: { synced: JsonRecord }) {
   const settings = readerSettings(synced, own)
   const colors = pageColors(settings.theme, useDark())
   const fonts = useOwnFonts(useLibrary().store)
+  const page = document.documentElement
+  const [left, right] = sideMargins(settings, page.clientWidth, page.clientHeight)
   const change = (changes: Partial<ReaderSettings> | null) => {
     const next = changes ? { ...stored(SettingsKey), ...changes } : {}
     localStorage.setItem(SettingsKey, JSON.stringify(next))
@@ -460,9 +478,9 @@ export function ReadingSettings({ synced }: { synced: JsonRecord }) {
         background: colors.background, color: colors.ink, fontSize: `${settings.fontSize}%`, lineHeight: settings.lineHeight,
         fontFamily: ownFamily(settings.font, fonts)?.css ?? Families[settings.font as BuiltInFont] ?? Families.SERIF,
         textAlign: settings.align === 'BOOK' ? undefined : settings.align === 'JUSTIFIED' ? 'justify' : settings.align.toLowerCase(),
-        WebkitTextStroke: settings.bold ? '0.4px currentColor' : undefined, paddingInline: `${settings.margin}%`,
+        WebkitTextStroke: settings.bold ? '0.4px currentColor' : undefined, paddingLeft: `min(${left}px, 25%)`, paddingRight: `min(${right}px, 25%)`,
       }}>{text.appearance.sample}</p>
-      <Style settings={settings} fixed={false} forBook={null} changed={Object.keys(own).length > 0} presets={readingPresets(synced)} change={change} />
+      <Style settings={settings} fixed={false} forBook={null} changed={Object.keys(own).length > 0} presets={readingPresets(synced)} page={page} change={change} />
     </>
   )
 }

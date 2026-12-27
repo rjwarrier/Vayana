@@ -186,7 +186,6 @@
   "appearance.fonts.MONO": "Mono",
   "appearance.fontSize": "Schriftgröße",
   "appearance.lineHeight": "Zeilenhöhe",
-  "appearance.margin": "Seitenrand",
   "appearance.top": "Oberer Rand",
   "appearance.bottom": "Unterer Rand",
   "appearance.pixels": "%1$d dp",

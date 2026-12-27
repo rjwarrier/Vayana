@@ -397,7 +397,7 @@ export const text = {
     custom: 'Custom fonts', customHint: 'Import font files for book text. Supports TTF, OTF, WOFF, and WOFF2.',
     customFaces: 'Choose the regular, bold and italic files of a font together. They stay in this browser.',
     importFont: 'Import font', importing: 'Importing font…', importFailed: 'Could not import this font', unnamedFont: 'Imported font', removeFont: 'Remove %1$s',
-    fontSize: 'Font size', lineHeight: 'Line height', margin: 'Side margin', top: 'Top margin', bottom: 'Bottom margin', pixels: '%1$d dp',
+    fontSize: 'Font size', lineHeight: 'Line height', left: 'Left margin', right: 'Right margin', linkedSides: 'Link left and right', top: 'Top margin', bottom: 'Bottom margin', pixels: '%1$d dp',
     linked: 'Link top and bottom', linkedHint: 'Change both margins together.',
     ownFonts: 'Override book typography', ownFontsHint: 'Use the selected font and text size when the book tries to replace them.',
     align: 'Text alignment', aligns: { LEFT: 'Left', CENTER: 'Center', RIGHT: 'Right', JUSTIFIED: 'Justified' },

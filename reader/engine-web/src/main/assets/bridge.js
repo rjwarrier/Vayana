@@ -23,6 +23,8 @@ const selectionTimers = new WeakMap()
 let publishedSelectionDocument = null
 let publishedAnnotationId = null
 let readerSideMarginPercent = 10
+// "left right" in CSS px, in place of the percentage. Null unless the caller of applyStyle gives them.
+let readerSideMarginsPx = null
 // The page's top and bottom margins, in CSS px (a dp in the WebView).
 let readerTopMarginPx = DEFAULT_BLOCK_MARGIN
 let readerBottomMarginPx = DEFAULT_BLOCK_MARGIN
@@ -113,7 +115,7 @@ function schedulePageCount() {
     // Captured now: a count finishing after another book opens must not land in that book's cache.
     const cache = measuredPageCounts
     const book = pageCountBook
-    const layout = pageLayoutKey(appliedReaderStyles.get(view.renderer), readerSideMarginPercent,
+    const layout = pageLayoutKey(appliedReaderStyles.get(view.renderer), readerSideMarginsPx ?? readerSideMarginPercent,
         window.innerWidth, window.innerHeight, bionicReadingEnabled, usedBlockMargins(window.innerHeight))
     pageCountTimer = setTimeout(async () => {
         const cancelled = () => generation !== pageCountGeneration || currentView !== view
@@ -1299,6 +1301,9 @@ function applyReaderMargin(percent) {
             ? Math.round(contentWidth * 0.45)
             : Math.min(contentWidth, 760)
     }
+    // Then this only decides between one column and two.
+    if (readerSideMarginsPx)
+        maxInlineSizePx = Math.round(viewportWidth > viewportHeight && viewportWidth >= 640 ? viewportWidth * 0.45 : viewportWidth)
     if (view?.renderer) {
         const value = `${maxInlineSizePx}px`
         // The paginator's attribute callback renders. A height-only IME resize
@@ -1336,14 +1341,27 @@ function applyBlockMargins(top, bottom) {
     return changed
 }
 
-function applyStyle(css, sideMarginPercent, topMarginPx, bottomMarginPx) {
+// Sets the paginator's exact left and right margins, or takes them away; true when they changed.
+function applySideMargins(sides) {
+    const value = Array.isArray(sides) ? sides.map(px => Math.max(0, Math.min(400, Math.round(Number(px)) || 0))).join(' ') : null
+    const changed = readerSideMarginsPx !== value
+    readerSideMarginsPx = value
+    const renderer = view?.renderer
+    if (value === null) renderer?.removeAttribute?.('side-margins')
+    else if (renderer?.getAttribute('side-margins') !== value) renderer?.setAttribute('side-margins', value)
+    return changed
+}
+
+// [sideMarginsPx]: [left, right], for callers that do not want a percentage.
+function applyStyle(css, sideMarginPercent, topMarginPx, bottomMarginPx, sideMarginsPx) {
     const renderer = view?.renderer
     const cssChanged = renderer?.setStyles && appliedReaderStyles.get(renderer) !== css
     const margin = Math.max(0, Math.min(24, Number(sideMarginPercent) || 0))
     const top = topMarginPx === undefined ? readerTopMarginPx : clampBlockMargin(topMarginPx)
     const bottom = bottomMarginPx === undefined ? readerBottomMarginPx : clampBlockMargin(bottomMarginPx)
     const blockChanged = applyBlockMargins(top, bottom)
-    if (!cssChanged && !blockChanged && readerSideMarginPercent === margin) return
+    const sidesChanged = applySideMargins(sideMarginsPx)
+    if (!cssChanged && !blockChanged && !sidesChanged && readerSideMarginPercent === margin) return
     // Font/line-height changes invalidate every sampled bytes-per-page density: a chapter
     // measured under the old layout no longer reflects how many pages it takes now.
     resetPageEstimate()

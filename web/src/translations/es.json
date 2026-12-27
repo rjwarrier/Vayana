@@ -186,7 +186,6 @@
   "appearance.fonts.MONO": "Mono",
   "appearance.fontSize": "Tamaño de fuente",
   "appearance.lineHeight": "Interlineado",
-  "appearance.margin": "Margen lateral",
   "appearance.top": "Margen superior",
   "appearance.bottom": "Margen inferior",
   "appearance.pixels": "%1$d dp",

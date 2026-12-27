@@ -77,7 +77,8 @@ export class ReaderHost {
     document.documentElement.style.color = colors.ink
     this.view.renderer.setAttribute('max-column-count', settings.oneColumn ? '1' : '2')
     const base = new URL(import.meta.env.BASE_URL, location.href).href
-    engine.applyStyle(bookCss(settings, colors, base, own), settings.margin, settings.top, settings.bottom)
+    engine.applyStyle(bookCss(settings, colors, base, own), settings.margin, settings.top, settings.bottom,
+      settings.left === null || settings.right === null ? undefined : [settings.left, settings.right])
     engine.setBionicReading(settings.bionic)
     engine.setPageTurnAnimation(slide)
     engine.setPageColors(colors.background, colors.ink)

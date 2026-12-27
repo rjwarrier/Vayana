@@ -186,7 +186,6 @@
   "appearance.fonts.MONO": "Моно",
   "appearance.fontSize": "Размер шрифта",
   "appearance.lineHeight": "Межстрочный интервал",
-  "appearance.margin": "Боковые поля",
   "appearance.top": "Верхнее поле",
   "appearance.bottom": "Нижнее поле",
   "appearance.pixels": "%1$d dp",

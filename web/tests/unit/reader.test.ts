@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { actionOf, isLetterKey } from '../../src/reader/actions.ts'
 import { faceOf } from '../../src/fonts.ts'
-import { bookCss, pageColors, readerSettings, Themes } from '../../src/reader/style.ts'
+import { bookCss, pageColors, readerSettings, sideMargins, Themes } from '../../src/reader/style.ts'
 
 const luminance = (hex: string) => [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
   const value = parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16) / 255
@@ -46,6 +46,16 @@ test('a book is given the files of the chosen font, and never its name', () => {
   assert.doesNotMatch(css("own:It's} mine"), /mine/)
   assert.match(css('own:Removed'), /font-family:'Libron', serif/)
   assert.equal(readerSettings({}, { font: 'toString' }).font, 'SERIF')
+})
+
+test('side margins are Android\'s percentage until they are chosen in pixels', () => {
+  const beside = (own: object, width: number, height: number) => sideMargins(readerSettings({ 'reader.side_margin_percent': '10' }, own), width, height)
+  assert.deepEqual(beside({}, 390, 800), [52, 52])
+  assert.deepEqual(beside({ margin: 0 }, 390, 800), [28, 28])
+  assert.deepEqual(beside({ left: 0, right: 16 }, 390, 800), [0, 16])
+  assert.deepEqual(beside({ left: 200, right: 16 }, 390, 800), [96, 16], 'a quarter of the page at most')
+  assert.deepEqual(beside({ left: null, right: null }, 390, 800), [52, 52])
+  assert.deepEqual([readerSettings({}, { left: '9' }).left, readerSettings({}, { left: 900 }).left], [null, 400])
 })
 
 test('the name of a font file says which face it is', () => {

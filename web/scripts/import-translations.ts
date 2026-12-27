@@ -80,7 +80,7 @@ const Same: Record<string, string> = {
   'reader.recap.review': 'reader_return_recap_review', 'reader.recap.journal': 'tools_journal',
   'appearance.themes.SYSTEM': 'settings_reader_theme_system', 'appearance.themes.OLED': 'settings_reader_theme_oled',
   'appearance.fonts.SANS': 'settings_reader_font_family_sans', 'appearance.fonts.MONO': 'settings_reader_font_family_mono',
-  'appearance.fontSize': 'settings_reader_font_size_title', 'appearance.lineHeight': 'settings_reader_line_height_title', 'appearance.margin': 'settings_reader_side_margin_title',
+  'appearance.fontSize': 'settings_reader_font_size_title', 'appearance.lineHeight': 'settings_reader_line_height_title',
   'appearance.top': 'settings_reader_top_margin_title', 'appearance.bottom': 'settings_reader_bottom_margin_title', 'appearance.pixels': 'settings_value_dp',
   'appearance.linked': 'settings_reader_link_margins_title', 'appearance.linkedHint': 'settings_reader_link_margins_subtitle',
   'appearance.ownFonts': 'reader_override_book_typography_title', 'appearance.ownFontsHint': 'reader_override_book_typography_subtitle',

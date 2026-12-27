@@ -27,6 +27,9 @@ Local patch: `paginator.js` `animate()` finishes on a timer when animation frame
 arriving (screen off, app in background), so a page turn in flight never leaves the
 paginator locked. Read-aloud relies on this to keep turning pages with the screen off.
 
+Local patch: `paginator.js` takes `side-margins`, the exact space left and right of the text in px. Without it (as on
+Android) the sides are a share of the width.
+
 PDF: `pdf.js` and `fixed-layout.js` (foliate-js commit 78914ae) plus `vendor/pdfjs/` from the same commit: Mozilla
 pdf.js 5.5.207 (Apache-2.0, notice at the top of `pdf.mjs`), `pdf.mjs`, `pdf.worker.mjs`, the text/annotation layer
 CSS, `cmaps/` and `standard_fonts/` (Foxit and Liberation licences alongside). Source maps are left out. No wasm

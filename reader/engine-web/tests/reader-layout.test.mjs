@@ -13,7 +13,7 @@ test('margin changes render once and height-only keyboard resizes do not repeat 
         setAttribute: (_, value) => { attribute = value; renders++ },
         render: () => { renders++ },
     }
-    const context = vm.createContext({ view: { renderer }, readerSideMarginPercent: 10,
+    const context = vm.createContext({ view: { renderer }, readerSideMarginPercent: 10, readerSideMarginsPx: null,
         window: {}, innerWidth: 500, innerHeight: 1000 })
     vm.runInContext(source, context)
     context.applyReaderMargin(10)
@@ -30,12 +30,19 @@ test('margin changes render once and height-only keyboard resizes do not repeat 
     context.applyReaderMargin(10)
     assert.equal(attribute, '360px')
     assert.equal(renders, 3)
+    // With exact margins it only says whether there is room for two columns.
+    context.readerSideMarginsPx = '16 16'
+    context.applyReaderMargin(10)
+    assert.equal(attribute, '450px')
+    context.innerWidth = 500
+    context.applyReaderMargin(10)
+    assert.equal(attribute, '500px')
 })
 
 test('unchanged typography preserves pagination and margin-only changes do not rewrite CSS', () => {
     const operations = { styles: 0, resets: 0, counts: 0 }
     const renderer = { setStyles: () => { operations.styles++ } }
-    const context = vm.createContext({ view: { renderer }, readerSideMarginPercent: 10,
+    const context = vm.createContext({ view: { renderer }, readerSideMarginPercent: 10, readerSideMarginsPx: null,
         DEFAULT_BLOCK_MARGIN: 48, readerTopMarginPx: 48, readerBottomMarginPx: 48,
         resetPageEstimate: () => { operations.resets++ },
         schedulePageCount: () => { operations.counts++ },
@@ -57,7 +64,8 @@ test('unchanged typography preserves pagination and margin-only changes do not r
     // Top and bottom margins: set on the paginator, and a change lays the page out (and counts) again once.
     const attributes = {}
     context.view = { renderer: { setStyles: renderer.setStyles,
-        getAttribute: name => attributes[name] ?? null, setAttribute: (name, value) => { attributes[name] = value } } }
+        getAttribute: name => attributes[name] ?? null, setAttribute: (name, value) => { attributes[name] = value },
+        removeAttribute: name => { delete attributes[name] } } }
     context.applyStyle('body{font-size:120%}', 20, 48, 48)
     assert.deepEqual(attributes, { 'margin-top': '48px', 'margin-bottom': '48px' })
     assert.deepEqual(operations, { styles: 4, resets: 5, counts: 5 })
@@ -70,6 +78,16 @@ test('unchanged typography preserves pagination and margin-only changes do not r
     assert.deepEqual(attributes, { 'margin-top': '200px', 'margin-bottom': '0px' }, 'margins not clamped')
     context.applyStyle('body{font-size:120%}', 20)
     assert.deepEqual(attributes, { 'margin-top': '200px', 'margin-bottom': '0px' }, 'an older caller reset the margins')
+
+    // Exact left and right margins, only for a caller that gives them.
+    const { counts } = operations
+    context.applyStyle('body{font-size:120%}', 20, 48, 48, [4, 24])
+    context.applyStyle('body{font-size:120%}', 20, 48, 48, [4, 24])
+    assert.equal(attributes['side-margins'], '4 24')
+    assert.equal(operations.counts, counts + 1, 'exact margins lay out again once')
+    context.applyStyle('body{font-size:120%}', 20, 48, 48)
+    assert.equal('side-margins' in attributes, false)
+    assert.equal(operations.counts, counts + 2)
 })
 
 test('saved page counts are keyed on the margins the page is laid out with, capped at a quarter of the height', () => {

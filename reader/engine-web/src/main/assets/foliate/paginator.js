@@ -663,7 +663,7 @@ class View {
 // NOTE: everything here assumes the so-called "negative scroll type" for RTL
 export class Paginator extends HTMLElement {
     static observedAttributes = [
-        'flow', 'gap', 'margin', 'margin-top', 'margin-bottom',
+        'flow', 'gap', 'margin', 'margin-top', 'margin-bottom', 'side-margins',
         'max-inline-size', 'max-block-size', 'max-column-count',
     ]
     #root = this.attachShadow({ mode: 'closed' })
@@ -882,6 +882,7 @@ export class Paginator extends HTMLElement {
     attributeChangedCallback(name, _, value) {
         switch (name) {
             case 'flow':
+            case 'side-margins':
                 this.render()
                 break
             case 'gap':
@@ -931,6 +932,21 @@ export class Paginator extends HTMLElement {
         this.#container.append(this.#view.element)
         return this.#view
     }
+    // Vayana: `side-margins` ("16 24") is the exact space left and right of the text in px, in place of a share of the
+    // width. Never more than a quarter of the screen each, like the top and bottom ones. The text's own padding (half
+    // the gap) is part of it, so that slanted letters and marks have room before the page cuts them off.
+    #sideMargins(vertical, maxInlineSize, maxColumnCount) {
+        const [left, right] = (this.getAttribute('side-margins') ?? '').split(' ')
+            .map(value => Math.min(parseFloat(value), this.clientWidth / 4))
+        if (!(left >= 0 && right >= 0)) return null
+        if (vertical) return { columns: `${left}px 0 minmax(0, 1fr) 0 ${right}px` }
+        const least = Math.min(left, right)
+        // Two columns always have some space between them, also with hardly any at the sides.
+        const spread = maxColumnCount > 1 && this.clientWidth - left - right > maxInlineSize
+        const gap = spread ? Math.max(24, Math.min(Math.max(least, 32), least * 2)) : Math.min(least * 2, 32)
+        const outer = value => Math.max(value - gap / 2, 0)
+        return { gap, columns: `${outer(left)}px 0 minmax(0, 1fr) 0 ${outer(right)}px` }
+    }
     #beforeRender({ vertical, rtl, background }) {
         this.#vertical = vertical
         this.#rtl = rtl
@@ -940,12 +956,15 @@ export class Paginator extends HTMLElement {
         // this is needed because the iframe does not fill the whole element
         this.#background.style.background = background
 
-        const { width, height } = this.#container.getBoundingClientRect()
-        const size = vertical ? height : width
-
         const style = getComputedStyle(this.#top)
         const maxInlineSize = parseFloat(style.getPropertyValue('--_max-inline-size'))
         const maxColumnCount = parseInt(style.getPropertyValue('--_max-column-count-spread'))
+        const sides = this.#sideMargins(vertical, maxInlineSize, maxColumnCount)
+        this.#top.style.gridTemplateColumns = sides?.columns ?? ''
+
+        const { width, height } = this.#container.getBoundingClientRect()
+        const size = vertical ? height : width
+
         const margin = parseFloat(style.getPropertyValue('--_margin'))
         this.#margin = margin
         // The page's top and bottom margins together, for the tallest an image may be on a page.
@@ -973,7 +992,7 @@ export class Paginator extends HTMLElement {
         //     f(x) = x / (1 + x).
         // But we want to keep the outer padding, and make the inner gap bigger.
         // So we apply the inverse, f⁻¹ = -x / (x - 1) to the column gap.
-        const gap = -g / (g - 1) * size
+        const gap = sides?.gap ?? -g / (g - 1) * size
 
         const flow = this.getAttribute('flow')
         if (flow === 'scrolled') {

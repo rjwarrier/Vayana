@@ -49,7 +49,8 @@ export interface VayanaReader {
   goToPage(index: number): Promise<void>
   goToSavedLocation(cfi: string, fraction: number, restore: boolean): Promise<void>
   goToHref(href: string): void
-  applyStyle(css: string, sideMarginPercent: number, topMargin: number, bottomMargin: number): void
+  /** [sides]: the exact left and right margins in pixels, instead of the percentage. */
+  applyStyle(css: string, sideMarginPercent: number, topMargin: number, bottomMargin: number, sides?: [left: number, right: number]): void
   setPageTurnAnimation(enabled: boolean): void
   setBionicReading(enabled: boolean): void
   setPdfLayout(options: { cropMargins: boolean; fitWidth: boolean; darken: boolean; rotationDegrees: number }): void

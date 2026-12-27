@@ -39,7 +39,9 @@ const words = text.reader
 /** What was chosen for single books, by their id. */
 const BooksKey = 'vayana.reader.books'
 /** What a book can have of its own on Android. */
-const OfBook = ['fontSize', 'lineHeight', 'font', 'margin', 'rotation']
+/** A book whose own style is from before margins in pixels has its percentage, not the pixels of the other books. */
+const OldSides = { left: null, right: null }
+const OfBook = ['fontSize', 'lineHeight', 'font', 'margin', 'left', 'right', 'rotation']
 /** How long the signs stay after a tap. */
 const SignsShown = 7_000
 const VoiceKey = 'vayana.voice'
@@ -130,7 +132,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   const [ended, setEnded] = useState(false)
   const [wasFinished] = useState(() => statusOf(book, view.finishedFrom) === 'finished')
 
-  const settings = useMemo(() => readerSettings(library.settings, { ...own, ...ofBook }), [library.settings, own, ofBook])
+  const settings = useMemo(() => readerSettings(library.settings, { ...own, ...ofBook.own ? OldSides : {}, ...ofBook }), [library.settings, own, ofBook])
   const colors = pageColors(settings.theme, useDark())
   const wide = useMedia('(min-width: 60rem) and (orientation: landscape)') && settings.notesBeside
   const slide = useTheme()[3] === 'full' && settings.slide
@@ -189,8 +191,8 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   }
   /** A style of its own starts as the book looks now. */
   function styleBook(start: boolean) {
-    const { fontSize, lineHeight, font, margin, rotation } = settings
-    keepOfBook({ ...rotation && { rotation }, ...start && { own: true, fontSize, lineHeight, font, margin } })
+    const { fontSize, lineHeight, font, margin, left, right, rotation } = settings
+    keepOfBook({ ...rotation && { rotation }, ...start && { own: true, fontSize, lineHeight, font, margin, left, right } })
   }
 
   /** The time read so far, to be stored: with it closing the browser loses a few seconds at most. */
@@ -659,7 +661,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
           {(panel === 'notes' || panel === 'bookmarks') && showNotes(panel === 'bookmarks')}
           {panel === 'progress' && <ProgressPanel place={place} onGo={fraction => jump(engine => engine.goToFraction(fraction))} onPage={() => setSheet({ kind: 'page' })}
             picture={opened!.fixedLayout ? page => host.current!.thumbnail(page - 1, 240) : null} />}
-          {panel === 'appearance' && <Style settings={settings} fixed={opened!.fixedLayout} forBook={forBook} change={change} onForBook={styleBook}
+          {panel === 'appearance' && <Style settings={settings} fixed={opened!.fixedLayout} forBook={forBook} change={change} onForBook={styleBook} page={pages.current!}
             presets={readingPresets(library.settings)}
             changed={Object.keys(own).length > 0 || Object.keys(ofBook).length > 0} />}
         </Tools>
