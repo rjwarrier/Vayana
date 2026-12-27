@@ -102,6 +102,10 @@ interface BookDao {
     @Query("UPDATE books SET isDeleted = 0, deletionUpdatedAt = :updatedAt, updatedAt = :updatedAt WHERE id = :id")
     suspend fun restore(id: Long, updatedAt: Long)
 
+    /** Every live book that was once deleted, with when it came back. */
+    @Query("SELECT syncId, deletionUpdatedAt AS restoredAt FROM books WHERE isDeleted = 0 AND deletionUpdatedAt IS NOT NULL")
+    suspend fun restoredBooks(): List<RestoredBookRow>
+
     /** A restore synced from another device, which restored the book at [deletionUpdatedAt]. */
     @Query("UPDATE books SET isDeleted = 0, deletionUpdatedAt = :deletionUpdatedAt WHERE id = :id")
     suspend fun restoreFromSync(id: Long, deletionUpdatedAt: Long)
@@ -457,3 +461,5 @@ interface BookDao {
         updatedAt: Long,
     )
 }
+
+data class RestoredBookRow(val syncId: String, val restoredAt: Long)

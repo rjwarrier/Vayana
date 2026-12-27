@@ -208,4 +208,46 @@ class SlicedPortableReadingProgressPatchTest {
         finishedReadingAt = null,
         totalReadingSeconds = 60,
     )
+
+    private val deletedBooks = """
+        {"books": [
+          {"syncId": "book-a", "title": "A", "fileHash": "hash-a", "isDeleted": true, "deletionUpdatedAt": 1500, "updatedAt": 1500},
+          {"syncId": "book-b", "title": "B", "fileHash": "hash-b", "isDeleted": true, "deletionUpdatedAt": 1500, "updatedAt": 1500}
+        ]}
+    """.trimIndent()
+
+    private fun restore(books: String, at: Long) = patchSlicedPortableReadingProgress(
+        manifestJson = compactManifest,
+        sliceJsonByKey = mapOf("books" to books),
+        patches = emptyList(),
+        exportedAt = 3000,
+        restoredAt = mapOf("book-a" to at),
+    )
+
+    @Test
+    fun aRestoredBookIsPublishedLiveInAFreshBooksSlice() {
+        val result = restore(deletedBooks, at = 2000)
+
+        assertEquals(1, result.changed)
+        val path = "vayana/snapshot-slices/3000/books.zip"
+        assertEquals(setOf(path), result.sliceWrites.keys)
+        assertEquals(path, JSONObject(result.manifestJson).getJSONObject("slices").getString("books"))
+        val books = JSONObject(result.sliceWrites.getValue(path)).getJSONArray("books")
+        val (a, b) = books.getJSONObject(0) to books.getJSONObject(1)
+        assertEquals(listOf(false, 2000L, 1500L), listOf(a.getBoolean("isDeleted"), a.getLong("deletionUpdatedAt"), a.getLong("updatedAt")))
+        assertTrue(b.getBoolean("isDeleted"))
+        // Sent once: the next sync finds nothing to change.
+        assertEquals(0, restore(result.sliceWrites.getValue(path), at = 2000).changed)
+    }
+
+    @Test
+    fun aLaterDeleteElsewhereOutranksTheRestore() {
+        assertEquals(0, restore(deletedBooks, at = 1500).changed)
+    }
+
+    @Test
+    fun aDeleteKnownOnlyAsATombstoneIsOutrankedByTheRestoreTime() {
+        val book = JSONObject(restore(booksSlice, at = 2000).sliceWrites.values.single()).getJSONArray("books").getJSONObject(0)
+        assertEquals(2000L, book.getLong("deletionUpdatedAt"))
+    }
 }

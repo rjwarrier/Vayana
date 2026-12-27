@@ -582,6 +582,7 @@
     <string name="share_card_status_reading">Reading now</string>
     <string name="library_added_on">Added %1$s</string>
     <string name="library_recently_deleted_restore">Restore</string>
+    <string name="library_restored_to">“%1$s” restored. Find it in “%2$s”.</string>
     <string name="library_recently_deleted_empty_title">Nothing deleted</string>
     <string name="library_recently_deleted_empty_body">Books you delete stay here until you restore or permanently remove them.</string>
     <string name="library_recently_deleted_purge_content_description">Delete permanently</string>

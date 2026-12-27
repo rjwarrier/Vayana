@@ -564,6 +564,7 @@
     <string name="share_card_status_reading">Читаю сейчас</string>
     <string name="library_added_on">Добавлена %1$s</string>
     <string name="library_recently_deleted_restore">Восстановить</string>
+    <string name="library_restored_to">«%1$s» восстановлена. Ищите в разделе «%2$s».</string>
     <string name="library_recently_deleted_empty_title">Ничего не удалено</string>
     <string name="library_recently_deleted_empty_body">Удалённые книги хранятся здесь, пока вы их не восстановите или не удалите навсегда.</string>
     <string name="library_recently_deleted_purge_content_description">Удалить навсегда</string>

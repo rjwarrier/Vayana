@@ -556,6 +556,7 @@
     <string name="share_card_status_reading">Lendo agora</string>
     <string name="library_added_on">Adicionado em %1$s</string>
     <string name="library_recently_deleted_restore">Restaurar</string>
+    <string name="library_restored_to">“%1$s” restaurado. Está em “%2$s”.</string>
     <string name="library_recently_deleted_empty_title">Nada excluído</string>
     <string name="library_recently_deleted_empty_body">Os livros que você excluir ficam aqui até você restaurá-los ou removê-los permanentemente.</string>
     <string name="library_recently_deleted_purge_content_description">Excluir permanentemente</string>

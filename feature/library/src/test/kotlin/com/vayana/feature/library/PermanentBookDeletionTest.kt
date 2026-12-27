@@ -8,6 +8,7 @@ import com.vayana.core.database.entity.BookEntity
 import com.vayana.core.database.entity.BookShelfCrossRefEntity
 import com.vayana.core.database.entity.ReadingSessionEntity
 import com.vayana.core.database.entity.ShelfEntity
+import com.vayana.core.database.entity.TombstoneEntity
 import com.vayana.core.database.entity.VocabularyCardEntity
 import com.vayana.core.database.repository.BookRepositoryImpl
 import kotlin.test.AfterTest
@@ -23,6 +24,7 @@ import org.robolectric.annotation.Config
 import com.vayana.core.database.model.BookFormat
 import com.vayana.core.database.repository.CloudBookMergeResult
 import com.vayana.core.database.repository.CloudBookRecord
+import com.vayana.core.resources.R
 
 /** Repository-level permanent deletion against a real (in-memory) Room database. */
 @RunWith(RobolectricTestRunner::class)
@@ -269,4 +271,34 @@ class PermanentBookDeletionTest {
         goodreadsCoverPath = "covers/a.jpg",
         deletionUpdatedAt = deletionUpdatedAt,
     )
+
+    @Test
+    fun aRestoreOutranksADeleteFromADeviceWhoseClockRunsAhead() = runBlocking {
+        val ahead = System.currentTimeMillis() + 3_600_000
+        val bookId = database.bookDao().insert(book(syncId = "book-r", fileHash = "hash-r", isDeleted = false))
+        database.tombstoneDao().upsert(TombstoneEntity(syncId = "book-r", entityType = "book", deletedAt = ahead))
+        repository.applyBookTombstone("book-r", ahead)
+        assertEquals(emptyMap(), repository.restoredBooks())
+
+        repository.restore(bookId)
+
+        assertEquals(mapOf("book-r" to ahead + 1), repository.restoredBooks())
+        // The delete still in the cloud arrives again with the next sync.
+        assertNull(repository.applyBookTombstone("book-r", ahead))
+        assertEquals(false, database.bookDao().getById(bookId)?.isDeleted)
+    }
+
+    @Test
+    fun aRestoredBookNamesTheScreenThatListsIt() {
+        val screens = BookFormat.entries.associateWith { format ->
+            runBlocking {
+                val id = database.bookDao().insert(book(syncId = "f-$format", fileHash = "f-$format").copy(format = format.name))
+                RestoredBook.of(checkNotNull(repository.getById(id))).screen
+            }
+        }
+        assertEquals(R.string.nav_library, screens[BookFormat.EPUB])
+        assertEquals(R.string.nav_library, screens[BookFormat.PDF])
+        assertEquals(R.string.offline_books_title, screens[BookFormat.AUDIOBOOK])
+        assertEquals(R.string.offline_books_title, screens[BookFormat.PHYSICAL])
+    }
 }

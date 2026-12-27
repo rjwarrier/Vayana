@@ -290,6 +290,9 @@ interface BookRepository {
     /** Restores a soft-deleted book (annotations were never touched by [softDelete], so nothing else to restore). */
     suspend fun restore(id: Long)
 
+    /** Live books once deleted and brought back: sync id to restore time. */
+    suspend fun restoredBooks(): Map<String, Long>
+
     /**
      * Deletes a book permanently, everywhere: writes a `book` tombstone (older app versions soft-delete it) and a
      * [TombstoneEntityType.BOOK_PURGE] one, queues its cloud assets for deletion, detaches its vocabulary words and

@@ -556,6 +556,7 @@
     <string name="share_card_status_reading">En cours de lecture</string>
     <string name="library_added_on">Ajouté le %1$s</string>
     <string name="library_recently_deleted_restore">Restaurer</string>
+    <string name="library_restored_to">« %1$s » restauré. À retrouver dans « %2$s ».</string>
     <string name="library_recently_deleted_empty_title">Rien de supprimé</string>
     <string name="library_recently_deleted_empty_body">Les livres supprimés restent ici jusqu\'à ce que vous les restauriez ou les supprimiez définitivement.</string>
     <string name="library_recently_deleted_purge_content_description">Supprimer définitivement</string>

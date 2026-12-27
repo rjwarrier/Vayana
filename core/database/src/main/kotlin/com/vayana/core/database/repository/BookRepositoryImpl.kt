@@ -527,10 +527,15 @@ class BookRepositoryImpl @Inject constructor(
 
     override suspend fun restore(id: Long) {
         database.withTransaction {
-            bookDao.getById(id)?.let { book -> tombstoneDao.deleteBySyncId(book.syncId) }
-            bookDao.restore(id, System.currentTimeMillis())
+            val book = bookDao.getById(id) ?: return@withTransaction
+            // After the delete even when another device's clock runs ahead, or the next sync would delete it again.
+            val deletedAt = maxOf(book.deletionUpdatedAt ?: 0L, tombstoneDao.findBySyncId(book.syncId)?.deletedAt ?: 0L)
+            tombstoneDao.deleteBySyncId(book.syncId)
+            bookDao.restore(id, maxOf(System.currentTimeMillis(), deletedAt + 1))
         }
     }
+
+    override suspend fun restoredBooks(): Map<String, Long> = bookDao.restoredBooks().associate { it.syncId to it.restoredAt }
 
     override suspend fun purgeEverywhere(id: Long): PurgedBook? = database.withTransaction {
         val book = bookDao.getById(id) ?: return@withTransaction null

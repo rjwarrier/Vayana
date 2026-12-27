@@ -49,11 +49,13 @@ import com.vayana.core.resources.R
 @Composable
 fun RecentlyDeletedRoute(
     onBack: () -> Unit,
+    onOpenBook: (Long) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val deletedBooks by viewModel.recentlyDeletedBooks.collectAsStateWithLifecycle()
     val deletionNotice by viewModel.permanentDeletionNotice.collectAsStateWithLifecycle()
+    val restoredBook by viewModel.restoredBook.collectAsStateWithLifecycle()
 
     RecentlyDeletedScreen(
         modifier = modifier,
@@ -63,6 +65,9 @@ fun RecentlyDeletedRoute(
         onPurge = viewModel::deletePermanently,
         deletionNotice = deletionNotice,
         onDeletionNoticeShown = viewModel::consumePermanentDeletionNotice,
+        restoredBook = restoredBook,
+        onRestoredBookShown = viewModel::consumeRestoredBook,
+        onOpenBook = onOpenBook,
     )
 }
 
@@ -76,10 +81,14 @@ private fun RecentlyDeletedScreen(
     onPurge: (Long) -> Unit,
     deletionNotice: PermanentDeletionNotice?,
     onDeletionNoticeShown: (PermanentDeletionNotice) -> Unit,
+    restoredBook: RestoredBook?,
+    onRestoredBookShown: (RestoredBook) -> Unit,
+    onOpenBook: (Long) -> Unit,
 ) {
     var purgingBook by remember { mutableStateOf<Book?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     PermanentDeletionNoticeEffect(deletionNotice, snackbarHostState, onDeletionNoticeShown)
+    RestoredBookEffect(restoredBook, snackbarHostState, onRestoredBookShown, onOpenBook)
 
     Scaffold(
         modifier = modifier,

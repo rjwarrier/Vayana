@@ -548,6 +548,7 @@
     <string name="share_card_status_reading">ഇപ്പോൾ വായിക്കുന്നു</string>
     <string name="library_added_on">ചേർത്തത് %1$s</string>
     <string name="library_recently_deleted_restore">തിരികെയെടുക്കുക</string>
+    <string name="library_restored_to">“%1$s” തിരികെയെടുത്തു. “%2$s” എന്നതിൽ കാണാം.</string>
     <string name="library_recently_deleted_empty_title">ഒന്നും ഇല്ലാതാക്കിയിട്ടില്ല</string>
     <string name="library_recently_deleted_empty_body">നിങ്ങൾ ഇല്ലാതാക്കുന്ന പുസ്തകങ്ങൾ തിരികെയെടുക്കുകയോ സ്ഥിരമായി നീക്കുകയോ ചെയ്യുന്നതുവരെ ഇവിടെയുണ്ടാകും.</string>
     <string name="library_recently_deleted_purge_content_description">സ്ഥിരമായി ഇല്ലാതാക്കുക</string>

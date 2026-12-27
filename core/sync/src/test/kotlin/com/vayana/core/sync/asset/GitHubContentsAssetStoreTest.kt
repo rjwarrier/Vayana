@@ -738,6 +738,20 @@ class GitHubContentsAssetStoreTest {
     }
 
     @Test
+    fun aRestoredBookIsSentWithoutAnyReadingToSend() = runBlocking {
+        val books = "vayana/snapshot-slices/1000/books.zip"
+        val client = RecordingGitHubHttpClient(*singleCommitResponses())
+        val remote = remotePortableSnapshotDocumentFrom("""{"slices":{"books":"$books"}}""", ExistingSha, mapOf("books" to books)) {
+            """{"books":[{"syncId":"b","fileHash":"h","isDeleted":true,"deletionUpdatedAt":5,"updatedAt":5}]}"""
+        }
+
+        val result = testStore(client).pushPortableReadingProgress(remote, patches = emptyList(), exportedAt = 2000, restoredAt = mapOf("b" to 9L))
+
+        assertEquals(1, result.pushed)
+        assertTrue(client.requests.isNotEmpty())
+    }
+
+    @Test
     fun slicedProgressPushCommitsNewSliceAndGuardedManifestTogether() = runBlocking {
         val client = RecordingGitHubHttpClient(*singleCommitResponses())
         val store = testStore(client)

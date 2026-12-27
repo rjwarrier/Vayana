@@ -138,6 +138,7 @@ fun patchPortableReadingProgressOnly(
     readingSessions: List<PortableReadingSession> = emptyList(),
     wordLookupCounters: List<PortableWordLookupCounter> = emptyList(),
     tombstones: List<PortableTombstone> = emptyList(),
+    restoredAt: Map<String, Long> = emptyMap(),
 ): PortableReadingProgressPatchResult {
     require(jsonText.length <= MaxPortableProgressJsonChars) { "Portable snapshot is too large" }
     require(patches.size <= MaxPortableProgressBooks) { "Portable progress patch has too many books" }
@@ -154,6 +155,8 @@ fun patchPortableReadingProgressOnly(
         .asSequence()
         .filter { patch -> patch.fileHash.isNotBlank() && patch.fileHash.length <= MaxFileHashChars }
         .associateBy { it.fileHash }
+    // First, so a book that is back also gets its position.
+    val restored = root.restoreBooks(restoredAt)
     var patched = 0
 
     for (index in 0 until books.length()) {
@@ -229,18 +232,44 @@ fun patchPortableReadingProgressOnly(
     val sessionsAdded = root.mergeReadingSessions(readingSessions)
     val wordLookupCountersMerged = root.mergeWordLookupCounters(wordLookupCounters)
     val tombstonesMerged = root.mergeTombstones(tombstones)
-    val changed = patched > 0 || sessionsAdded > 0 || wordLookupCountersMerged > 0 || tombstonesMerged > 0
+    val changed = restored > 0 || patched > 0 || sessionsAdded > 0 || wordLookupCountersMerged > 0 || tombstonesMerged > 0
 
     if (changed) {
         root.put("exportedAt", exportedAt)
     }
     return PortableReadingProgressPatchResult(
         jsonText = if (changed) root.toString() else jsonText,
-        patched = patched,
+        patched = patched + restored,
         sessionsAdded = sessionsAdded,
         wordLookupCountersMerged = wordLookupCountersMerged,
         tombstonesMerged = tombstonesMerged,
     )
+}
+
+/** [booksJson] with the books of [restoredAt] (sync id to restore time) live again, or null when it already says so. */
+internal fun restorePortableBooks(booksJson: String, restoredAt: Map<String, Long>, exportedAt: Long): String? {
+    if (restoredAt.isEmpty()) return null
+    val root = JSONObject(booksJson)
+    return if (root.restoreBooks(restoredAt) > 0) root.put("exportedAt", exportedAt).toString() else null
+}
+
+/**
+ * The later of a delete and a restore wins. A record that isn't deleted takes the restore's time too: its delete may
+ * so far exist only as a tombstone, which the time outranks on other devices.
+ */
+private fun JSONObject.restoreBooks(restoredAt: Map<String, Long>): Int {
+    if (restoredAt.isEmpty()) return 0
+    val books = optJSONArray("books") ?: return 0
+    var restored = 0
+    for (index in 0 until books.length()) {
+        val book = books.optJSONObject(index) ?: continue
+        val at = restoredAt[book.optBoundedString("syncId", MaxSyncIdChars)] ?: continue
+        if (at <= book.optLong("deletionUpdatedAt", 0L)) continue
+        // updatedAt stays: it also decides whose title and tags win, which a restore says nothing about.
+        book.put("isDeleted", false).put("deletionUpdatedAt", at)
+        restored += 1
+    }
+    return restored
 }
 
 private fun JSONObject.mergeTombstones(tombstones: List<PortableTombstone>): Int {

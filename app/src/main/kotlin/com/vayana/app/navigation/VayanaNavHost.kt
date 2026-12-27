@@ -265,6 +265,7 @@ fun VayanaNavHost(
         composable<RecentlyDeletedRoute> { backStackEntry ->
             RecentlyDeletedScreenRoute(
                 onBack = { navController.popBackStack() },
+                onOpenBook = { bookId -> navController.navigate(BookDetailRoute(bookId)) },
                 viewModel = navController.sharedLibraryViewModel(backStackEntry),
             )
         }

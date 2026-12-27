@@ -548,6 +548,7 @@
     <string name="share_card_status_reading">இப்போது வாசிக்கிறேன்</string>
     <string name="library_added_on">சேர்த்தது: %1$s</string>
     <string name="library_recently_deleted_restore">மீட்டெடு</string>
+    <string name="library_restored_to">“%1$s” மீட்டெடுக்கப்பட்டது. “%2$s” பகுதியில் காணலாம்.</string>
     <string name="library_recently_deleted_empty_title">எதுவும் நீக்கப்படவில்லை</string>
     <string name="library_recently_deleted_empty_body">நீங்கள் நீக்கும் நூல்கள், மீட்டெடுக்கும் வரை அல்லது நிரந்தரமாக நீக்கும் வரை இங்கே இருக்கும்.</string>
     <string name="library_recently_deleted_purge_content_description">நிரந்தரமாக நீக்கு</string>

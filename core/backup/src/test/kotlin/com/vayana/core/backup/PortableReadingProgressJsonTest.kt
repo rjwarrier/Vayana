@@ -1251,4 +1251,13 @@ class PortableReadingProgressJsonTest {
             tombstones = listOf(PortableTombstone(syncId = "note-a", entityType = "annotation", deletedAt = 1600)),
             settings = mapOf("theme" to "sepia"),
         )
+
+    @Test fun aRestoredBookInASingleDocumentIsLiveAgainWithItsPosition() {
+        val json = """{"books":[{"syncId":"book","fileHash":"hash","isDeleted":true,"deletionUpdatedAt":100,"updatedAt":100}]}"""
+        val patch = PortableReadingProgressPatch("hash", "here", 0.5f, 300, 50, null, 60)
+        val result = patchPortableReadingProgressOnly(json, listOf(patch), 400, restoredAt = mapOf("book" to 200L))
+        val book = JSONObject(result.jsonText).getJSONArray("books").getJSONObject(0)
+        assertEquals(false, book.getBoolean("isDeleted"))
+        assertEquals("here", book.getString("lastLocator"))
+    }
 }

@@ -469,13 +469,18 @@ fun patchSlicedPortableReadingProgress(
     readingSessions: List<PortableReadingSession> = emptyList(),
     wordLookupCounters: List<PortableWordLookupCounter> = emptyList(),
     tombstones: List<PortableTombstone> = emptyList(),
+    restoredAt: Map<String, Long> = emptyMap(),
 ): SlicedPortableReadingProgressPatchResult {
     val sliceWrites = linkedMapOf<String, String>()
-    val booksSlice = sliceJsonByKey[PortableSnapshotSlice.Books.key]
+    val publishedBooks = sliceJsonByKey[PortableSnapshotSlice.Books.key]
+    // Whether a book is deleted is only in books, so a restore rewrites that slice.
+    val restoredBooks = publishedBooks?.let { restorePortableBooks(it, restoredAt, exportedAt) }
+    restoredBooks?.let { sliceWrites[PortableSnapshotSlice.Books.publishPath(exportedAt)] = it }
+    val booksSlice = restoredBooks ?: publishedBooks
     val progressSlice = sliceJsonByKey[ReadingProgressSliceKey]
     // Positions already pushed since books was written count as the cloud's: only newer ones join the progress slice.
     val currentBooks = booksSlice?.let { books -> progressSlice?.let { applyPortableReadingProgressSlice(books, it) } ?: books }
-    val bookPatch = patchPortableReadingProgressOnly(jsonText = currentBooks ?: manifestJson, patches = patches, exportedAt = exportedAt)
+    val bookPatch = patchPortableReadingProgressOnly(jsonText = currentBooks ?: manifestJson, patches = patches, exportedAt = exportedAt, restoredAt = restoredAt)
     if (currentBooks != null && bookPatch.patched > 0) {
         sliceWrites[PortableSnapshotSlice.ReadingProgress.publishPath(exportedAt)] =
             readingProgressSliceJson(progressSlice, before = currentBooks, after = bookPatch.jsonText, exportedAt = exportedAt)
@@ -514,7 +519,8 @@ fun patchSlicedPortableReadingProgress(
     return SlicedPortableReadingProgressPatchResult(
         manifestJson = manifest,
         sliceWrites = sliceWrites,
-        patched = bookPatch.patched,
+        // A rewritten books slice counts, or a restore on its own would never be uploaded.
+        patched = bookPatch.patched + (if (restoredBooks != null) 1 else 0),
         sessionsAdded = sessions.sessionsAdded,
         wordLookupCountersMerged = counters.wordLookupCountersMerged,
         tombstonesMerged = tombstonePatch.tombstonesMerged,

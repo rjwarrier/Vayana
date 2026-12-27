@@ -374,6 +374,8 @@ suspend fun GitHubContentsAssetStore.pushPortableReadingProgress(
     readingSessions: List<PortableReadingSession> = emptyList(),
     wordLookupCounters: List<PortableWordLookupCounter> = emptyList(),
     tombstones: List<PortableTombstone> = emptyList(),
+    /** Books restored here from Recently deleted: sync id to restore time. */
+    restoredAt: Map<String, Long> = emptyMap(),
     /**
      * Slices with no local change since this device published them (see [locallyUnchangedSliceKeys]). Where the
      * snapshot still points at that file, this device has nothing new for it: it is neither downloaded nor patched.
@@ -388,6 +390,7 @@ suspend fun GitHubContentsAssetStore.pushPortableReadingProgress(
             readingSessions = readingSessions,
             wordLookupCounters = wordLookupCounters,
             tombstones = tombstones,
+            restoredAt = restoredAt,
         )
         val pushResult = PortableReadingProgressPushResult(
             patched = result.patched,
@@ -408,7 +411,7 @@ suspend fun GitHubContentsAssetStore.pushPortableReadingProgress(
     // Only slices with local data to merge are worth downloading; the rest can't change.
     val neededSlices = buildList {
         // Positions live in "books": a snapshot in the compact format keeps them in a slice instead of the manifest.
-        if (patches.isNotEmpty() && remote.slicePathOrNull(RemotePortableSnapshotSlice.Books.key) != null) {
+        if ((patches.isNotEmpty() || restoredAt.isNotEmpty()) && remote.slicePathOrNull(RemotePortableSnapshotSlice.Books.key) != null) {
             add(RemotePortableSnapshotSlice.Books)
         }
         if (sessionsToPush.isNotEmpty()) add(RemotePortableSnapshotSlice.ReadingSessions)
@@ -432,6 +435,7 @@ suspend fun GitHubContentsAssetStore.pushPortableReadingProgress(
         readingSessions = sessionsToPush,
         wordLookupCounters = countersToPush,
         tombstones = tombstonesToPush,
+        restoredAt = restoredAt,
     )
     if (result.changed > 0) {
         val manifestBytes = result.manifestJson.toByteArray(Charsets.UTF_8)

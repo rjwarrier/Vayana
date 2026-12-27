@@ -286,6 +286,8 @@ class ReadingProgressOnlySyncer @Inject constructor(
                         readingSessions = readingSessions,
                         wordLookupCounters = wordLookupCounters,
                         tombstones = tombstones,
+                        // Read after the pull, which may have deleted one of them again.
+                        restoredAt = bookRepository.restoredBooks(),
                         locallyUnchangedSliceKeys = syncedSnapshotSliceDao.locallyUnchangedSliceKeys(),
                     ).pushed
                     if (pushed > 0) {

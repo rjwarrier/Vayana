@@ -548,6 +548,7 @@
     <string name="share_card_status_reading">Lese ich gerade</string>
     <string name="library_added_on">Hinzugefügt am %1$s</string>
     <string name="library_recently_deleted_restore">Wiederherstellen</string>
+    <string name="library_restored_to">„%1$s“ wiederhergestellt. Zu finden unter „%2$s“.</string>
     <string name="library_recently_deleted_empty_title">Nichts gelöscht</string>
     <string name="library_recently_deleted_empty_body">Gelöschte Bücher bleiben hier, bis du sie wiederherstellst oder endgültig entfernst.</string>
     <string name="library_recently_deleted_purge_content_description">Endgültig löschen</string>

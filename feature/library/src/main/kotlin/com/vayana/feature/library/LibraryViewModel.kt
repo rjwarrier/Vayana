@@ -787,8 +787,25 @@ class LibraryViewModel @Inject constructor(
         .withAbsolutePaths()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    private val _restoredBook = MutableStateFlow<RestoredBook?>(null)
+
+    /** The book just restored, until Recently deleted has said where it went. */
+    val restoredBook: StateFlow<RestoredBook?> = _restoredBook
+
+    fun consumeRestoredBook(book: RestoredBook) {
+        _restoredBook.compareAndSet(book, null)
+    }
+
+    /** Brings a book back and sends that to other devices, retried later when offline. */
     fun restoreBook(bookId: Long) {
-        viewModelScope.launch { bookRepository.restore(bookId) }
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                val book = bookRepository.getById(bookId) ?: return@withContext
+                bookRepository.restore(bookId)
+                _restoredBook.value = RestoredBook.of(book)
+                readingStateSyncScheduler.requestPublish()
+            }
+        }
     }
 
     val shelves: StateFlow<List<Shelf>> = shelfRepository.observeAll()
