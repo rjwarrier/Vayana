@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModelStore
 import com.vayana.core.common.DispatcherProvider
 import com.vayana.core.database.VayanaDatabase
 import com.vayana.core.database.di.DatabaseModule
+import com.vayana.core.database.model.Annotation
+import com.vayana.core.database.model.AnnotationType
 import com.vayana.core.database.repository.AnnotationRepository
 import com.vayana.core.database.repository.BookRepository
 import com.vayana.core.database.repository.ReadingSessionRepository
@@ -30,7 +32,9 @@ import com.vayana.format.ocr.RecognizedPage
 import com.vayana.format.ocr.RecognizedWord
 import com.vayana.reader.api.BookEngine
 import com.vayana.reader.api.Locator
+import com.vayana.reader.api.MergedRange
 import com.vayana.reader.api.NavTarget
+import com.vayana.reader.api.ReaderSelection
 import java.io.File
 import java.lang.reflect.Proxy
 import kotlin.test.AfterTest
@@ -65,6 +69,10 @@ class ReaderViewModelPositionPromptTest {
     private lateinit var reader: ReaderViewModel
     private var persistedPosition: Pair<String, Float>? = null
     private val navigated = mutableListOf<NavTarget>()
+    private val updated = mutableListOf<Annotation>()
+    private val deleted = mutableListOf<Long>()
+    private val offeredToMerge = mutableListOf<String>()
+    private var merged: MergedRange? = null
     private val bookHash = "a".repeat(64)
     private lateinit var textTarget: String
 
@@ -101,6 +109,13 @@ class ReaderViewModelPositionPromptTest {
                 else -> error("Unexpected words call: $method")
             }
         }
+        val annotations = stub<AnnotationRepository> { method, args ->
+            when (method) {
+                "update" -> { updated += args[0] as Annotation; Unit }
+                "softDeleteAll" -> { (args[0] as Collection<*>).mapTo(deleted) { it as Long }; Unit }
+                else -> error("Unexpected annotation call: $method")
+            }
+        }
         val roots = StorageRoots(context)
         val syncer = ReadingProgressOnlySyncer(
             settings, books, sessions, words, database.tombstoneDao(), dispatchers,
@@ -109,7 +124,7 @@ class ReaderViewModelPositionPromptTest {
             SyncOperationCoordinator(), database.syncedSnapshotSliceDao(), SyncDataUsageLog(context),
         )
         reader = ReaderViewModel(
-            SavedStateHandle(mapOf("bookId" to 1L)), books, ChapterTimeEstimates(), ReadAloudStatusHolder(), unused<AnnotationRepository>(),
+            SavedStateHandle(mapOf("bookId" to 1L)), books, ChapterTimeEstimates(), ReadAloudStatusHolder(), annotations,
             database, roots, settings, unused<DictionaryRepository>(), unused<OnlineDictionary>(), words, sessions,
             unused<VocabularyCardRepository>(), syncer, dispatchers, scope, context,
         )
@@ -118,6 +133,8 @@ class ReaderViewModelPositionPromptTest {
         val engine = stub<BookEngine> { method, args ->
             when (method) {
                 "goTo" -> { navigated += args[0] as NavTarget; Unit }
+                "mergeRanges" -> { (args[1] as List<*>).mapTo(offeredToMerge) { it as String }; merged }
+                "clearSelection" -> Unit
                 "close" -> Unit
                 else -> error("Unexpected engine call: $method")
             }
@@ -238,6 +255,42 @@ class ReaderViewModelPositionPromptTest {
         main.scheduler.runCurrent()
         assertEquals(scanPageCfi(99), (navigated.single() as NavTarget.ToLocator).locator.cfi)
     }
+
+    @Test
+    fun highlightingAcrossOthersJoinsThemIntoTheOldest() {
+        reader.setField("textView", false)
+        val newer = highlight(id = 2, locator = "epubcfi(/6/4!/4/2,/1:8,/1:18)", note = "Second", createdAt = 20)
+        val older = highlight(id = 1, locator = "epubcfi(/6/4!/4/2,/1:0,/1:7)", note = "First", createdAt = 10)
+        val apart = highlight(id = 3, locator = "epubcfi(/6/4!/4/2,/1:40,/1:50)", note = "Apart", createdAt = 5)
+        val elsewhere = highlight(id = 4, locator = "epubcfi(/6/6!/4/2,/1:0,/1:7)", note = null, createdAt = 1)
+        val underline = highlight(id = 5, locator = "epubcfi(/6/4!/4/2,/1:4,/1:9)", note = null, createdAt = 1)
+            .copy(type = AnnotationType.UNDERLINE)
+        val state = reader.uiState.value as ReaderUiState.Loaded
+        reader.state<ReaderUiState>("_uiState").value = state.copy(
+            annotations = listOf(newer, older, apart, elsewhere, underline),
+            selection = ReaderSelection("epubcfi(/6/4!/4/2,/1:4,/1:13)", "two three", chapterTitle = "Second chapter"),
+        )
+        merged = MergedRange("epubcfi(/6/4!/4/2,/1:0,/1:18)", "one two three four", listOf(newer.locator, older.locator))
+
+        reader.createHighlight("pink")
+        main.scheduler.runCurrent()
+
+        assertEquals(listOf(newer.locator, older.locator, apart.locator), offeredToMerge)
+        assertEquals(
+            older.copy(
+                locator = "epubcfi(/6/4!/4/2,/1:0,/1:18)", selectedText = "one two three four", colorKey = "pink",
+                readerNote = "Second\n\nFirst",
+            ),
+            updated.single(),
+        )
+        assertEquals(listOf(2L), deleted)
+        assertNull((reader.uiState.value as ReaderUiState.Loaded).selection)
+    }
+
+    private fun highlight(id: Long, locator: String, note: String?, createdAt: Long) = Annotation(
+        id = id, bookId = 1, type = AnnotationType.HIGHLIGHT, colorKey = "yellow", locator = locator, chapterTitle = "Second chapter",
+        chapterHref = null, selectedText = "words", readerNote = note, createdAt = createdAt, updatedAt = createdAt,
+    )
 
     private fun ReaderViewModel.setField(name: String, value: Any) {
         javaClass.getDeclaredField(name).apply { isAccessible = true }.set(this, value)
