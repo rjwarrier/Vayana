@@ -140,9 +140,10 @@ function protect(password: string) {
  * Pages come in groups of 20, as most programs write them. With one flat list, pdf.js visits every page before the one it
  * looks for.
  *
+ * A [scanned] page only has a grey bar, and no words.
  * [padding] bytes that draw nothing are added to each page, as if it had a picture.
  */
-export function pdf(pages: number, { padding = 0, password = '', outline = false } = {}): Buffer {
+export function pdf(pages: number, { padding = 0, password = '', outline = false, scanned = false } = {}): Buffer {
   const lock = password ? protect(password) : null
   const last = 4 + pages * 2
   const group = (page: number) => last + (outline ? 2 : 0) + Math.floor(page / 20)
@@ -151,7 +152,7 @@ export function pdf(pages: number, { padding = 0, password = '', outline = false
     `<</Type/Pages/Count ${pages}/Kids[${groups.map(first => `${group(first)} 0 R`).join(' ')}]>>`,
     '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
   for (let n = 0; n < pages; n++) {
-    const plain = `BT /F1 24 Tf 72 700 Td (Page number ${n + 1} of the sample) Tj ET${padding ? `\n%${'x'.repeat(padding)}` : ''}`
+    const plain = `${scanned ? '0.5 g 72 668 268 24 re f' : `BT /F1 24 Tf 72 700 Td (Page number ${n + 1} of the sample) Tj ET`}${padding ? `\n%${'x'.repeat(padding)}` : ''}`
     const text = lock ? lock.encrypt(5 + n * 2, plain) : plain
     objects.push(`<</Type/Page/Parent ${group(n)} 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5 + n * 2} 0 R>>`,
       `<</Length ${text.length}>>stream\n${text}\nendstream`)

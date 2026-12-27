@@ -1,6 +1,6 @@
 # Vayana Web
 
-A reader for the library that Vayana syncs to your own private GitHub repository. In progress: you can connect to a repository, look through your books, shelves and notes, and read EPUB and PDF books, also without a network. A build that may send changes can also highlight, take notes, manage the library and add books. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
+A reader for the library that Vayana syncs to your own private GitHub repository. In progress: you can connect to a repository, look through your books, shelves and notes, and read EPUB and PDF books, also without a network. It shows reading statistics, reads aloud, and looks words up in Wiktionary if you allow it. A build that may send changes can also highlight, take notes, manage the library and add books. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
 
 Needs Node 24 or newer.
 
@@ -21,7 +21,7 @@ A normal build only reads: your place in a book stays in the browser. To send ch
 $env:VITE_SEND = 'position,session,status'; npm run build
 ```
 
-The kinds are `position`, `session`, `status`, `annotation`, `readNext`, `rating`, `detail`, `deletion`, `shelf`, `shelfBook`, `book`, `cover` and `offline`; `all` stands for every one. None has been tried with real devices yet (the exit checks in PLAN.md), so use such a build only with a separate private repository of made-up books.
+The kinds are `position`, `session`, `status`, `annotation`, `readNext`, `rating`, `detail`, `deletion`, `shelf`, `shelfBook`, `book`, `cover`, `offline` and `word`; `all` stands for every one. None has been tried with real devices yet (the exit checks in PLAN.md), so use such a build only with a separate private repository of made-up books.
 
 ## The reader engine
 
@@ -30,6 +30,8 @@ The reader engine is not kept here. `scripts/copy-reader.mjs` copies it from `re
 ## Sample files shared with Android
 
 `tests/golden/library` is a small made-up library written by the Android code, and `tests/golden/from-web` holds files written by the web code. `WebGoldenLibraryTest.kt` in `core/sync` checks both, so a format change on one side fails a test on the other. `tests/golden/details.json` holds book files with the title, author and cover that both sides must find in them; `WebBookDetailsTest.kt` in `feature/library` is the Android side.
+
+`src/translations` is made from the Android app's texts. After changing a text or a translation, run `node scripts/import-translations.ts`.
 
 After an intended format change:
 

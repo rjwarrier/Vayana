@@ -18,7 +18,8 @@ export const contentSecurityPolicy = [
   "font-src 'self' blob: data:",
   "media-src blob:",
   "frame-src 'self' blob:",
-  "connect-src 'self' blob: https://api.github.com",
+  // Wiktionary is only asked once the user switches the dictionary on (src/library/dictionary.ts).
+  "connect-src 'self' blob: https://api.github.com https://en.wiktionary.org",
   "manifest-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",

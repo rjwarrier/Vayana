@@ -16,7 +16,7 @@
 * { box-sizing: border-box; min-width: 0; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; }
 main { max-width: 34rem; margin-inline: auto; padding: clamp(1.5rem, 6vh, 4rem) 1.25rem 3rem; }
-h1 { margin: 1rem 0 .5rem; font-size: 1.875rem; line-height: 1.15; text-wrap: balance; }
+h1 { margin: 1rem 0 .5rem; font-size: 1.875rem; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
 h1:focus { outline: none; }
 h2 { margin: 0; font-size: 1.25rem; }
 h2 > a { display: inline-block; }
@@ -118,7 +118,7 @@ summary { display: list-item; min-height: 2.75rem; padding: .5rem 0; font-weight
 .pick { position: relative; isolation: isolate; display: block; height: 100%; cursor: pointer; }
 .pick input { position: absolute; top: .5rem; inset-inline-start: .5rem; width: 1.75rem; height: 1.75rem; outline: 2px solid var(--page); border-radius: .25rem; }
 .rows .pick { display: flex; gap: 1rem; align-items: center; padding: .5rem; }
-.gone { display: flex; gap: 1rem; align-items: center; padding: .5rem; }
+.gone { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; padding: .5rem; }
 .gone button { flex: none; }
 .rows .pick input { position: static; flex: none; }
 .picked { position: sticky; top: 3.5rem; z-index: 2; margin: 1rem 0; padding: .75rem 1rem; border-radius: .75rem; background: var(--panel); }
@@ -134,6 +134,7 @@ a:hover .words b { text-decoration: underline; }
 .words > span:not(.state) { color: var(--soft-ink); font-size: .9375rem; -webkit-line-clamp: 1; }
 .words > .state { display: block; font-size: .875rem; }
 .rows .words { flex: 1; }
+.gone .words { flex: 1 1 7rem; }
 .progress { display: block; height: .25rem; margin-top: .375rem; border-radius: .125rem; background: color-mix(in srgb, var(--line) 35%, transparent); }
 .progress > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .rows .progress { max-width: 14rem; }
@@ -174,6 +175,44 @@ table { border-collapse: collapse; margin-top: .5rem; }
 th, td { padding: .375rem 1.5rem .375rem 0; text-align: start; }
 th { color: var(--soft-ink); font-weight: 600; }
 
+/* Statistics. One colour, stronger for more; every number is also written out. */
+h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
+.goals, .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1rem; }
+.goals section { margin: 0; }
+.goals, .charts { margin-top: 1rem; }
+.period { max-width: 14rem; margin-top: .75rem; }
+.total { margin-top: 1rem; font-size: 2.25rem; font-weight: 600; line-height: 1.2; }
+.chart { margin: 0; }
+.chart figcaption { font-weight: 600; }
+.chart .hint { font-weight: 400; }
+.bars { display: flex; gap: 2px; margin-top: .75rem; }
+.bars > div { flex: 1; }
+.bars > div:hover { background: var(--panel); }
+.bar-space { display: flex; align-items: end; height: 8rem; border-bottom: 1px solid var(--line); }
+.bar-space > span { width: 100%; max-width: 1.5rem; margin-inline: auto; border-radius: 4px 4px 0 0; background: var(--accent); }
+.bar-name { display: block; height: 1.25rem; margin-top: .25rem; color: var(--soft-ink); font-size: .75rem; text-align: center; white-space: nowrap; }
+.bars > div:nth-child(n + 8):last-child .bar-name { overflow: hidden; }
+.days { display: grid; grid-template-rows: repeat(7, 1fr); grid-auto-flow: column; grid-auto-columns: minmax(0, 1rem); gap: 2px; margin-top: 1rem; }
+.days > span { aspect-ratio: 1; border-radius: 2px; }
+.key { display: flex; align-items: center; gap: .25rem; }
+.key > span { width: .875rem; height: .875rem; border-radius: 2px; }
+.level0 { background: color-mix(in srgb, var(--line) 25%, var(--page)); }
+.level1 { background: color-mix(in srgb, var(--accent) 40%, var(--page)); }
+.level2 { background: color-mix(in srgb, var(--accent) 60%, var(--page)); }
+.level3 { background: color-mix(in srgb, var(--accent) 80%, var(--page)); }
+.level4 { background: var(--accent); }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Words */
+.word { max-width: 34rem; margin-top: 1rem; }
+.word .actions { gap: .5rem; }
+.word .actions button { padding-inline: 1rem; }
+.word h2 { font-size: 1.875rem; overflow-wrap: anywhere; }
+.word :focus:not(button) { outline: none; }
+.senses { margin: 0; padding-inline-start: 1.5rem; overflow-wrap: anywhere; }
+.senses li { margin-top: .75rem; }
+.senses p { margin: 0; }
+
 /* Reading. The bars and sheets take the colours of the page. */
 .button {
   display: inline-flex; align-items: center; min-height: 2.75rem; margin-top: .5rem; padding: .5rem 1.75rem; border-radius: 1.375rem;
@@ -195,6 +234,13 @@ th { color: var(--soft-ink); font-weight: 600; }
   max-width: min(34rem, 100% - 2rem); margin-inline: auto; padding: .75rem 1.25rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--panel);
 }
 .offer p { flex: 1 1 14rem; margin: 0; }
+/* Both at once: one goes to the top. */
+.offer + .aloud, .aloud + .offer { inset-block: 4rem auto; }
+.aloud { align-items: end; padding: .75rem; }
+.aloud [role=status], .aloud [role=status] p { flex: 1 0 100%; width: 100%; }
+.aloud [role=status]:empty { display: none; }
+.aloud .select { flex: 2 1 8rem; }
+.aloud .select:last-child { flex: 1 1 5rem; }
 .undo { position: fixed; z-index: 2; }
 .undo p { flex: none; }
 .bar h1 { flex: 1; margin: 0 .5rem; overflow: hidden; font-size: 1rem; white-space: nowrap; text-overflow: ellipsis; }
@@ -247,7 +293,10 @@ main.pages { width: 100%; max-width: none; padding: 0; overflow: hidden; }
   .sync:empty { display: none; }
   .book > h1 { font-size: 1.5rem; }
   nav { width: 100%; gap: 0; }
-  nav a { flex: 1; flex-direction: column; justify-content: center; gap: .125rem; min-height: 3.5rem; padding: 0; border-radius: 0; font-size: .8125rem; }
+  nav a { flex: 1 0 auto; text-align: center; flex-direction: column; justify-content: center; gap: .125rem; min-height: 3.5rem; padding: 0; border-radius: 0; font-size: .8125rem; }
+  /* Their long words are broken, so that the short ones stay whole. */
+  :is(:lang(ml), :lang(ta)) nav a { max-width: 22.5vw; font-size: .6875rem; overflow-wrap: anywhere; }
+  :is(:lang(ml), :lang(ta)) h1 { font-size: 1.5rem; }
   .picked { top: 0; }
   .picked .actions { flex-wrap: nowrap; overflow-x: auto; }
   .picked button { flex: none; }
@@ -255,4 +304,7 @@ main.pages { width: 100%; max-width: none; padding: 0; overflow: hidden; }
   .covers { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 1.25rem .875rem; }
 }
 /* No room for a title: it stays for screen readers. */
-@media (max-width: 24rem) { .bar h1 { color: transparent; text-overflow: clip; } }
+@media (max-width: 24rem) {
+  .bar h1 { margin: 0; color: transparent; text-overflow: clip; }
+  .bar .tool { width: 2.375rem; padding: .5rem; }
+}

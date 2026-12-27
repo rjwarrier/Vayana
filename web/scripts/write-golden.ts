@@ -6,6 +6,7 @@ import { newBook } from '../src/library/add.ts'
 import { makeNote } from '../src/library/notes.ts'
 import { noDetails } from '../src/library/details.ts'
 import { offlineFields } from '../src/library/offline.ts'
+import { newCard, review, toCards } from '../src/library/words.ts'
 import { ReadingTime } from '../src/reader/time.ts'
 import type { Change } from '../src/sync/draft.ts'
 import { GitHub } from '../src/sync/github.ts'
@@ -50,6 +51,8 @@ function added(id: string, ...what: Parameters<typeof newBook>): Change {
 const details = { title: 'Added on the web', author: 'Ann Author', series: 'Tales', seriesNumber: '2.5', description: 'Two\nlines', tagsCsv: 'one, two' }
 const page = (changes: object) => ({ pages: 300, page: 75, startedAt: at - 5000, finishedAt: 0, borrowed: false, returnAt: 0, ...changes })
 const printed = { format: 'PHYSICAL', fileHash: 'physical:made-up' }
+const saved = newCard({ word: 'susurrus', definition: 'A whispering sound.', sentence: 'The susurrus of leaves.', bookId: 'reading', bookTitle: 'Title of reading' }, at)
+saved.record.syncId = 'vocabulary-web'
 const changes: Change[] = [
   added('book-web', details, {
     format: 'EPUB', fileHash: file.asset.sha256, fileAsset: { ...file.asset, uploadedAt: at }, coverAsset: { ...cover.asset, uploadedAt: at }, coverAvailableLocally: true,
@@ -75,6 +78,8 @@ const changes: Change[] = [
   { kind: 'shelf', at, shelf: 'shelf-web', name: 'From the web' },
   { kind: 'shelfBook', at, shelf: 'shelf-web', book: 'reading', on: true },
   { kind: 'shelfBook', at, shelf: 'shelf-1', book: 'reading', on: false },
+  review(toCards([{ syncId: 'vocabulary-1', word: 'vayana', definition: 'reading', sentence: 'A sentence.', bookSyncId: 'reading', bookTitle: 'Title of reading', createdAt: 1000 }])[0]!, 'easy', at),
+  saved,
 ]
 const fake = new FakeGitHub()
 for (const { sha } of [file, cover]) fake.blobs.set(sha, Buffer.from('made up'))

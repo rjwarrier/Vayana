@@ -2,6 +2,7 @@ import { render } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Store, type SavedConnection } from '../store/db.ts'
 import { lock, resume, type Session } from '../sync/connection.ts'
+import { onLanguage, startLanguage } from '../language.ts'
 import { startOffline } from '../offline.ts'
 import type { Library } from '../sync/library.ts'
 import { text } from '../text.ts'
@@ -23,6 +24,8 @@ function App({ api }: { api?: string }) {
   const store = useRef<Store>(null)
   const [update, setUpdate] = useState<{ use: () => void } | null>(null)
   const tabs = useRef<BroadcastChannel>(null)
+  const [, redraw] = useState(0)
+  useEffect(() => onLanguage(() => redraw(count => count + 1)), [])
 
   useEffect(() => {
     // Locking or disconnecting counts for every tab: a reload drops the key and token that another tab holds.
@@ -85,5 +88,5 @@ function App({ api }: { api?: string }) {
 }
 
 export function start(root: HTMLElement, api?: string): void {
-  render(<App api={api} />, root)
+  void startLanguage().then(() => render(<App api={api} />, root))
 }

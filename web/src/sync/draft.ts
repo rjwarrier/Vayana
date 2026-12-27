@@ -31,6 +31,8 @@ export type Change =
   | { kind: 'cover'; at: number; book: string; asset: AssetReference & { uploadedAt: number }; blobs: Blobs }
   /** Pages, dates and loan of a book that is read outside the app. */
   | { kind: 'offline'; at: number; book: string; state: OfflineState }
+  /** A saved word as it is now: new, or just reviewed. */
+  | { kind: 'word'; at: number; record: JsonRecord }
 type Blobs = Record<string, string>
 export type ChangeKind = Change['kind']
 
@@ -39,6 +41,7 @@ export function keyOf(change: Change): string {
   switch (change.kind) {
     case 'session': return `session:${change.session.syncId}`
     case 'annotation': return `annotation:${change.record.syncId}`
+    case 'word': return `word:${change.record.syncId}`
     case 'detail': return `detail:${change.book}:${change.field}`
     case 'shelf': return `shelf:${change.shelf}`
     case 'shelfBook': return `shelfBook:${change.book}:${change.shelf}`
@@ -171,6 +174,7 @@ export function applyChanges(draft: Draft, changes: readonly Change[]): void {
       case 'book': applyBook(draft, change); break
       case 'cover': applyCover(draft, change); break
       case 'offline': applyOffline(draft, change); break
+      case 'word': applyWord(draft, change); break
     }
   }
 }
@@ -381,4 +385,17 @@ function applyOffline(draft: Draft, { at, book: id, state }: Of<'offline'>): voi
   draft.checkClock(time(book.updatedAt))
   if (at <= time(book.updatedAt)) return
   draft.put('books', defined({ ...book, ...offlineFields(book, state, at), updatedAt: at }))
+}
+
+/** The rules of mergeCloudCard in VocabularyCardRepositoryImpl.kt: the later review wins, and a deleted word stays gone. */
+function applyWord(draft: Draft, { at, record }: Of<'word'>): void {
+  const id = String(record.syncId)
+  const old = draft.find('vocabularyCards', id)
+  const stamp = old ? time(old.lastReviewedAt) || time(old.createdAt) : 0
+  draft.checkClock(stamp)
+  if (at <= stamp || time(draft.find('tombstones', `vocabulary_card:${id}`)?.deletedAt) >= at) return
+  // Saved on two devices: the card that is there already keeps its reviews.
+  const word = String(record.word).toLowerCase()
+  if (!old && draft.list('vocabularyCards').some(card => isRecord(card) && String(card.word).toLowerCase() === word)) return
+  draft.put('vocabularyCards', defined({ ...old, ...record }))
 }

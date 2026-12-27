@@ -5,6 +5,7 @@ import type { Store } from '../store/db.ts'
 import type { Session } from '../sync/connection.ts'
 import { GitHubError } from '../sync/github.ts'
 import type { Book } from './books.ts'
+import { recognizedText } from './recognized.ts'
 
 /** The file is not what the library says it is. */
 export class BookFileError extends Error {}
@@ -38,7 +39,9 @@ export async function bookFile(
 
 /** Makes [book] readable without a network, and asks the browser not to clear it away. */
 export async function keepBook(store: Store, session: Session, book: Book, commit: string): Promise<void> {
-  await bookFile(store, session, book, commit, true)
+  const file = await bookFile(store, session, book, commit, true)
+  // A scanned book can be read without its recognised text too.
+  if (file.type === 'application/pdf') await recognizedText(store, session, book.fileHash, commit).catch(() => null)
   // Not waited for: Firefox asks the user, and the book is here whatever the answer is.
   void navigator.storage.persist?.().catch(() => false)
 }

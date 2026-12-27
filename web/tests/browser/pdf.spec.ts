@@ -1,7 +1,8 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { FakeGitHub } from '../fake-github.ts'
+import { recognized, recognizedPage } from '../ocr.ts'
 import { epub, pdf } from './books.ts'
-import { openLibrary, publish, upload } from './connected.ts'
+import { openLibrary, passphrase, publish, upload } from './connected.ts'
 
 let fake: FakeGitHub
 let port: string
@@ -168,4 +169,34 @@ test('the PDF code is only loaded for a PDF', async ({ context }) => {
   await page.waitForTimeout(500)
   expect(loaded.some(url => url.endsWith('paginator.js'))).toBe(true)
   expect(loaded.filter(url => url.includes('pdf'))).toEqual([])
+})
+
+test('the words Android recognised on scanned pages can be searched', async ({ context }) => {
+  const file = pdf(3, { scanned: true })
+  const asset = await upload(fake, file)
+  const { pointer, path, envelope } = await recognized(asset.sha256, { 0: recognizedPage('Hello', 'reader'), 2: recognizedPage('Last', 'words') }, passphrase)
+  fake.files.set(`vayana/recognized-text/${asset.sha256}.json`, pointer)
+  fake.files.set(path, envelope)
+  const asked: string[] = []
+  const page = await read(context, file, { fileHash: asset.sha256, fileAsset: asset }, async page => {
+    page.on('request', request => asked.push(new URL(request.url()).pathname))
+  })
+  await ready(page)
+  await expect.poll(async () => (await drawn(page))?.words, { timeout: 15_000 }).toContain('Hello reader')
+  await page.getByRole('button', { name: 'Search' }).click()
+  await page.getByLabel('Search in this book').fill('last words')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: /Last words/ }).click()
+  await expect(foot(page)).toContainText('Page 3 of 3')
+  expect(asked.filter(path => path.startsWith('/ocr/'))).toEqual([])
+})
+
+test('a scanned book opens when its recognised text is damaged, and the search says so', async ({ context }) => {
+  const file = pdf(2, { scanned: true })
+  const asset = await upload(fake, file)
+  fake.files.set(`vayana/recognized-text/${asset.sha256}.json`, Buffer.from('{}'))
+  const page = await read(context, file, { fileHash: asset.sha256, fileAsset: asset })
+  await ready(page)
+  await page.getByRole('button', { name: 'Search' }).click()
+  await expect(page.getByText('scanned pages are not searched')).toBeVisible()
 })

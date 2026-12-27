@@ -91,12 +91,15 @@ for (const scheme of ['light', 'dark'] as const) {
     })
     for (const width of [1000, 320]) {
       await page.setViewportSize({ width, height: 700 })
-      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/settings', '/deleted', '/add', '/add/offline', '/book/p', '/book/none']) {
+      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/statistics', '/words', '/settings', '/deleted', '/add', '/add/offline', '/book/p', '/book/none']) {
         await page.evaluate(path => { location.hash = path }, path)
         await expect(page.locator('h1')).toBeFocused()
         expect(await faults(page), `${path} at ${width}`).toEqual([])
       }
     }
+    await page.evaluate(() => { location.hash = '/words' })
+    await page.getByRole('button', { name: 'Show the definition' }).click()
+    expect(await faults(page), 'a word').toEqual([])
     const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
     for (const [path, ...names] of [['/book/b', 'Shelves', 'Edit details', 'Change cover', 'Delete', 'Edit'], ['/book/p', 'Pages and dates'], ['/shelves', 'New shelf', 'Edit Holiday'], ['/notebook', 'Edit']]) {
       await page.evaluate(path => { location.hash = path! }, path)
@@ -128,6 +131,10 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.evaluate(() => { location.hash = '/read/b' })
     await expect(page.getByRole('button', { name: 'Contents' })).toBeEnabled({ timeout: 15_000 })
     expect(await faults(page), 'reader').toEqual([])
+    await press('Read aloud')
+    await expect(page.getByRole('group', { name: 'Read aloud' })).toBeVisible()
+    expect(await faults(page), 'reading aloud').toEqual([])
+    await page.getByRole('group', { name: 'Read aloud' }).getByRole('button', { name: /Stop|Close/ }).click()
     for (const name of ['Contents', 'Search', 'Notes', 'Appearance']) {
       await page.getByRole('button', { name, exact: true }).click()
       expect(await faults(page), name).toEqual([])

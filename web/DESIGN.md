@@ -220,12 +220,14 @@ Three layers, all required:
    font-src 'self' blob: data:;
    media-src blob:;
    frame-src 'self' blob:;
-   connect-src 'self' blob: https://api.github.com;
+   connect-src 'self' blob: https://api.github.com https://en.wiktionary.org;
    manifest-src 'self';
    base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'self'
    ```
 
    The hash allows one inline script: the one in the engine's `pdf-page.html` that sets the size of a PDF page. A book could repeat that script but not change it. `csp.ts` computes the hash from the file.
+
+   Wiktionary is only asked after the user has allowed it, and only gets the word.
 
    Inline styles are needed because books rely on them. Remote images, fonts and requests from a book are blocked, which also stops tracking pixels.
 2. **Section policy.** The shim's `registerResource` adds `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">` as the first child of `<head>` in every HTML and XHTML section. An XHTML section without `<head>` does not get one: it would become the first child of `<html>`, and every CFI in the section would point one element off.
@@ -400,7 +402,7 @@ If a pull finds a newer position for the open book, do not jump. Offer "Go to pa
 
 `epub.js` calls `registerResource` whenever `AndroidBridge` exists, so it cannot be omitted.
 
-`pdf.js` also requests `/page-cache/…` and `/ocr/…` from the site root. Both may return 404 safely at first. The service worker can answer `/ocr/` later. The host must not answer unknown paths with `index.html`, or these requests would appear to succeed.
+`pdf.js` also requests `/page-cache/…` and `/ocr/…` from the site root. The first may return 404. `src/reader/frame.ts` answers `/ocr/` from the decrypted text in memory (`src/library/recognized.ts`), so those requests never reach the network. The host must not answer unknown paths with `index.html`, or these requests would appear to succeed.
 
 The reader runs in its own same-origin iframe. The engine assumes it owns the window (`100vw`, `resize`, one open book), and removing the iframe is a reliable way to free a book's memory.
 
@@ -527,7 +529,7 @@ pdf.js, its worker, character maps and fonts are about 5 MB before compression. 
 
 **Accessibility.** WCAG 2.2 AA: full keyboard use, visible focus, labelled controls, highlight colours also named in text, and reduced motion respected. Book text stays in the page for screen readers.
 
-**Language.** English first, with the text of all screens in `src/text.ts` from the start. Errors from GitHub, decryption and snapshots still keep their text with the error; move them when translation begins. The Android app has nine languages in `core/resources`. A script can import the translations that match.
+**Language.** English first, with the text of all screens in `src/text.ts` from the start. Errors from GitHub, decryption and snapshots keep their text with the error, in English. `scripts/import-translations.ts` takes the texts that Android has in the same words from `core/resources`, in eight languages. `src/language.ts` puts them over the English ones when the user chooses a language.
 
 ## 10. Testing
 

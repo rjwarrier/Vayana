@@ -1,11 +1,12 @@
 /**
- * A zipped snapshot slice: one entry, always called annotations.json, at most 16 MiB unpacked
- * (zipSnapshotJson and unzipSnapshotJson in RemotePortableSnapshotStore.kt).
+ * The zips Vayana writes. A snapshot slice has one entry, always called annotations.json, of at most 16 MiB unpacked
+ * (zipSnapshotJson and unzipSnapshotJson in RemotePortableSnapshotStore.kt). Recognised text has one for each page.
  */
 import { readAtMost, type Bytes } from '../bytes.ts'
 
 export const MaxSliceBytes = 16 * 1024 * 1024
-const EntryName = new TextEncoder().encode('annotations.json')
+const SliceName = 'annotations.json'
+const EntryName = new TextEncoder().encode(SliceName)
 const LocalHeader = 0x04034b50
 const CentralHeader = 0x02014b50
 const EndRecord = 0x06054b50
@@ -62,30 +63,50 @@ export async function zipSlice(json: string): Promise<Bytes> {
   return zip
 }
 
-export async function unzipSlice(zip: Bytes): Promise<string> {
+/**
+ * The files in [zip], each unpacked only when it is asked for: a scanned book has one for every page. None may be larger
+ * than [maxBytes] unpacked.
+ */
+export function openZip(zip: Bytes, maxBytes: number, tooLarge = () => new Error('A file in the zip is too large')): Map<string, () => Promise<Bytes>> {
   const damaged = () => new Error('The sync file is damaged')
   const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength)
   const end = zip.length - 22 // Vayana never writes a zip comment
-  if (end < 0 || view.getUint32(end, true) !== EndRecord || view.getUint16(end + 10, true) !== 1) throw damaged()
-  const central = view.getUint32(end + 16, true)
-  // Java leaves the sizes in the local header empty, so they are read from the central directory.
-  if (central + 46 + EntryName.length > end || view.getUint32(central, true) !== CentralHeader) throw damaged()
-  const method = view.getUint16(central + 10, true)
-  const crc = view.getUint32(central + 16, true)
-  const packedBytes = view.getUint32(central + 20, true)
-  const dataBytes = view.getUint32(central + 24, true)
-  const nameBytes = view.getUint16(central + 28, true)
-  const local = view.getUint32(central + 42, true)
-  const name = zip.subarray(central + 46, central + 46 + nameBytes)
-  if (nameBytes !== EntryName.length || EntryName.some((byte, index) => name[index] !== byte)) throw damaged()
-  if (local + 30 > central || view.getUint32(local, true) !== LocalHeader) throw damaged()
-  const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true)
-  if (start + packedBytes > central) throw damaged()
-  const packed = zip.slice(start, start + packedBytes)
-  if (method !== Deflated && method !== 0) throw damaged()
-  // The size field is only a claim, so the limit is applied to what actually comes out.
-  const stream = method === Deflated ? streamOf(packed).pipeThrough(new DecompressionStream('deflate-raw')) : streamOf(packed)
-  const data = await readAtMost(stream, MaxSliceBytes, tooLarge)
-  if (data.length !== dataBytes || crc32(data) !== crc) throw damaged()
-  return new TextDecoder('utf-8', { fatal: true }).decode(data)
+  if (end < 0 || view.getUint32(end, true) !== EndRecord) throw damaged()
+  const files = new Map<string, () => Promise<Bytes>>()
+  const directory = view.getUint32(end + 16, true)
+  let at = directory
+  for (let left = view.getUint16(end + 10, true); left > 0; left--) {
+    // Java leaves the sizes in the local header empty, so they are read from the central directory.
+    if (at + 46 > end || view.getUint32(at, true) !== CentralHeader) throw damaged()
+    const method = view.getUint16(at + 10, true)
+    const crc = view.getUint32(at + 16, true)
+    const packedBytes = view.getUint32(at + 20, true)
+    const dataBytes = view.getUint32(at + 24, true)
+    const nameBytes = view.getUint16(at + 28, true)
+    const local = view.getUint32(at + 42, true)
+    const next = at + 46 + nameBytes + view.getUint16(at + 30, true) + view.getUint16(at + 32, true)
+    if (next > end || (method !== Deflated && method !== 0)) throw damaged()
+    if (local + 30 > directory || view.getUint32(local, true) !== LocalHeader) throw damaged()
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true)
+    if (start + packedBytes > directory) throw damaged()
+    const name = new TextDecoder().decode(zip.subarray(at + 46, at + 46 + nameBytes))
+    if (files.has(name)) throw damaged()
+    files.set(name, async () => {
+      const packed = zip.slice(start, start + packedBytes)
+      // The size field is only a claim, so the limit is applied to what actually comes out.
+      const stream = method === Deflated ? streamOf(packed).pipeThrough(new DecompressionStream('deflate-raw')) : streamOf(packed)
+      const data = await readAtMost(stream, maxBytes, tooLarge)
+      if (data.length !== dataBytes || crc32(data) !== crc) throw damaged()
+      return data
+    })
+    at = next
+  }
+  return files
+}
+
+export async function unzipSlice(zip: Bytes): Promise<string> {
+  const files = openZip(zip, MaxSliceBytes, tooLarge)
+  const slice = files.get(SliceName)
+  if (!slice || files.size !== 1) throw new Error('The sync file is damaged')
+  return new TextDecoder('utf-8', { fatal: true }).decode(await slice())
 }

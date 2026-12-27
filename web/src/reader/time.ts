@@ -17,6 +17,9 @@ export class ReadingTime {
   private intervals: [start: number, end: number][] = []
   private running = false
   private turned = false
+  /** Whether the book is being read aloud, and for how long it was. Android tells the two apart. */
+  private aloud = false
+  private listened = 0
   private activity: number
   private seen: number
 
@@ -35,6 +38,11 @@ export class ReadingTime {
     this.update(now, true)
   }
 
+  listen(now: number, aloud: boolean): void {
+    this.active(now)
+    this.aloud = aloud
+  }
+
   /** [present] is whether the book is on the screen and in front. */
   update(now: number, present: boolean): void {
     if (now < this.seen) {
@@ -44,6 +52,7 @@ export class ReadingTime {
     } else if (this.running) {
       const last = this.intervals.at(-1)!
       const end = Math.min(now - this.seen > Asleep ? this.seen : now, this.activity + Idle)
+      if (this.aloud) this.listened += Math.max(end - last[1], 0)
       last[1] = Math.max(last[1], end)
       if (!present || end < now) this.running = false
     }
@@ -59,15 +68,17 @@ export class ReadingTime {
     const spans = this.intervals.filter(([start, end]) => end > start)
     const milliseconds = spans.reduce((sum, [start, end]) => sum + end - start, 0)
     if (!this.turned || milliseconds < 1000) return null
+    const listened = Math.floor(this.listened / 1000)
     return {
       syncId: this.id, startedAt: spans[0]![0], endedAt: spans.at(-1)![1], durationSeconds: Math.floor(milliseconds / 1000),
-      activeIntervals: spans.map(span => span.join(':')).join(','),
+      activeIntervals: spans.map(span => span.join(':')).join(','), ...listened > 0 && { listenedSeconds: listened },
     }
   }
 
   private begin(): void {
     this.id = `session-${crypto.randomUUID()}`
     this.intervals = []
+    this.listened = 0
     this.running = this.turned = false
   }
 }

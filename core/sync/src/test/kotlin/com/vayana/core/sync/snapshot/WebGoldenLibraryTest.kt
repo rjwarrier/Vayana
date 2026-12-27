@@ -19,6 +19,7 @@ import com.vayana.core.backup.parsePortableReadingSessions
 import com.vayana.core.backup.parsePortableShelfMemberships
 import com.vayana.core.backup.parsePortableShelves
 import com.vayana.core.backup.parsePortableTombstones
+import com.vayana.core.backup.parsePortableVocabularyCards
 import com.vayana.core.backup.portableSnapshotSlicePaths
 import com.vayana.core.backup.repointPortableSnapshotSlices
 import com.vayana.core.backup.toSlicedJsonDocuments
@@ -143,6 +144,16 @@ class WebGoldenLibraryTest {
         assertEquals(
             listOf("annotation-1" to "annotation", "rated-later-here" to "book", "shelf_membership:reading:shelf-1" to "shelf_membership"),
             parsePortableTombstones(merged).filter { it.deletedAt == at }.map { it.syncId to it.entityType }.sortedBy { it.first },
+        )
+
+        // Answered "easy" there, and a word saved there.
+        val day = 24 * 60 * 60_000L
+        assertEquals(
+            listOf(
+                PortableVocabularyCard("vocabulary-1", "vayana", "reading", "A sentence.", "reading", "Title of reading", 1_000, at, false, at + 4 * day, 4, 2.65f, 1),
+                PortableVocabularyCard("vocabulary-web", "susurrus", "A whispering sound.", "The susurrus of leaves.", "reading", "Title of reading", at, null, false),
+            ),
+            parsePortableVocabularyCards(merged).sortedBy { it.syncId },
         )
 
         // The checks of ReadingSessionRepositoryImpl.mergeCloudSession, which skips a session that fails one.

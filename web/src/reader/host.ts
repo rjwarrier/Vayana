@@ -1,4 +1,5 @@
-import type { EngineAnnotation, ReaderEventName, ReaderEvents, VayanaReader } from './engine.ts'
+import type { Chunk, SpokenBook } from './aloud.ts'
+import type { EngineAnnotation, ReaderEventName, ReaderEvents, RecognizedPages, VayanaReader } from './engine.ts'
 import { bookCss, type PageColors, type ReaderSettings } from './style.ts'
 
 /** The app's own bars leave little to add above and below the text, so Android's larger margins are not used. */
@@ -21,6 +22,7 @@ export class ReaderHost {
   readonly ready: Promise<void>
   private readonly events = new EventTarget()
   private bookUrl: string | null = null
+  private requests = 0
 
   constructor(container: HTMLElement) {
     this.frame = document.createElement('iframe')
@@ -51,8 +53,9 @@ export class ReaderHost {
   }
 
   /** Resolves when the first page can be used; a resume position only works here, not afterwards. */
-  async open(book: Blob, cfi: string | null = null, pageCounts: unknown = null): Promise<ReaderEvents['opened']> {
+  async open(book: Blob, cfi: string | null = null, pageCounts: unknown = null, recognized?: RecognizedPages): Promise<ReaderEvents['opened']> {
     await this.ready
+    this.frame.contentWindow!.recognized = recognized
     this.bookUrl = URL.createObjectURL(book)
     const { promise, resolve, reject } = Promise.withResolvers<ReaderEvents['opened']>()
     const stops = [
@@ -148,6 +151,24 @@ export class ReaderHost {
       }
     }))
     return new Set(marks.filter((_, index) => !found[index]).map(({ id }) => id))
+  }
+
+  private request(ask: (id: number) => unknown): Promise<Record<string, unknown>> {
+    const id = ++this.requests
+    return new Promise(resolve => {
+      const stop = this.on('reply', reply => {
+        if (reply.requestId !== id) return
+        stop()
+        resolve(reply)
+      })
+      void ask(id)
+    })
+  }
+  readonly spoken: SpokenBook = {
+    start: cfi => this.request(id => this.engine.startSpeech(id, cfi)) as unknown as Promise<Chunk>,
+    next: () => this.request(id => this.engine.nextSpeechChunk(id)) as unknown as Promise<Chunk>,
+    mark: (id, start, end) => void this.engine.markSpeech(id, start, end),
+    stop: () => this.engine.stopSpeech(),
   }
 
   close(): void {

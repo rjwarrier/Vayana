@@ -6,6 +6,7 @@ import type { AssetReference } from '../crypto/envelope.ts'
 import type { Library } from '../sync/library.ts'
 import { progressStamp } from '../sync/overlay.ts'
 import { isRecord, type JsonRecord } from '../sync/snapshot.ts'
+import { toCards, type Card } from './words.ts'
 
 export interface Book {
   id: string
@@ -63,7 +64,7 @@ export interface Note {
   /** Imported from Goodreads, not made by the user. */
   popular: boolean
 }
-export interface ReadingSession { id: string; bookId: string; startedAt: number; endedAt: number; seconds: number; device: string }
+export interface ReadingSession { id: string; bookId: string; startedAt: number; endedAt: number; seconds: number; listened: number; device: string }
 
 export interface LibraryView {
   books: Book[]
@@ -73,11 +74,18 @@ export interface LibraryView {
   shelves: Shelf[]
   notes: Note[]
   sessions: ReadingSession[]
+  cards: Card[]
   /** The fraction of a book from which it counts as finished. */
   /** How many books may wait in Read next. */
   readNextLimit: number
   finishedFrom: number
+  /** 0 when there is no goal. */
   goalMinutes: number
+  yearGoal: number
+  /** 0 for Sunday, 1 for Monday. */
+  weekStart: number
+  /** Whether reading in Kelvi counts towards the daily goal. */
+  countKelvi: boolean
 }
 
 const words = (value: unknown) => typeof value === 'string' ? value.trim() : ''
@@ -181,6 +189,12 @@ export function finishThreshold(settings: JsonRecord): number {
   return percent >= 90 && percent <= 100 ? percent / 100 : 0.98
 }
 
+/** A whole number from the settings. Android stores them as text, and 0 can be a choice. */
+function setting(settings: JsonRecord, key: string, fallback: number, most: number): number {
+  const value = Number(settings[key] ?? NaN)
+  return Number.isInteger(value) && value >= 0 ? Math.min(value, most) : fallback
+}
+
 export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | 'settings'>): LibraryView {
   const books = snapshot.books.filter(record => record.isDeleted !== true && words(record.syncId)).map(toBook)
   const byId = new Map(books.map(book => [book.id, book]))
@@ -203,8 +217,10 @@ export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | '
       startedAt: count(record.startedAt),
       endedAt: count(record.endedAt),
       seconds: count(record.durationSeconds),
+      listened: count(record.listenedSeconds),
       device: words(record.deviceName),
     })),
+    cards: toCards(snapshot.vocabularyCards),
     deleted: snapshot.books.filter(record => record.isDeleted === true && words(record.syncId) && !purged.has(`book_purge:${words(record.syncId)}`))
       .map(record => {
         const at = count(record.deletionUpdatedAt) || count(record.updatedAt)
@@ -212,7 +228,10 @@ export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | '
       }).sort((a, b) => b.at - a.at),
     readNextLimit: Math.min(Math.max(Math.floor(Number(settings['library.read_next_capacity'])) || 10, 2), 50),
     finishedFrom: finishThreshold(settings),
-    goalMinutes: count(Number(settings['goals.daily_reading_minutes'])) || 20,
+    goalMinutes: setting(settings, 'goals.daily_reading_minutes', 20, 180),
+    yearGoal: setting(settings, 'goals.yearly_books', 12, 100),
+    weekStart: settings['goals.week_start'] === 'MONDAY' ? 1 : 0,
+    countKelvi: String(settings['reading.include_kelvi_in_daily_time']) === 'true',
   }
 }
 
@@ -330,11 +349,15 @@ export const readNext = ({ books }: LibraryView) => books.filter(book => book.re
 export const recentlyAdded = ({ books }: LibraryView, limit: number) =>
   [...books].sort((a, b) => b.createdAt - a.createdAt || compare(a.id, b.id)).slice(0, limit)
 
+/** Time in Kelvi counts towards the day only if the user chose that. It always counts in the totals. */
+export const countsToday = ({ id }: ReadingSession, { countKelvi }: LibraryView) => countKelvi || !id.startsWith('kelvi-')
+
 /** Whole minutes of the sessions that began on the day of [now], here in this time zone. */
-export function minutesToday({ sessions }: LibraryView, now: Date): number {
+export function minutesToday(view: LibraryView, now: Date): number {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
-  return Math.floor(sessions.filter(session => session.startedAt >= start && session.startedAt < end)
+  return Math.floor(view.sessions.filter(session => session.startedAt >= start && session.startedAt < end &&
+    countsToday(session, view))
     .reduce((total, session) => total + session.seconds, 0) / 60)
 }
 

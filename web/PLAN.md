@@ -6,7 +6,7 @@ Read [DESIGN.md](DESIGN.md) first. Section numbers below refer to it.
 
 *Updated 27 December 2026, at commit `f37786ac` on the branch `web-version`.*
 
-Phases 0 to 5 are built, except the browser survey (0.8) and the memory limits on phones (5.5). Nothing has been tried with a phone or a real GitHub repository yet, so a normal build only reads. Phase 6 has not been started.
+Phases 0 to 5 are built, except the browser survey (0.8) and the memory limits on phones (5.5). Nothing has been tried with a phone or a real GitHub repository yet, so a normal build only reads. Phase 6 is built too; it came after the commit named above, and was tested in Chromium only.
 
 **Tests at that commit.** All 88 unit tests, the Kindle tests and the 73 browser tests in Chromium pass. A full run in Firefox and WebKit has not finished: an earlier one was cut off partway. Run both again before relying on this commit (`npm run test:browser`).
 
@@ -211,12 +211,18 @@ One task per kind of write, in this order. **Switched off by default**, with the
 
 Independent tasks. Do only those that are wanted.
 
-- [ ] **6.1 Statistics.** Days, streaks, goals, yearly books. Compare totals with Android.
-- [ ] **6.2 Words.** Review cards using the same schedule as `VocabularySchedule.kt`.
-- [ ] **6.3 Dictionary.** Wiktionary; adds one address to `connect-src`, and is off until enabled, because looked-up words leave the browser.
-- [ ] **6.4 Read aloud.** Browser voices with the engine's sentence marking.
-- [ ] **6.5 Recognised text.** Decrypt synced text for scanned PDFs and serve it at `/ocr/`.
-- [ ] **6.6 Languages.** Import matching translations from `core/resources`.
+- [x] **6.1 Statistics.** Days, streaks, goals, yearly books. Compare totals with Android.
+  *Result:* the rules of `StatisticsViewModel.kt`, `PeriodStats.kt` and `YearInBooks.kt`, tested with the cases of their Kotlin tests. Totals of a real library have not been compared yet. The page is reached from Home. A daily goal of 0 now means no goal, and Kelvi time counts towards the day only if that is chosen, as on Android. Not included: tags, authors, series, looked-up words, highlights to revisit, the year review to share, and storage. Tested in Chromium only.
+- [x] **6.2 Words.** Review cards using the same schedule as `VocabularySchedule.kt`.
+  *Result:* five words at a time, reached from Home, tested with Android's schedule cases. `WebGoldenLibraryTest.kt` reads a reviewed and a new card. Behind the kind `word`. Not included: "I know this word", deleting, export, and counting look-ups (`wordLookupCounters`).
+- [x] **6.3 Dictionary.** Wiktionary; adds one address to `connect-src`, and is off until enabled, because looked-up words leave the browser.
+  *Result:* select one word, then Define. The first time it explains what is sent and asks; Settings can turn it off. The parser passes Android's cases. The browser tests use made-up answers. Not included: Wikipedia and offline dictionaries.
+- [x] **6.4 Read aloud.** Browser voices with the engine's sentence marking.
+  *Result:* from the selected words or the top of the page, on into the next chapters, with voice and speed. Voices that send the text to their maker are marked "online" and never used unless chosen. Pausing repeats the sentence, because some phones have no real pause. Time is also counted as `listenedSeconds`. Tested with stand-in voices only: **listen to it with real ones**, on a phone too.
+- [x] **6.5 Recognised text.** Decrypt synced text for scanned PDFs and serve it at `/ocr/`.
+  *Result:* the reader's frame answers `/ocr/` itself, so the decrypted text is only in memory. It is kept encrypted for offline use. Tested with files made by `tests/ocr.ts` in Android's format, **not yet with one that Android wrote**.
+- [x] **6.6 Languages.** Import matching translations from `core/resources`.
+  *Result:* `scripts/import-translations.ts` imports 143 texts in eight languages, paired by hand. All other texts stay in English, so another language has to be chosen in Settings. A unit test fails when a text changes on one side.
 
 ---
 

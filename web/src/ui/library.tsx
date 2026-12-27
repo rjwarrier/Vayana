@@ -4,13 +4,17 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import { sends } from '../flags.ts'
 import { allNotes, canOpen, everything, viewLibrary, type Note, type Selection } from '../library/books.ts'
 import { Covers } from '../library/covers.ts'
+import { allowLookup, lookupAllowed } from '../library/dictionary.ts'
 import { keepBook } from '../library/files.ts'
 import { deleteNote, undelete, UndoMillis } from '../library/notes.ts'
+import { recognizedIds } from '../library/recognized.ts'
+import type { Period } from '../library/statistics.ts'
 import type { Store } from '../store/db.ts'
 import { replaceToken, type Session } from '../sync/connection.ts'
 import { GitHubError } from '../sync/github.ts'
 import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
+import { language, Languages, setLanguage } from '../language.ts'
 import { text } from '../text.ts'
 import { AddOfflinePage, AddPage } from './add.tsx'
 import { BookPage } from './book.tsx'
@@ -18,10 +22,12 @@ import { BooksPage, LibraryContext, ShelvesPage, useLibrary, type LibraryTools, 
 import { HomePage } from './home.tsx'
 import { DeletedPage, UndoneEdits } from './manage.tsx'
 import { NotebookPage, type NotebookState } from './notebook.tsx'
-import { clock, day, DisconnectButton, Field, Mark, NewTabLink, Page, Problem, Status, useWork } from './parts.tsx'
+import { clock, day, DisconnectButton, Field, Mark, NewTabLink, Page, Problem, Select, Status, useWork } from './parts.tsx'
 import { ReaderScreen } from './reader.tsx'
 import { useRoute } from './router.ts'
+import { StatisticsPage } from './statistics.tsx'
 import { syncLog, useSync, type Sync } from './sync.ts'
+import { WordsPage } from './words.tsx'
 
 const ViewKey = 'vayana.view'
 
@@ -49,7 +55,7 @@ const Icons = {
 function Shell({ path, notice, state, children }: {
   path: string; notice: ComponentChildren; state: string; children: ComponentChildren
 }) {
-  const here = path === '/' ? 'home' : /^\/(book|read|deleted|add)/.test(path) ? 'books' : path.slice(1)
+  const here = ['/', '/statistics', '/words'].includes(path) ? 'home' : /^\/(book|read|deleted|add)/.test(path) ? 'books' : path.slice(1)
   return (
     <>
       <header>
@@ -90,7 +96,8 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
   useEffect(() => void refresh().catch(() => undefined), [path])
   useEffect(() => {
     if (!view) return
-    const assets = view.books.flatMap(({ file, cover }) => [file?.id, cover?.id]).filter(id => id !== undefined)
+    const assets = view.books.flatMap(({ file, cover, format, fileHash }) =>
+      [file?.id, cover?.id, ...file && format === 'PDF' ? recognizedIds(fileHash) : []]).filter(id => id !== undefined)
     void store.keepOnly(session.github.id, new Set(assets)).then(refresh).catch(() => undefined)
   }, [view])
   const [removed, setRemoved] = useState<{ note: Note; deletion: Change } | null>(null)
@@ -111,7 +118,9 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
       await refresh()
     },
     unkeep: async assetIds => {
-      await store.removeFiles(session.github.id, assetIds)
+      const gone = new Set(assetIds)
+      const texts = view.books.filter(({ file }) => file && gone.has(file.id)).flatMap(({ fileHash }) => recognizedIds(fileHash))
+      await store.removeFiles(session.github.id, [...gone, ...texts])
       await refresh()
     },
   }
@@ -120,6 +129,7 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
   const [list, setList] = useState(savedView)
   const { selection, asList } = list
   const [notebook, setNotebook] = useState<NotebookState>({ ...allNotes, shown: 1 })
+  const [period, setPeriod] = useState<Period>('week')
   useEffect(() => {
     const { sort, descending } = selection
     if (sort !== everything.sort || !descending || asList || localStorage.getItem(ViewKey)) {
@@ -169,6 +179,8 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
       case '/add/offline': return sends.has('book') ? <AddOfflinePage /> : <HomePage />
       case '/deleted': return <DeletedPage />
       case '/notebook': return <NotebookPage state={notebook} setState={setNotebook} />
+      case '/words': return sends.has('word') ? <WordsPage /> : <HomePage />
+      case '/statistics': return <StatisticsPage period={period} setPeriod={setPeriod} />
       default: return <HomePage />
     }
   }
@@ -238,6 +250,8 @@ function SettingsPage({ session: { connection }, sync, onLock, onDisconnect, onT
         await onToken(token)
         void sync.check()
       }} />
+      <Language />
+      <Dictionary />
       <Storage />
       <Log />
     </Page>
@@ -270,6 +284,39 @@ function ReplaceToken({ onToken }: { onToken: (token: string) => Promise<void> }
         <div class="actions"><button type="submit" class="quiet" disabled={busy}>{words.replace}</button></div>
         <Status>{busy ? words.busy : done && words.done}</Status>
       </form>
+    </section>
+  )
+}
+
+function Dictionary() {
+  const words = text.dictionary
+  const [allowed, setAllowed] = useState(lookupAllowed)
+  return (
+    <section>
+      <h2>{words.setting}</h2>
+      <label class="tick"><input type="checkbox" checked={allowed} onChange={() => {
+        allowLookup(!allowed)
+        setAllowed(!allowed)
+      }} /> {words.allow}</label>
+      <p class="hint">{words.settingHint}</p>
+    </section>
+  )
+}
+
+function Language() {
+  const words = text.language
+  const [failed, setFailed] = useState(false)
+  return (
+    <section>
+      <h2>{words.title}</h2>
+      <div class="period">
+        <Select id="language" label={words.title} value={language()} options={Object.entries(Languages)} onChange={code => {
+          setFailed(false)
+          void setLanguage(code).catch(() => setFailed(true))
+        }} />
+      </div>
+      <p class="hint">{words.hint}</p>
+      <div role="alert">{failed && <p class="alert">{words.failed}</p>}</div>
     </section>
   )
 }

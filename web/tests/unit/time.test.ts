@@ -109,3 +109,23 @@ test('any mix of turns, sleep, clock changes and other windows gives sessions th
     }
   }
 })
+
+test('tells the time that was listened from the time that was read', () => {
+  const time = new ReadingTime(Start)
+  let now = pass(time, Start, 2)
+  time.active(now)
+  time.listen(now, true)
+  for (let sentence = 0; sentence < 18; sentence++) {
+    now += 10_000
+    time.active(now)
+    time.update(now, true)
+  }
+  time.listen(now, false)
+  now = pass(time, now, 1)
+  const session = time.session()!
+  accepted(session)
+  assert.deepEqual([session.durationSeconds, session.listenedSeconds], [360, 180])
+  const silent = new ReadingTime(Start)
+  silent.active(pass(silent, Start, 2))
+  assert.ok(!('listenedSeconds' in silent.session()!))
+})

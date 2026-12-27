@@ -23,6 +23,8 @@ export interface ReaderEvents {
   /** From frame.ts, not from the engine. */
   action: ReaderAction | { letter: ReaderAction }
   externalLink: { href: string }
+  /** Answers a call that was made with a [requestId]. */
+  reply: { requestId: number } & Record<string, unknown>
   error: { message: string }
   log: Record<string, unknown>
 }
@@ -53,6 +55,11 @@ export interface VayanaReader {
   search(query: string): void
   clearSearch(): void
   providePdfPassword(password: string | null): void
+  startSpeech(requestId: number, fromCfi: string | null): Promise<void>
+  nextSpeechChunk(requestId: number): Promise<void>
+  markSpeech(id: string, start: number, end: number): Promise<void>
+  stopSpeech(): void
+  refreshRecognizedText(): Promise<void>
 }
 
 export interface AndroidBridge {
@@ -62,6 +69,14 @@ export interface AndroidBridge {
   unregisterResource(id: string): void
 }
 
+/** The words Android recognised on the pages of a scanned PDF, for the engine to ask for. */
+export interface RecognizedPages {
+  /** The SHA-256 of the book file. */
+  key: string
+  /** The JSON of a page, counted from 0. Null when there is none, or not yet. */
+  page(index: number): Promise<string | null>
+}
+
 declare global {
-  interface Window { VayanaReader: VayanaReader; AndroidBridge: AndroidBridge }
+  interface Window { VayanaReader: VayanaReader; AndroidBridge: AndroidBridge; recognized?: RecognizedPages }
 }

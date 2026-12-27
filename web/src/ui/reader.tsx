@@ -3,9 +3,12 @@ import type { TargetedSubmitEvent } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { sends } from '../flags.ts'
 import { Colors, type Book, type Note, type NoteType } from '../library/books.ts'
+import { languageOf, wordIn } from '../library/dictionary.ts'
 import { BookFileError, bookFile } from '../library/files.ts'
 import { joinable, makeNote, markPassage } from '../library/notes.ts'
+import { recognizedText, type PageText } from '../library/recognized.ts'
 import { actionOf, isLetterKey, type ReaderAction } from '../reader/actions.ts'
+import { pickVoice, Rates, ReadAloud, voicesFor, type AloudProblem, type AloudState } from '../reader/aloud.ts'
 import type { EngineAnnotation, ReaderEvents, TocEntry } from '../reader/engine.ts'
 import { ReaderHost } from '../reader/host.ts'
 import { pageColors, Ranges, readerSettings, type ReaderSettings } from '../reader/style.ts'
@@ -16,6 +19,7 @@ import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
 import { text } from '../text.ts'
 import { useLibrary } from './books.tsx'
+import { Lookup } from './lookup.tsx'
 import { NoteEditor, NoteItem, NoteText } from './notebook.tsx'
 import { clock, describe, NewTabLink, Select, Sheet as SheetView } from './parts.tsx'
 import { leaveReader } from './router.ts'
@@ -23,6 +27,7 @@ import type { Sync } from './sync.ts'
 
 const words = text.reader
 const SettingsKey = 'vayana.reader'
+const VoiceKey = 'vayana.voice'
 const Tick = 15_000
 /** A place and a session that end this close together come from the same device. */
 const SameSitting = 10 * 60_000
@@ -38,6 +43,7 @@ type Sheet =
   | { kind: 'contents' | 'search' | 'notes' | 'appearance' }
   | { kind: 'note'; id: string }
   | { kind: 'newNote'; passage: Passage }
+  | { kind: 'lookup'; word: string; sentence: string }
   | { kind: 'footnote'; text: string; href: string }
   | { kind: 'link'; href: string }
   | { kind: 'password'; incorrect: boolean }
@@ -99,6 +105,11 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   const [lost, setLost] = useState<ReadonlySet<string>>(new Set())
   const [search, setSearch] = useState<{ query: string; busy: boolean; results: Results | null; failed?: boolean }>({ query: '', busy: false, results: null })
   const [own, setOwn] = useState(() => stored(SettingsKey))
+  const [textFailed, setTextFailed] = useState(false)
+  const aloud = useRef<ReadAloud>(null)
+  const [speech, setSpeech] = useState<{ state: AloudState; problem: AloudProblem | null; asked: boolean }>({ state: 'off', problem: null, asked: false })
+  const voices = useVoices()
+  const [spoken, setSpoken] = useState(() => stored(VoiceKey))
 
   const settings = useMemo(() => readerSettings(library.settings, own), [library.settings, own])
   const colors = pageColors(settings.theme, useMedia('(prefers-color-scheme: dark)'))
@@ -110,6 +121,28 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   const latest = useRef({ settings, colors, slide, notes, marks, sheet, sync, session })
   latest.current = { settings, colors, slide, notes, marks, sheet, sync, session }
   const canMark = sends.has('annotation')
+  const language = languageOf(opened?.language) ?? languageOf(navigator.language) ?? 'en'
+  const voice = pickVoice(voices, language, spoken[language])
+  const rate = Rates.find(one => one === spoken.rate) ?? 1
+
+  /** From the selected words, or from the top of the page. Without a voice, the bar asks for one first. */
+  function readAloud() {
+    if (speech.state !== 'off') return aloud.current!.stop()
+    if (!voice) return setSpeech({ state: 'off', problem: null, asked: true })
+    const from = passage?.cfi ?? null
+    host.current!.engine.clearSelection()
+    setPassage(null)
+    aloud.current!.use(voice, rate)
+    moved.current = true
+    void aloud.current!.start(from)
+  }
+  function speak(changes: Record<string, unknown>) {
+    const next = { ...stored(VoiceKey), ...changes }
+    localStorage.setItem(VoiceKey, JSON.stringify(next))
+    setSpoken(next)
+    const chosen = pickVoice(voices, language, next[language])
+    if (chosen) aloud.current!.use(chosen, Rates.find(one => one === next.rate) ?? 1)
+  }
 
   function change(changes: Partial<ReaderSettings> | null) {
     const next = changes ? { ...stored(SettingsKey), ...changes } : {}
@@ -208,6 +241,10 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     let gone = false
     moved.current = false
     const reader = host.current = new ReaderHost(pages.current!)
+    aloud.current = new ReadAloud(reader.spoken, (state, problem) => {
+      setSpeech({ state, problem, asked: false })
+      time.current?.listen(Date.now(), state === 'playing')
+    }, () => time.current?.active(Date.now()))
     reader.frame.title = words.pages
     reader.on('relocate', next => {
       setPlace(next)
@@ -237,21 +274,31 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     reader.on('fontSizeStep', ({ direction }) => change({ fontSize: latest.current.settings.fontSize + Ranges.fontSize.step * direction }))
     reader.on('pdfPasswordRequired', ({ incorrect }) => setSheet({ kind: 'password', incorrect }))
 
+    /** A scanned page can be read before its words are here. They are laid over it as soon as they are. */
+    let recognized: PageText | null = null
+    async function addText() {
+      recognized = await recognizedText(store, session, book.fileHash, library.commit)
+      if (gone || !recognized) return
+      await reader.engine.refreshRecognizedText()
+      reader.mark(latest.current.marks)
+    }
     async function open() {
       const file = await bookFile(store, session, book, library.commit)
       if (gone) return
-      const result = await reader.open(file).catch(() => { throw new Error(words.broken) })
+      const isPdf = file.type === 'application/pdf'
+      const result = await reader.open(file, null, null, isPdf ? { key: book.fileHash, page: async index => await recognized?.(index) ?? null } : undefined).catch(() => { throw new Error(words.broken) })
       if (gone) return
       const { settings, colors, slide, marks } = latest.current
       // Double clicks zoom a PDF page. In other books they select a word, which the browser does by itself.
       reader.engine.setReaderControlsGesture(3, false, !result.fixedLayout)
       reader.style(settings, colors, slide)
-      if (book.locator && book.percent > 0.001) await goToPlace(book, file.type === 'application/pdf')
+      if (book.locator && book.percent > 0.001) await goToPlace(book, isPdf)
       if (gone) return
       reader.mark(marks)
       setSheet(null)
       setOpened(result)
       time.current = new ReadingTime(Date.now())
+      if (isPdf) void addText().catch(() => { if (!gone) setTextFailed(true) })
     }
     open().catch(error => {
       if (gone) return
@@ -260,13 +307,15 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     })
     return () => {
       gone = true
+      aloud.current?.stop()
       host.current = null
       reader.close()
     }
   }, [attempt, book.file!.id])
 
   useEffect(() => {
-    const look = (present: boolean) => time.current?.update(Date.now(), present)
+    // Someone who listens need not look.
+    const look = (present: boolean) => time.current?.update(Date.now(), present || aloud.current?.state === 'playing')
     const tick = () => {
       look(document.visibilityState === 'visible' && document.hasFocus())
       void latest.current.sync.change(timeRead(), 'later')
@@ -303,6 +352,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   /** Closes the sheet and turns to [href], a chapter or a CFI. */
   function go(href: string) {
     setSheet(null)
+    aloud.current!.stop() // it would turn back to where it was
     moved.current = true
     host.current!.engine.goToHref(href)
   }
@@ -317,13 +367,17 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   const elsewhere = opened && place && book.placeAt > knownAt.current && book.locator && Math.abs(book.percent - place.fraction) > 0.001
   function answer(follow: boolean) {
     knownAt.current = book.placeAt
-    if (follow) void goToPlace(book, book.format === 'PDF')
+    if (follow) {
+      aloud.current!.stop()
+      void goToPlace(book, book.format === 'PDF')
+    }
     redraw(count => count + 1)
   }
   const device = elsewhere ? view.sessions.find(({ bookId, endedAt, device }) =>
     bookId === book.id && device && Math.abs(endedAt - book.placeAt) < SameSitting)?.device ?? '' : ''
 
   const close = () => setSheet(null)
+  const selectedWord = passage && wordIn(passage.selectedText)
   const shownNote = sheet?.kind === 'note' && notes.find(({ id }) => id === sheet.id)
   const style = { '--page': colors.background, '--ink': colors.ink, colorScheme: colors.dark ? 'dark' : 'light' }
   const tool = (icon: keyof typeof Icons, label: string, onClick: () => void) => (
@@ -339,6 +393,8 @@ export function ReaderScreen({ book, store, session, library, sync }: {
         {tool('notes', words.notes, () => setSheet({ kind: 'notes' }))}
         {canMark && <button type="button" class="tool" aria-label={words.bookmark} title={words.bookmark} aria-pressed={Boolean(bookmark)}
           disabled={!opened} onClick={toggleBookmark}><Icon name="bookmark" /></button>}
+        {'speechSynthesis' in window && <button type="button" class="tool" aria-label={text.aloud.title} title={text.aloud.title}
+          aria-pressed={speech.state !== 'off'} disabled={!opened} onClick={readAloud}><Icon name="aloud" /></button>}
         {tool('appearance', words.appearance, () => setSheet({ kind: 'appearance' }))}
         {document.fullscreenEnabled && tool('fullScreen', words.fullScreen, () => void toggleFullScreen())}
       </div>
@@ -356,16 +412,18 @@ export function ReaderScreen({ book, store, session, library, sync }: {
           ) : <p role="status">{words.opening}</p>}
         </div>
       )}
-      {canMark && passage && !sheet && (
+      {(canMark || selectedWord) && passage && !sheet && (
         // Without taking the focus: some browsers would drop the selection, and with it these buttons.
         <div class="marks" role="toolbar" aria-label={words.selected} onMouseDown={event => event.preventDefault()}
           style={(passage.bottom ?? 1) < 0.6 ? { top: `calc(3.5rem + ${passage.bottom! * 85}%)` } : { bottom: `calc(4.5rem + ${(1 - (passage.top ?? 0)) * 85}%)` }}>
-          {Colors.map(name => (
+          {canMark && Colors.map(name => (
             <button key={name} type="button" class={`swatch paint-${name}`} aria-label={words.highlight(text.notebook.colors[name]!)}
               title={words.highlight(text.notebook.colors[name]!)} onClick={() => act(name)} />
           ))}
-          <button type="button" class="quiet" onClick={() => void mark('UNDERLINE', 'yellow', passage)}>{words.underline}</button>
-          <button type="button" class="quiet" onClick={() => act('note')}>{words.addNote}</button>
+          {canMark && <button type="button" class="quiet" onClick={() => void mark('UNDERLINE', 'yellow', passage)}>{words.underline}</button>}
+          {canMark && <button type="button" class="quiet" onClick={() => act('note')}>{words.addNote}</button>}
+          {selectedWord && <button type="button" class="quiet"
+            onClick={() => setSheet({ kind: 'lookup', word: selectedWord, sentence: passage.selectedText })}>{text.dictionary.action}</button>}
         </div>
       )}
       {elsewhere && (
@@ -376,14 +434,25 @@ export function ReaderScreen({ book, store, session, library, sync }: {
           <button type="button" class="quiet" onClick={() => answer(false)}>{words.stay}</button>
         </div>
       )}
+      {(speech.state !== 'off' || speech.asked || speech.problem) && (
+        <AloudBar speech={speech} voices={voicesFor(voices, language)} voice={voice} rate={rate}
+          onPlay={() => speech.state === 'paused' ? aloud.current!.resume() : readAloud()} onPause={() => aloud.current!.pause()}
+          onStop={() => {
+            aloud.current!.stop()
+            setSpeech({ state: 'off', problem: null, asked: false })
+          }} onVoice={voiceURI => speak({ [language]: voiceURI })} onRate={value => speak({ rate: value })} />
+      )}
       <Footer place={opened && place} state={sync.problem ? text.state.failed : sync.waiting ? text.state.waiting : ''} onGo={fraction => {
         moved.current = true
+        aloud.current!.stop()
         host.current!.engine.goToFraction(fraction)
       }} act={act} />
       {sheet && (
         <SheetView key={sheet.kind} title={sheetTitle(sheet)} side={['contents', 'search', 'notes', 'appearance'].includes(sheet.kind)} onClose={() => sheet.kind === 'password' ? leave() : close()}>
           {sheet.kind === 'contents' && (opened?.toc.length
             ? <Contents entries={opened.toc} here={place?.tocHref ?? null} go={go} /> : <p>{words.noContents}</p>)}
+          {sheet.kind === 'search' && textFailed && <p class="hint">{words.recognizedFailed}</p>}
+          {sheet.kind === 'lookup' && <Lookup word={sheet.word} sentence={sheet.sentence} language={languageOf(opened?.language)} book={book} />}
           {sheet.kind === 'search' && <SearchSheet search={search} find={find} go={go} />}
           {sheet.kind === 'notes' && (notes.some(note => !note.popular) ? (
             <ul class="notes">
@@ -431,6 +500,7 @@ const Icons = {
   appearance: 'M3 18 8 6l5 12M5 14h6M14 18l3.5-8 3.5 8M15.2 15.5h4.6',
   bookmark: 'M7 4h10v16l-5-4-5 4z',
   fullScreen: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  aloud: 'M4 10v4h4l5 4V6L8 10zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11',
   previous: 'M15 5l-7 7 7 7',
   next: 'M9 5l7 7-7 7',
 }
@@ -464,10 +534,46 @@ function Footer({ place, state, onGo, act }: { place: Place | null; state: strin
   )
 }
 
-const sheetTitle = (sheet: Sheet): string => ({
+const sheetTitle = (sheet: Sheet): string => sheet.kind === 'lookup' ? text.dictionary.title(sheet.word) : ({
   contents: words.contents, search: words.search, notes: words.notes, appearance: words.appearance,
   note: words.note, newNote: words.addNote, footnote: words.footnote, link: words.link, password: words.password,
 })[sheet.kind]
+
+/** Some browsers only list their voices a while after they were first asked. */
+function useVoices(): SpeechSynthesisVoice[] {
+  const list = () => window.speechSynthesis?.getVoices() ?? []
+  const [voices, setVoices] = useState(list)
+  useEffect(() => {
+    if (!window.speechSynthesis) return
+    const changed = () => setVoices(list())
+    changed()
+    speechSynthesis.addEventListener?.('voiceschanged', changed)
+    return () => speechSynthesis.removeEventListener?.('voiceschanged', changed)
+  }, [])
+  return voices
+}
+
+function AloudBar({ speech, voices, voice, rate, onPlay, onPause, onStop, onVoice, onRate }: {
+  speech: { state: AloudState; problem: AloudProblem | null }; voices: SpeechSynthesisVoice[]; voice: SpeechSynthesisVoice | null; rate: number
+  onPlay: () => void; onPause: () => void; onStop: () => void; onVoice: (voiceURI: string) => void; onRate: (rate: number) => void
+}) {
+  const names = text.aloud
+  const playing = speech.state === 'playing'
+  const options = voices.map(({ voiceURI, name, localService }): [string, string] => [voiceURI, localService ? name : names.online(name)])
+  return (
+    <div class="offer aloud" role="group" aria-label={names.title}>
+      <div role="status">
+        {speech.problem ? <p>{names.problems[speech.problem]}</p>
+          : voices.length === 0 ? <p><b>{names.noVoice}.</b> {names.noVoiceBody}</p> : !voice && <p>{names.onlyOnline}</p>}
+      </div>
+      <button type="button" disabled={!voice} onClick={playing ? onPause : onPlay}>{playing ? names.pause : names.play}</button>
+      <button type="button" class="quiet" onClick={onStop}>{speech.state === 'off' ? words.close : names.stop}</button>
+      {voices.length > 0 && <Select id="voice" label={names.voice} value={voice?.voiceURI ?? ''}
+        options={voice ? options : [['', names.choose], ...options]} onChange={onVoice} />}
+      <Select id="speed" label={names.speed} value={String(rate)} options={Rates.map(one => [String(one), `${one}×`])} onChange={value => onRate(Number(value))} />
+    </div>
+  )
+}
 
 function NewNote({ passage, onSave }: { passage: Passage; onSave: (note: string) => void }) {
   function submit(event: TargetedSubmitEvent<HTMLFormElement>) {

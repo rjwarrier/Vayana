@@ -1,6 +1,6 @@
 import type { ChangeKind } from './sync/draft.ts'
 
-const Kinds: ChangeKind[] = ['position', 'session', 'status', 'annotation', 'readNext', 'rating', 'detail', 'deletion', 'shelf', 'shelfBook', 'book', 'cover', 'offline']
+const Kinds: ChangeKind[] = ['position', 'session', 'status', 'annotation', 'readNext', 'rating', 'detail', 'deletion', 'shelf', 'shelfBook', 'book', 'cover', 'offline', 'word']
 const wanted = String(import.meta.env.VITE_SEND ?? '').split(',')
 
 /**
