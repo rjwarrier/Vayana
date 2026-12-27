@@ -604,7 +604,11 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
   .head { top: 0; height: max(3rem, min(var(--top), 25vh)); }
   .foot { bottom: 0; height: max(3rem, min(var(--bottom), 25vh)); }
   .signs > * { grid-row: 1; pointer-events: auto; }
-  .signs > :is(p, button) { display: flex; justify-self: start; align-items: center; margin: 0; padding: 0; min-height: 2.75rem; max-width: 100%; background: none; color: inherit; font-size: inherit; font-weight: 500; }
+  .signs .start { display: flex; align-items: center; min-width: 0; }
+  .signs .start p { min-width: 0; }
+  .signs .back { flex: none; min-width: 2.75rem; }
+  .signs .back span { padding: .375rem; border-radius: 50%; }
+  .signs :is(p, button) { display: flex; justify-self: start; align-items: center; margin: 0; padding: 0; min-height: 2.75rem; max-width: 100%; background: none; color: inherit; font-size: inherit; font-weight: 500; }
   .signs > .unseen { min-height: 0; max-width: 1px; }
   .signs > .sync-link, .signs > .open { grid-column: 2; }
   .signs > .open { min-width: 3.5rem; justify-content: center; }
@@ -612,7 +616,7 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
   .signs span { overflow: hidden; padding: .25rem .75rem; white-space: nowrap; text-overflow: ellipsis; border-radius: 1rem; background: color-mix(in srgb, var(--panel) 92%, transparent); line-height: 1.25rem; }
   .signs .open span { padding: .25rem .875rem; background: var(--accent); color: var(--page); }
   .signs .icon { display: block; width: 1.25rem; }
-  @media (max-width: 24rem) {
+  @media (max-width: 30rem) {
     .head { grid-template-columns: auto auto auto; justify-content: space-between; }
     .head span { white-space: normal; line-height: 1.15; }
   }

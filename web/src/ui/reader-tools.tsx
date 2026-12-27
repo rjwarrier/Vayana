@@ -65,9 +65,9 @@ function Clock({ sync, state, onSync }: { sync: SyncState; state: string; onSync
 }
 
 /** The small signs in the margins of the page. While they are hidden, the keyboard and screen readers still find them. */
-export function Signs({ place, settings, shown, minutes, sync, state, onSync, onHold, onPage, onTools, onProgress }: {
+export function Signs({ place, settings, shown, minutes, sync, state, onSync, onHold, onPage, onTools, onProgress, onLeave }: {
   place: Place | null; settings: ReaderSettings; shown: boolean; minutes: number; sync: SyncState; state: string
-  onSync: () => void; onHold: (held: boolean) => void; onPage: () => void; onTools: () => void; onProgress: () => void
+  onSync: () => void; onHold: (held: boolean) => void; onPage: () => void; onTools: () => void; onProgress: () => void; onLeave: () => void
 }) {
   const [ofBook, setOfBook] = useState(false)
   const left = ofBook ? place?.bookMinutesLeft : place?.chapterMinutesLeft
@@ -75,15 +75,17 @@ export function Signs({ place, settings, shown, minutes, sync, state, onSync, on
   const hold = { onPointerEnter: () => onHold(true), onPointerLeave: () => onHold(false) }
   return (
     <>
-      {settings.showHeader && (
-        <div class={shown ? 'signs head' : 'signs head gone'} {...hold}>
-          <p><span>{fill(words.session, minutes)}</span></p>
-          <Clock sync={sync} state={state} onSync={onSync} />
-          {typeof left === 'number' && (
-            <button type="button" onClick={() => setOfBook(!ofBook)}><span>{fill(ofBook ? words.leftInBook : words.leftInChapter, duration(left))}</span></button>
-          )}
+      <div class={shown ? 'signs head' : 'signs head gone'} {...hold}>
+        <div class="start">
+          {/* Also without the header: an installed app has no Back of its own, and a swipe turns the page. */}
+          <button type="button" class="back" aria-label={words.back} title={words.back} onClick={onLeave}><span><Icon path={Icons.back} /></span></button>
+          {settings.showHeader && <p><span>{fill(words.session, minutes)}</span></p>}
         </div>
-      )}
+        {settings.showHeader && <Clock sync={sync} state={state} onSync={onSync} />}
+        {settings.showHeader && typeof left === 'number' && (
+          <button type="button" onClick={() => setOfBook(!ofBook)}><span>{fill(ofBook ? words.leftInBook : words.leftInChapter, duration(left))}</span></button>
+        )}
+      </div>
       <div class={shown ? 'signs foot' : 'signs foot gone'} {...hold}>
         <p class="unseen">{place && [page, text.percent(place.fraction), place.tocLabel].filter(Boolean).join(' · ')}</p>
         {settings.showFooter && page && <button type="button" onClick={onPage}><span>{page}</span></button>}

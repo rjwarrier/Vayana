@@ -608,7 +608,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
         <>
           <Signs place={place} settings={settings} shown={shown && free} minutes={Math.floor(Number(time.current?.session()?.durationSeconds ?? 0) / 60)}
             sync={sync.busy ? 'busy' : sync.problem ? 'failed' : sync.waiting ? 'waiting' : 'done'} state={state} onSync={sync.show} onHold={setHeld}
-            onPage={() => setSheet({ kind: 'page' })} onTools={() => openTools()} onProgress={() => openTools('progress')} />
+            onPage={() => setSheet({ kind: 'page' })} onTools={() => openTools()} onProgress={() => openTools('progress')} onLeave={leave} />
           <button type="button" class="tool turn" onClick={() => act('previous')} aria-label={words.previous}><Icon path={Icons.previous} /></button>
           <button type="button" class="tool turn" onClick={() => act('next')} aria-label={words.next}><Icon path={Icons.next} /></button>
           {wide && (
