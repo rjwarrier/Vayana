@@ -114,6 +114,9 @@ data class PortableReadingProgressPatch(
     val readingDisposition: String = "ACTIVE",
     val dispositionReason: String? = null,
     val dispositionUpdatedAt: Long? = null,
+    /** Only a progress slice entry carries these (a Kindle rates there); this app's own ratings go out with a full sync. */
+    val rating: Float? = null,
+    val ratingUpdatedAt: Long? = null,
 )
 
 data class PortableReadingProgressPatchResult(
@@ -194,6 +197,13 @@ fun patchPortableReadingProgressOnly(
                 book.put("readingPercent", patch.readingPercent.toDouble())
                 book.putNullable("lastReadAt", maxOf(patch.lastReadAt ?: 0L, dispositionVersion))
             }
+            bookPatched = true
+        }
+        val ratingVersion = patch.ratingUpdatedAt ?: 0L
+        if (patch.rating != null && ratingVersion > (book.optPositiveLongOrNull("ratingUpdatedAt") ?: 0L)) {
+            // updatedAt stays: it also decides whose title and tags win, which a rating says nothing about.
+            book.put("rating", patch.rating.toDouble())
+            book.put("ratingUpdatedAt", ratingVersion)
             bookPatched = true
         }
         val localProgressVersion = patch.lastReadAt ?: 0L
@@ -675,13 +685,15 @@ private fun JSONObject.toReadingProgressPatchOrNull(): PortableReadingProgressPa
         readingDisposition = optString("readingDisposition", "ACTIVE"),
         dispositionReason = optBoundedString("dispositionReason", 2000),
         dispositionUpdatedAt = optPositiveLongOrNull("dispositionUpdatedAt"),
+        rating = optFiniteFloatOrNull("rating", min = 0f, max = 5f),
+        ratingUpdatedAt = optPositiveLongOrNull("ratingUpdatedAt"),
     )
 }
 
 private val ReadingProgressEntryFields = listOf(
     "syncId", "fileHash", "lastLocator", "readingPercent", "lastReadAt", "startedReadingAt", "finishedReadingAt",
     "totalReadingSeconds", "readNextAddedAt", "readNextUpdatedAt", "readNextPinned", "readingDisposition",
-    "dispositionReason", "dispositionUpdatedAt", "updatedAt",
+    "dispositionReason", "dispositionUpdatedAt", "rating", "ratingUpdatedAt", "updatedAt",
 )
 
 private const val MaxPortableProgressJsonChars = 16 * 1024 * 1024

@@ -124,6 +124,50 @@ class SlicedPortableReadingProgressPatchTest {
         assertEquals("epubcfi(/6/2)", books.getValue("book-a").lastLocator)
     }
 
+    /** What a Kindle writes when a book is rated there: the entry may hold nothing but the rating. */
+    private fun kindleRating(rating: Double, at: Long) =
+        """{"exportedAt": 2000, "books": [{"syncId": "book-a", "fileHash": "hash-a", "rating": $rating, "ratingUpdatedAt": $at}]}"""
+
+    @Test
+    fun aRatingInTheReadingProgressSliceReachesThisDevice() {
+        val rated = applyPortableReadingProgressSlice(booksSlice, kindleRating(4.5, at = 1500))
+
+        val state = parsePortableReadingProgressSnapshot(rated).ratingStates.single()
+        assertEquals("book-a", state.syncId)
+        assertEquals(4.5f, state.rating)
+        assertEquals(1500L, state.updatedAt)
+        // A rating must not make the cloud's title or tags look newer than ones edited here.
+        val before = JSONObject(booksSlice).getJSONArray("books").getJSONObject(0)
+        val after = JSONObject(rated).getJSONArray("books").getJSONObject(0)
+        assertEquals(before.getLong("updatedAt"), after.getLong("updatedAt"))
+        assertEquals(before.getString("lastLocator"), after.getString("lastLocator"))
+    }
+
+    @Test
+    fun onlyANewerRatingInTheReadingProgressSliceCountsIncludingAClearedOne() {
+        val rated = applyPortableReadingProgressSlice(booksSlice, kindleRating(4.5, at = 1500))
+
+        val older = applyPortableReadingProgressSlice(rated, kindleRating(2.0, at = 1400))
+        assertEquals(4.5f, parsePortableReadingProgressSnapshot(older).ratingStates.single().rating)
+        val cleared = applyPortableReadingProgressSlice(rated, kindleRating(0.0, at = 1600))
+        assertEquals(0f, parsePortableReadingProgressSnapshot(cleared).ratingStates.single().rating)
+    }
+
+    @Test
+    fun aLaterPositionPushKeepsARatingInTheReadingProgressSlice() {
+        val push = patchSlicedPortableReadingProgress(
+            manifestJson = compactManifest,
+            sliceJsonByKey = mapOf("books" to booksSlice, ReadingProgressSliceKey to kindleRating(4.5, at = 1500)),
+            patches = listOf(patch(lastReadAt = 2500)),
+            exportedAt = 4000,
+        )
+
+        val entry = JSONObject(push.sliceWrites.values.single()).getJSONArray("books").getJSONObject(0)
+        assertEquals("epubcfi(/6/8)", entry.getString("lastLocator"))
+        assertEquals(4.5, entry.optDouble("rating"))
+        assertEquals(1500L, entry.optLong("ratingUpdatedAt"))
+    }
+
     @Test
     fun nothingNewerLeavesManifestAndSlicesUntouched() {
         val result = patchSlicedPortableReadingProgress(
