@@ -5,6 +5,7 @@ import { bookCss, type PageColors, type ReaderSettings } from './style.ts'
 const BlockMargin = 24
 
 interface FoliateView extends HTMLElement {
+  isFixedLayout: boolean
   book: { sections: { createDocument(): Promise<Document> }[] }
   renderer: HTMLElement & { getContents(): { index: number; doc?: Document }[] }
   /** Null, or throws, when there is no such place. */
@@ -94,9 +95,12 @@ export class ReaderHost {
     }
   }
 
-  /** Draws [marks]. The engine would stop at one that this copy has no place for, and leave out all that follow. */
+  /**
+   * Draws [marks]. In an EPUB, the engine would stop at one that this copy has no place for, and leave out all that
+   * follow. In a PDF it skips such marks itself, and only it knows when the words of a page are there to be found.
+   */
   mark(marks: readonly EngineAnnotation[]): void {
-    this.engine.renderAnnotations(marks.filter(({ value, popular }) => popular || this.find(value)))
+    this.engine.renderAnnotations(this.view.isFixedLayout ? [...marks] : marks.filter(({ value, popular }) => popular || this.find(value)))
   }
 
   /**
