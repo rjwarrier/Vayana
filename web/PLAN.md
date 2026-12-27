@@ -1,0 +1,188 @@
+# Vayana Web: implementation plan
+
+Read [DESIGN.md](DESIGN.md) first. Section numbers below refer to it.
+
+## How the work is ordered
+
+The app can only read until phase 2. Each later phase enables one more kind of write, and only after the previous kind has passed on real devices. Each phase ends with something usable, so work can stop after any of them.
+
+| Phase | Result | Writes to GitHub | Size |
+| --- | --- | --- | --- |
+| 0 | Reader and formats proven in three browsers | None | M |
+| 1 | Connect, browse, read, offline | None | L |
+| 2 | Position, status and reading time sync | `readingProgress`, `readingSessions` | L |
+| 3 | Highlights, notes, bookmarks | `annotations`, `tombstones` | M |
+| 4 | Library management | `books`, `shelves`, `shelfMemberships` | L |
+| 5 | Add books | `assets`, `books` | M |
+| 6 | Statistics, words, read aloud, languages | `vocabularyCards`, `wordLookupCounters` | M each |
+
+Sizes compare the phases with each other. They are not time estimates.
+
+**Smallest useful version:** phases 0 to 2. Read any synced book in a browser and carry the position between devices.
+
+## Rules for every phase
+
+- Use a throwaway private repository with made-up books. Never a real library.
+- No token, passphrase or real setup file in the repository, tests, logs or screenshots.
+- Each new write type sits behind a build flag until its device check passes.
+- Do not edit `reader/engine-web` for the web. If a change is unavoidable, record it in `VENDORED.md` and run the existing reader tests.
+- Run `npm test` in `web/` and `node kindle/tests/run.cjs` before finishing a task.
+
+---
+
+## Phase 0: foundation and proof
+
+Goal: remove the largest unknowns before building screens.
+
+- [x] **0.1 Project skeleton.** Vite, TypeScript strict, Preact, `node --test`, Playwright. `web/.gitignore` covers `node_modules` and `dist`.
+  *Done when* `npm run build` and `npm test` pass on a clean checkout.
+- [x] **0.2 Engine copy.** `scripts/copy-reader.mjs` copies the engine assets into the build.
+  *Done when* a test confirms the copies are identical to the originals.
+- [x] **0.3 Shim and `reader.html`.** `AndroidBridge` stand-in (7.1), typed calls and events (7.2).
+  *Done when* the repository's sample EPUB (`baselineprofile/src/main/assets/profile-sample.epub`) opens, turns pages and resumes at a given CFI.
+- [x] **0.4 Book isolation.** Header policy, section policy, removal of active content (4.4).
+  *Done when* the hostile EPUB runs nothing in all three browsers, and the unprotected control run does. Probes: inline script, `onerror`, third-party script, the app's own script file, SVG script, `javascript:` link, remote image, missing `<head>`.
+- [x] **0.5 Envelope and slices.** Encrypt, decrypt, zip and unzip with limits.
+  *Done when* it opens the output of `GenerateCryptoFixtures.java`, that Java code or the Kindle's `crypto.lua` opens web output, and tampered, truncated and oversized files are refused.
+- [x] **0.6 Snapshot parsing and overlay.** Paths, versions, all slices, the clocks for progress.
+  *Done when* overlay results equal those of `protocol.lua` on shared fixtures.
+- [x] **0.7 Golden fixtures.** One small library exported by the Android code: books of each type, highlights, popular quotes, shelves, sessions, tombstones, an unknown field and an unknown slice.
+  *Done when* the fixture is committed under `web/tests/golden`, along with how to regenerate it.
+- [ ] **0.8 Browser survey.** Firefox, Safari on Mac and iPhone, Chrome on Android: open, turn, select, highlight, PDF, a 60 MiB book.
+  *Done when* the results table is added to DESIGN.md section 1.
+  *So far:* desktop Chromium, Firefox and WebKit pass. Still needed: Safari on a Mac and an iPhone, and Chrome on Android.
+
+**Decision point.** If Safari cannot select text or turn pages reliably, choose between fixing the engine and supporting Safari as read-only. Do this before phase 1.
+
+**Needs:** 0.7 needs a Gradle run, so an Android SDK path. 0.8 needs an Apple device or a hosted browser service.
+
+## Phase 1: connect, browse, read
+
+Goal: a read-only Vayana that works offline.
+
+- [x] **1.1 GitHub client.** Raw reads at a commit, ETags, `no-store`, limits, clear errors for 401, 403, 404, 429 and offline.
+  *Done when* the fake GitHub server passes each case, and an unchanged library costs one request.
+- [ ] **1.2 Connect and unlock.** Setup file, manual entry, device name check, lock, keep unlocked, disconnect (4.2, 4.3).
+  *Done when* a wrong passphrase, expired token, missing repository, public repository and empty repository each give a specific message. The public case must warn that titles and notes are visible to anyone.
+- [ ] **1.3 Local store.** IndexedDB schema with versioning, OPFS files, index rebuild.
+  *Done when* deleting the database and syncing again restores the same library.
+- [ ] **1.4 Pull.** Consistent reads at one commit, cached slices, Web Lock across tabs (6.3).
+  *Done when* a failed slice leaves the previous library on screen, and two tabs do not both sync.
+  *So far:* `src/sync/pull.ts` reads everything at one commit and reuses cached slices. The Web Lock and the saved cache come with 1.3.
+- [ ] **1.5 Library screens.** Home, Books, Book, Shelves, Notebook (read-only), search, filters, sorting, lazy covers.
+  *Done when* 2,000 made-up books scroll smoothly, and status labels match the ported `Book.kt` tests.
+- [ ] **1.6 Reader screen.** Contents, themes, font size, margins, columns, in-book search, footnotes, existing highlights shown, keyboard and touch input.
+  *Done when* a book resumes at the position saved by Android, and a highlight made on Android appears on the same words.
+- [ ] **1.7 PDF.** Page layout, theme colours, password prompt, loaded only when needed.
+  *Done when* a 300-page PDF opens without loading the whole file into the page.
+- [ ] **1.8 Offline and install.** Service worker, manifest, Keep offline, storage display, update prompt.
+  *Done when* a kept book opens with the network off after a restart.
+- [ ] **1.9 Accessibility pass.** Keyboard only, screen reader names, contrast, reduced motion.
+
+**Exit check.** Use it read-only against the throwaway repository. The commit list must show no commit made by the web app.
+
+## Phase 2: position, status, time
+
+Goal: the first writes, limited to the files the Kindle already writes.
+
+- [ ] **2.1 Outbox.** Durable entries, replay over fresh documents, removal only when confirmed.
+  *Done when* closing the browser at any step loses nothing and sends nothing twice.
+- [ ] **2.2 Publisher.** Patch, unchanged-records check, single commit, retry after a race, unknown result after a timeout (6.4).
+  *Done when* these pass on the fake server: branch moved once, moved three times, timeout after success, timeout before success, token revoked midway.
+- [ ] **2.3 Position patch.** One `readingProgress` entry, all others kept.
+  *Done when* output matches `protocol.lua`'s `progressDocument` in meaning, and an older position never replaces a newer one.
+- [ ] **2.4 Newer position elsewhere.** Offer to jump, with device name and time.
+- [ ] **2.5 Reading sessions.** Visibility, focus and idle rules, interval encoding, one tab per book (7.6).
+  *Done when* the Kotlin interval rules accept generated sessions, including sleep, clock change and a tab left open overnight.
+- [ ] **2.6 Status.** Reading, Paused, Did not finish, Not reading, Finished, restart.
+- [ ] **2.7 Sync state.** Synced, waiting, offline, failed, with a readable log and no secrets in it.
+- [ ] **2.8 Kotlin check.** A JVM test in `core/backup` that reads web output from `web/tests/golden`.
+
+**Exit check on devices**
+
+1. Read on the web; the phone opens at that page.
+2. Read on the phone; the web offers that page.
+3. Read on both while offline, then reconnect in either order. The later reading wins, and both sessions are counted once.
+4. Run a full sync on the phone afterwards. No book, highlight, shelf or session is lost.
+5. Repeat step 1 with a Kindle, if available.
+
+## Phase 3: highlights
+
+- [ ] **3.1 Create.** Selection popup, four colours, underline, note, bookmark, joining overlaps.
+- [ ] **3.2 Edit and delete.** Colour, note, review question; delete writes the record and the tombstone (6.6). Undo for a few seconds.
+- [ ] **3.3 Annotation patch.** Port the rules of `highlights.lua` `H.publish`.
+  *Done when* the web and Lua versions give the same result on shared cases, including edits to a highlight deleted elsewhere.
+- [ ] **3.4 Notebook.** Search, colour and book filters, Markdown copy and export, "not found in this copy".
+- [ ] **3.5 PDF highlights.**
+
+**Exit check on devices.** Highlight on each device and compare the exact words, including text with bionic reading on, text crossing a page, Malayalam or Tamil text, and a PDF. Delete on one device while editing on another; the deletion stands.
+
+## Phase 4: library management
+
+One task per kind of write, in this order:
+
+- [ ] **4.1 Read next.** Goes to `readingProgress`, which phase 2 already proved. Respect the 50-book limit.
+- [ ] **4.2 Shelves.** Create, rename, delete, add and remove books.
+- [ ] **4.3 Rating, title, author, series, description, tags.** The first writes to `books`; keep the `readingProgress` pointer. Do rating first: it is one field with its own clock (6.5).
+  *Done when* the unchanged-records check covers a library with every record type.
+- [ ] **4.4 Reverted edit notice.** Detect and offer to apply again.
+- [ ] **4.5 Delete and restore.** Recently deleted, with the days left before Android removes the book.
+- [ ] **4.6 Several books at once.** One commit per action, with a confirmation that states the number of books.
+
+**Exit check on devices.** For each: change on the web, sync the phone, change on the phone, sync the web. Then make both changes offline and reconnect in both orders. Include a book the phone has downloaded and one it has not, because Android merges those two cases differently.
+
+## Phase 5: adding books
+
+- [ ] **5.1 Import.** Picker and drop, hashing, duplicate check, details from the file, editable before saving.
+  *Done when* details match those from `EpubParser.kt` on a set of varied EPUBs.
+- [ ] **5.2 Upload.** File, cover, record and manifest in one commit; progress and cancel; safe retry.
+  *Done when* stopping at any point leaves either a complete book or no change.
+- [ ] **5.3 Covers.** Replace a cover; limit 5 MiB.
+- [ ] **5.4 Physical books and audiobooks.** Add and edit, pages, dates, loan return.
+- [ ] **5.5 Limits on phones.** Measure memory and set a lower limit if needed.
+
+**Exit check on devices.** Add an EPUB and a PDF on the web, download both on Android, read, and sync back. Import the same file on the phone before syncing; the result is one book, not two.
+
+## Phase 6: extras
+
+Independent tasks. Do only those that are wanted.
+
+- [ ] **6.1 Statistics.** Days, streaks, goals, yearly books. Compare totals with Android.
+- [ ] **6.2 Words.** Review cards using the same schedule as `VocabularySchedule.kt`.
+- [ ] **6.3 Dictionary.** Wiktionary; adds one address to `connect-src`, and is off until enabled, because looked-up words leave the browser.
+- [ ] **6.4 Read aloud.** Browser voices with the engine's sentence marking.
+- [ ] **6.5 Recognised text.** Decrypt synced text for scanned PDFs and serve it at `/ocr/`.
+- [ ] **6.6 Languages.** Import matching translations from `core/resources`.
+
+---
+
+## Release checklist
+
+- [ ] Host with its own origin and response headers; policy checked on the live site.
+- [ ] Unknown paths return 404, not the app page.
+- [ ] Hostile-book test passes against the deployed build.
+- [ ] Dependency audit clean; versions locked.
+- [ ] Build commit shown in About; licences for Vayana, Foliate, pdf.js and fonts included.
+- [ ] User guide: creating a separate token, unlocking, what is and is not encrypted, removing access.
+- [ ] `docs/GITHUB_SYNC_SETUP.md` and `docs/FEATURES.md` mention the web app.
+- [ ] A way back: the previous build can be redeployed at once.
+
+## If a bad publish happens
+
+1. Turn off sync on the other devices before they pull.
+2. Find the last good commit in the repository's history.
+3. Restore `vayana/` from that commit in a new commit. Do not force-push.
+4. Devices that already synced keep the bad records if their timestamps are newer. Compare them before turning sync back on.
+
+Practise this once in the throwaway repository during phase 2.
+
+## Optional Android follow-ups
+
+None are required.
+
+- Done: Kindle ratings are carried through `applyPortableReadingProgressSlice` and the progress push (6.5).
+- A position read on a Kindle for a book the phone never opened: `patchPortableReadingProgressOnly` compares it with the book's `updatedAt`, so a later title edit hides it. The Kindle and the web app compare it with `lastReadAt` only. Found by reading the code; confirm with a failing test first.
+- A chapter that is a bare SVG file stops the reader engine.
+- A separate timestamp for catalogue edits, to fix the weakness in 6.5.
+- "Vayana Web" recognised in sync history and conflict messages.
+- An export option that creates a setup file without the phone's token.

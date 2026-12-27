@@ -1,0 +1,28 @@
+{
+  "name": "vayana-web",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "engine": "node scripts/copy-reader.mjs",
+    "dev": "npm run engine && vite",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && npm run engine && vite build",
+    "preview": "vite preview",
+    "test": "npm run typecheck && node --test \"tests/unit/*.test.ts\"",
+    "test:browser": "npm run typecheck && npm run engine && vite build --mode test && playwright test"
+  },
+  "dependencies": {
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "fengari": "^0.1.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

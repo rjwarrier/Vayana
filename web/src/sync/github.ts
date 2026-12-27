@@ -1,0 +1,125 @@
+/** Reads the user's repository through api.github.com (DESIGN.md 6.3). Nothing here writes. */
+import { readAtMost, type Bytes } from '../bytes.ts'
+
+export interface Repository { owner: string; repository: string; branch: string; token: string }
+
+export type GitHubProblem =
+  | 'setup' | 'token' | 'forbidden' | 'missing' | 'empty' | 'rate-limit' | 'offline' | 'server' | 'too-large'
+
+const Messages: Record<GitHubProblem, string> = {
+  setup: 'The repository details are not valid',
+  token: 'GitHub did not accept the token. It may have expired or been revoked',
+  forbidden: 'The token is not allowed to read this repository',
+  missing: 'GitHub could not find this. Check the repository and branch names, and that the token includes this repository',
+  empty: 'The repository is empty. Sync from the Android app first',
+  'rate-limit': 'GitHub is limiting requests for now',
+  offline: 'GitHub could not be reached',
+  server: 'GitHub had a problem. Try again shortly',
+  'too-large': 'The file is larger than Vayana allows',
+}
+
+export class GitHubError extends Error {
+  readonly reason: GitHubProblem
+  /** For a rate limit: when to try again. */
+  readonly retryAt: number | null
+
+  constructor(reason: GitHubProblem, retryAt: number | null = null, options?: ErrorOptions) {
+    super(Messages[reason], options)
+    this.name = 'GitHubError'
+    this.reason = reason
+    this.retryAt = retryAt
+  }
+}
+
+/** The same limits as the Kindle's P.repository, so details that work there work here. */
+export function checkRepository({ owner, repository, branch, token }: Repository): void {
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(owner) || !/^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/.test(repository) ||
+    !/^(?!.*(?:\.\.|\/\/))[A-Za-z0-9_./-]{1,255}$/.test(branch) || !/^[\x21-\x7e]{1,1024}$/.test(token)) {
+    throw new GitHubError('setup')
+  }
+}
+
+const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+
+export class GitHub {
+  private readonly root: string
+  private readonly branch: string
+  private readonly token: string
+
+  constructor(repository: Repository, api = 'https://api.github.com') {
+    checkRepository(repository)
+    this.root = `${api}/repos/${repository.owner}/${repository.repository}`
+    this.branch = repository.branch
+    this.token = repository.token
+  }
+
+  /** Whether strangers can see the repository, and whether the token may write to it. */
+  async access(): Promise<{ isPublic: boolean; canWrite: boolean }> {
+    const answer = await (await this.request('')).json() as { private?: boolean; permissions?: { push?: boolean } }
+    return { isPublic: answer.private !== true, canWrite: answer.permissions?.push === true }
+  }
+
+  /** The branch's newest commit, or null when it is still the one [etag] came with. That answer is free of charge. */
+  async head(etag: string | null = null): Promise<{ commit: string; etag: string | null } | null> {
+    const response = await this.request(`/git/ref/heads/${encodePath(this.branch)}`, etag ? { 'If-None-Match': etag } : {})
+    if (response.status === 304) return null
+    const commit = (await response.json() as { object?: { sha?: unknown } }).object?.sha
+    if (typeof commit !== 'string' || !/^[0-9a-f]{40,64}$/.test(commit)) throw new GitHubError('server')
+    return { commit, etag: response.headers.get('etag') }
+  }
+
+  /** A file as it was at [commit], so that several reads always belong together. */
+  async file(path: string, commit: string, maxBytes: number): Promise<Bytes> {
+    const response = await this.request(
+      `/contents/${encodePath(path)}?ref=${commit}`, { Accept: 'application/vnd.github.raw+json' })
+    const tooLarge = () => new GitHubError('too-large')
+    if (Number(response.headers.get('content-length')) > maxBytes) {
+      await response.body?.cancel()
+      throw tooLarge()
+    }
+    try {
+      return await readAtMost(response.body as ReadableStream<Bytes>, maxBytes, tooLarge)
+    } catch (error) {
+      throw error instanceof GitHubError ? error : new GitHubError('offline', null, { cause: error })
+    }
+  }
+
+  private async request(path: string, headers: Record<string, string> = {}): Promise<Response> {
+    let response: Response
+    try {
+      response = await fetch(this.root + path, {
+        // GitHub marks answers as cacheable for a minute, which could hand back an old branch head.
+        cache: 'no-store',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        signal: AbortSignal.timeout(120_000),
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          ...headers,
+          Authorization: `Bearer ${this.token}`,
+        },
+      })
+    } catch (error) {
+      throw new GitHubError('offline', null, { cause: error })
+    }
+    if (response.ok || response.status === 304) return response
+    await response.body?.cancel()
+    throw problem(response)
+  }
+}
+
+function problem({ status, headers }: Response): GitHubError {
+  const retryAfter = Number(headers.get('retry-after'))
+  const spent = headers.get('x-ratelimit-remaining') === '0'
+  if (status === 429 || (status === 403 && (retryAfter > 0 || spent))) {
+    const reset = spent ? Number(headers.get('x-ratelimit-reset')) * 1000 : 0
+    // Without a time, GitHub asks to wait at least a minute.
+    return new GitHubError('rate-limit', retryAfter > 0 ? Date.now() + retryAfter * 1000 : reset || Date.now() + 60_000)
+  }
+  if (status === 401) return new GitHubError('token')
+  if (status === 403) return new GitHubError('forbidden')
+  if (status === 404) return new GitHubError('missing')
+  if (status === 409) return new GitHubError('empty')
+  return new GitHubError('server')
+}

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+dist-test/
+public/engine/
+test-results/
+playwright-report/

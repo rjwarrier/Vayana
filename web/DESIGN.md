@@ -1,0 +1,542 @@
+# Vayana Web: design notes
+
+Status: proposal, no code yet. Written 26 December 2026 against `main` at `982e6d48` (app 0.97.2).
+The work breakdown is in [PLAN.md](PLAN.md).
+
+## 1. Summary
+
+Vayana Web is a static web app that opens the same private GitHub repository the Android app syncs to. There is no Vayana server. The browser talks to `api.github.com` directly, decrypts books locally and renders them with the reader engine that already ships in the Android app.
+
+It becomes a third client of the existing sync format, after Android and the Kindle plugin. It needs no change to the Android app or to the format.
+
+Three choices shape everything else:
+
+1. **Reuse the vendored reader unchanged.** Saved positions and highlights are EPUB CFIs produced by a patched Foliate. A different build could place them differently.
+2. **Write like the Kindle plugin does, not like Android does.** Fetch the current files, patch only the records the user changed, keep every unknown field, commit atomically. The web app never exports its whole database over the cloud copy.
+3. **Treat every book as hostile.** The page holds a token that can write to the user's repository, so book content must never run script.
+
+### What was tested for this document
+
+A throwaway page outside the repository loaded `reader/engine-web/src/main/assets` in desktop Chromium 156 behind a small stand-in for `AndroidBridge`.
+
+| Check | Result |
+| --- | --- |
+| Shipped `bridge.js` opens an EPUB, paginates, reports positions and page counts | Works, no engine change |
+| Selecting text yields a CFI, and a highlight drawn from that CFI appears in the right place | Works |
+| PDF opens with its text layer | Works (one-page sample) |
+| Decrypting the project's fake Java-made test data with WebCrypto, including a non-ASCII passphrase | Works; about 50 ms per key derivation |
+| Unzipping a slice with the browser's own `DecompressionStream` | Works |
+| GitHub API accepts cross-origin reads, and its preflight allows `POST` and `PATCH` with a token header | Works (public sample repository; no write attempted) |
+| Scripts inside a book, with no protection | **They run** |
+| Scripts inside a book, with only an app-wide `script-src 'self'` policy | Inline and third-party scripts blocked, but a book could still load **the app's own script files** |
+| The same, plus a `script-src 'none'` tag added to each book section | All blocked |
+
+The project's own tests now cover this in desktop browsers (`npm run test:browser`):
+
+| Check | Chromium 156 | Firefox 162 | WebKit (Playwright 2413, on Windows) |
+| --- | --- | --- | --- |
+| Open an EPUB, turn pages, resume at a CFI | Works | Works | Works |
+| Select text with the mouse, draw a highlight | Works | Works | Works |
+| Open a 12-page PDF, turn pages | Works | Works | Works |
+| Open a book with a 58 MB file in it | Works | Works | Works |
+| Hostile book, protected | Nothing runs, no request leaves | Nothing runs, no request leaves | Nothing runs, no request leaves |
+| Hostile book, unprotected control | All 12 probes run | 11 of 12 run; the `javascript:` link does not | All 12 probes run |
+
+A chapter that is a bare SVG file stops the shared reader engine: it loads, but cannot be laid out or left. The Android app has the same engine code.
+
+Not tested yet: Safari on a Mac or iPhone, Chrome on Android, a real private repository, any write.
+
+## 2. Goals and limits
+
+### Goals
+
+- Read EPUB and PDF books from the synced library, online or offline.
+- Resume where the phone, tablet or Kindle stopped, and hand the position back.
+- Create, edit and delete highlights, notes and bookmarks that appear on every device.
+- Manage the library: search, sort, filter, shelves, tags, metadata, ratings, status, Read next, delete and restore.
+- Add new EPUB and PDF books from the computer.
+- Never lose or damage data written by another client.
+
+### Not goals
+
+- Accounts, a hosted backend, telemetry or analytics.
+- Support for browsers without WebCrypto, IndexedDB, Web Locks and `DecompressionStream`.
+- Matching the Android screens one for one.
+
+### Feature coverage
+
+| Area | Web | Notes | Phase |
+| --- | --- | --- | --- |
+| Connect with setup file or by typing details | Full | Same `.vayana-ghsync` file Android exports | 1 |
+| Browse, search, sort, filter | Full | Works offline from the local copy | 1 |
+| Read EPUB | Full | Same engine, fonts, themes, margins | 1 |
+| Read PDF | Full | JPEG 2000 images do not render, as on Android | 1 |
+| Position sync | Full | Pushed while reading; see the tab-closing limit in 6.7 | 2 |
+| Reading time, goals, status, finish date | Full | | 2 |
+| Highlights, underlines, notes, bookmarks | Full | Four colours plus read-only popular quotes | 3 |
+| Ratings, Read next | Full | | 4 |
+| Shelves, tags, metadata | Full | Home Library mirrored books keep a read-only catalogue | 4 |
+| Move to Recently deleted, restore | Full | | 4 |
+| Permanent deletion | Not planned | Leave it on Android at first; it also removes cloud files | – |
+| Add EPUB and PDF, covers | Full | 60 MiB per book, the same cap as Android | 5 |
+| Physical books and audiobooks | Partial | Show and edit; no Home Library mirroring | 5 |
+| Statistics, vocabulary review | Full | | 6 |
+| In-book search | Full | Already in the engine | 1 |
+| Read aloud | Partial | Browser voices only; stops when the tab sleeps on phones | 6 |
+| Dictionary | Partial | Wiktionary allows browser access; offline dictionaries later if wanted | 6 |
+| Text recognised from scanned PDFs | Read only | Uses text Android already recognised and synced | 6 |
+| Project Gutenberg | Link out | Its downloads do not allow browser access; the user saves the file, then adds it | 5 |
+| OPDS catalogues | Not planned | Depends on each server allowing browser access | – |
+| Goodreads, Kelvi, Home Library, Wear OS, widgets, folder scanning, volume keys, background sync while closed | No | Needs Android or a server | – |
+
+## 3. Architecture
+
+```
+┌──────────────────────── one origin, static files ─────────────────────────┐
+│                                                                           │
+│  index.html  (app)                          reader.html  (iframe)         │
+│  ├─ ui/        library, book, settings      ├─ shim.js     AndroidBridge  │
+│  ├─ reader/    host for the iframe  ◄─────► ├─ bridge.js   ┐ copied       │
+│  ├─ sync/      GitHub, merge, publish       └─ foliate/    ┘ unchanged    │
+│  ├─ crypto/    envelope, key handling             └─ book sections (blob:)│
+│  └─ store/     IndexedDB + OPFS                      script-src 'none'    │
+│                                                                           │
+│  sw.js  (app shell only; never caches api.github.com)                     │
+└──────────────────────────────────┬────────────────────────────────────────┘
+                                   │ HTTPS, fine-grained token
+                          api.github.com → user's private repository
+```
+
+### 3.1 Stack
+
+| Concern | Choice | Why |
+| --- | --- | --- |
+| Language | TypeScript, strict | The sync rules are full of nullable timestamps |
+| Build | Vite | Static output, hashed files, little configuration |
+| UI | Preact | Small, and the library screens need components |
+| Database | IndexedDB through one small wrapper | No library needed for about ten stores |
+| Book files | OPFS | Suited to large binaries |
+| Crypto, unzip, locks | WebCrypto, `DecompressionStream`, Web Locks | Built into the browser |
+| EPUB unzip on import | `foliate/vendor/zip.js` | Already vendored |
+| Unit tests | `node --test` | Same as the existing reader tests |
+| Browser tests | Playwright | Chromium, Firefox and WebKit |
+
+Runtime dependency: Preact only. Anything more needs a reason written down.
+
+### 3.2 Folder layout
+
+```
+web/
+  DESIGN.md  PLAN.md  README.md
+  package.json  vite.config.ts  tsconfig.json
+  index.html  reader.html
+  public/      manifest.webmanifest, icons, _headers
+  scripts/     copy-reader.mjs        copies the engine from reader/engine-web
+  src/
+    crypto/    envelope.ts  session.ts
+    sync/      github.ts  snapshot.ts  overlay.ts  patch.ts  publish.ts  outbox.ts
+    store/     db.ts  files.ts
+    reader/    host.ts  shim.ts  style.ts  time.ts
+    library/   status.ts  sort.ts  importer.ts
+    ui/
+  tests/       unit, golden fixtures, browser tests
+```
+
+`copy-reader.mjs` copies `reader/engine-web/src/main/assets` into the build output, so there is one source of truth for the engine. A test compares the copied files with the originals. Nothing under `web/` joins the Gradle build.
+
+### 3.3 Layers
+
+- `sync/patch.ts` holds pure functions: current documents and one user action in, changed documents out. No network, no database. This is where nearly all the risk is, so it is the most heavily tested code.
+- `sync/publish.ts` turns changed documents into one commit and handles races.
+- `store/` is a cache plus an outbox. If it is wiped, everything except unsent changes comes back from GitHub.
+- `ui/` never touches the network or the raw documents.
+
+## 4. Connecting and security
+
+### 4.1 What is secret
+
+| Item | At risk if leaked |
+| --- | --- |
+| GitHub token | Read and write access to the sync repository, including deleting it from the branch |
+| Sync passphrase | Opens encrypted books, covers and setup files |
+| Snapshot data | Titles, highlights, notes and history. These are readable JSON in the private repository, not encrypted |
+
+### 4.2 Sign-in
+
+A GitHub "Sign in" button is not possible without a server. GitHub's OAuth token endpoint does not support cross-origin preflight, and its web flow still requires a client secret. So the web app uses the same fine-grained token as Android: one repository, **Contents: Read and write**, nothing else.
+
+Two ways to connect:
+
+1. **Setup file (recommended).** Choose the `.vayana-ghsync` file exported by Android and type the passphrase. The device name in the file is ignored.
+2. **By hand.** Owner, repository, branch, token, passphrase.
+
+Recommend a separate token for the browser, so it can be revoked without touching other devices. The setup file carries the phone's token, so the connect screen should say this and offer to replace it.
+
+After connecting, the app reads the manifest and asks for a device name such as "Web on laptop". If `vayana/snapshots/<name>.json` already exists, it asks for another. Two devices must never share a name.
+
+If the repository has no snapshot, the web app says to run the first full sync on Android. It never creates a library from nothing.
+
+### 4.3 Storing the credentials
+
+- The passphrase is imported once as a **non-extractable** PBKDF2 key. The typed text is dropped.
+- The token is encrypted with the existing envelope (new AAD `vayana.web.token.v1`) and stored in IndexedDB.
+- **Default:** locked again when the browser closes. The user types the passphrase to unlock.
+- **"Keep this browser unlocked"** (off by default) stores the non-extractable key object in IndexedDB. Script on the page could still *use* it, but could not read the passphrase out of it.
+- **Disconnect** deletes the database, the OPFS files and the app caches after warning about unsent changes. It also reminds the user to revoke the token on GitHub.
+
+Nothing secret goes into a URL, a log, an error report or `localStorage`.
+
+Locking protects the token and the book files. It does not hide the locally cached titles and highlights from someone using the same browser profile. The settings screen must say so.
+
+### 4.4 Book content cannot run script
+
+Foliate puts each section in an iframe with `allow-same-origin allow-scripts`. Android makes this safe by serving sections with `script-src 'none'; object-src 'none'` (`BookResourceIsolation.kt`). On the web, sections are `blob:` documents, which carry no headers and inherit the app's policy. As tested in section 1, that is not enough by itself.
+
+Three layers, all required:
+
+1. **App policy**, sent as a header:
+
+   ```
+   default-src 'none';
+   script-src 'self';
+   worker-src 'self';
+   style-src 'self' 'unsafe-inline' blob:;
+   img-src 'self' blob: data:;
+   font-src 'self' blob: data:;
+   media-src blob:;
+   frame-src 'self' blob:;
+   connect-src 'self' blob: https://api.github.com;
+   manifest-src 'self';
+   base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'self'
+   ```
+
+   Inline styles are needed because books rely on them. Remote images, fonts and requests from a book are blocked, which also stops tracking pixels.
+2. **Section policy.** The shim's `registerResource` adds `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">` as the first child of `<head>` in every HTML and XHTML section. An XHTML section without `<head>` does not get one: it would become the first child of `<html>`, and every CFI in the section would point one element off.
+3. **Removal** (`src/reader/isolate.ts`). Script elements are emptied and disarmed, and `on…` attributes, `srcdoc` and `javascript:` links are removed, in HTML, XHTML, SVG and other XML documents before they become blobs. Elements stay in place for the same CFI reason. This layer is what protects SVG and sections without `<head>`, and it holds without the other two.
+
+A permanent browser test opens a hostile EPUB and fails if any script runs. It includes a control run without protection, to prove the probes work.
+
+Links in a book open in a new tab with `noopener noreferrer`, after showing the address.
+
+### 4.5 Hosting
+
+The app is static, but the host matters:
+
+- **It must have its own origin.** All project pages under one `name.github.io` address share an origin, so any other page there could read this app's storage.
+- **It should send headers.** GitHub Pages cannot. A `<meta>` policy covers most of the policy above, but `frame-ancestors` only works as a header.
+- **Every release is trusted code.** Whoever controls the host can ship code that reads the token. Publish the source commit in the About screen and keep the build reproducible.
+
+Recommended: a dedicated domain on a static host that supports a `_headers` file. The same build can be self-hosted. It needs HTTPS or `localhost`.
+
+## 5. Local storage
+
+IndexedDB database `vayana`:
+
+| Store | Key | Content |
+| --- | --- | --- |
+| `meta` | name | Repository identity, device name, encrypted token, last commit and ETag |
+| `documents` | repository path | Slice files as parsed JSON. Paths are immutable, so a cached one is never stale |
+| `books` | `syncId` | Search and list index, rebuilt from `documents` |
+| `outbox` | sequence | User actions not yet confirmed in a commit |
+| `sessions` | `syncId` | Reading time in progress |
+| `covers` | asset id | Decrypted cover thumbnails |
+| `pageCounts` | file hash and layout | Saved for `bridge.js`, so page numbers appear at once |
+| `prefs` | key | Settings for this browser only |
+
+OPFS folder `books/<assetId>.bin` keeps downloaded books **still encrypted**, exactly as fetched. Opening a book costs one key derivation and one decryption, and leaves no readable copy on disk.
+
+Rules:
+
+- What the UI shows is `documents` plus the pending `outbox`. The outbox is replayed over fresh documents after each pull, through the same patch functions used to publish.
+- An outbox entry is removed only after the branch update succeeds, or after the merge finds the cloud already has something newer.
+- Ask for persistent storage when the user first downloads a book for offline use, not on load.
+- Safari can delete site data after about seven days of browser use without a visit, unless the app is added to the home screen or Dock. Books and lists come back from GitHub. **Unsent changes would be lost**, so show a clear "not synced yet" state and suggest installing the app on Safari.
+
+## 6. Sync protocol
+
+The format is defined by the Android code. This section states how the web app takes part.
+
+### 6.1 Repository
+
+| Path | Use |
+| --- | --- |
+| `vayana/snapshot-latest.json` | Manifest: version, settings, and a pointer to each slice |
+| `vayana/snapshot-slices/<exportedAt>/<file>.json` or `.zip` | Immutable slices. A zip holds one entry, `annotations.json`, whatever the slice |
+| `vayana/snapshots/<device>.json` | Written only by a full Android publish. The web app reads names and never writes here |
+| `vayana/assets/<aa>/<bb>/<id>.bin` | Encrypted books, covers and recognised text |
+| `vayana/recognized-text/<sha256>.json` | Pointer to recognised text for a scanned PDF |
+
+Slices: `books`, `readingProgress`, `annotations`, `communityQuotes.0`–`.f`, `shelves`, `shelfMemberships`, `readingSessions`, `vocabularyCards`, `wordLookupCounters`, `bookAliases`, `tombstones`. The older single `communityQuotes` slice is read but never written.
+
+### 6.2 Encryption envelope
+
+`VAYANAA1` · version `1` · salt (16) · nonce (12) · ciphertext with tag (16). AES-256-GCM, with the key from PBKDF2-HMAC-SHA256 at 210,000 rounds. AAD for a book or cover is `vayana.asset.v1:<id>:<sha256>:<sizeBytes>`. After decrypting, check both size and SHA-256.
+
+Each file has its own salt, so each file needs its own key derivation. At about 50 ms each, 500 covers would take around 25 seconds. Covers are therefore decrypted only as they scroll into view, in a worker, a few at a time, and then cached.
+
+WebCrypto cannot stream GCM, so a whole book sits in memory while it is decrypted. Keep the 60 MiB cap.
+
+### 6.3 Pull
+
+1. `GET /git/ref/heads/<branch>` with `If-None-Match`. A 304 does not count against the hourly limit, and means nothing changed.
+2. Read the manifest **at that commit**, then every slice at the same commit. A concurrent publish or prune then cannot produce a mixture.
+3. Refuse `sliceVersion` above 2 or `formatVersion` above 1: stay read-only and ask the user to update the web app.
+4. Validate each slice path against `^vayana/snapshot-slices/[1-9][0-9]*/[a-z0-9-]+\.(json|zip)$`, and enforce the 16 MiB limit while unzipping.
+5. Download only paths not already cached, a few at a time.
+6. Lay `readingProgress` over `books` using the clocks in 6.5.
+7. If any referenced slice fails, stop. Keep showing the previous state and block publishing. A missing slice must never be treated as empty.
+
+GitHub marks these responses cacheable (60 seconds for a branch reference), so every API call uses `cache: 'no-store'` and manages ETags itself. Otherwise the browser could return an old head.
+
+Pull on start, on returning to the tab, when coming online, every five minutes while visible, and just before publishing.
+
+### 6.4 Publish
+
+One user action becomes one outbox entry. One publish sends all waiting entries in a single commit:
+
+1. Take the Web Lock `vayana-sync`, so only one tab syncs.
+2. Pull. All patches start from the head commit just read.
+3. Apply each entry with its patch function. Work on the parsed JSON as it came, not on typed copies, so unknown fields survive.
+4. **Check before sending:** apart from the records named by the entries, every record must be deeply equal to the original. If not, stop and report a bug.
+5. Put changed slices in a new folder named `max(now, newest referenced folder + 1)`.
+6. Repoint those slices in the manifest. Set `exportedAt` and `deviceLabel`, and remove `appBuild` as the Kindle does, because no Android build wrote this snapshot. Leave everything else alone.
+7. `POST /git/trees` with `base_tree` and inline content, `POST /git/commits`, then `PATCH /git/refs/heads/<branch>` with `force: false`.
+8. If the branch moved (409 or 422), start again from step 2, at most three times, then leave the entries in the outbox.
+9. If the final `PATCH` times out, the result is unknown. Read the branch before retrying. Every patch must be safe to apply twice.
+
+The web app never deletes slice files, rewrites history, writes device snapshots or force-pushes. Android continues to prune old folders.
+
+**Pace.** A publish makes three writing requests. GitHub's guidance is at most 80 content-creating requests a minute and 500 an hour, so automatic publishes are at least 60 seconds apart. Honour `Retry-After` and the rate-limit headers.
+
+### 6.5 Clocks: which change wins
+
+Every group of fields has its own timestamp. Comparing only `updatedAt` would undo other devices' work, because reading a book also raises it.
+
+| Data | Clock | Written to | Rule |
+| --- | --- | --- | --- |
+| Position, percent, dates, total time | `lastReadAt`, or `dispositionUpdatedAt` if later and status is `READING` | `readingProgress` | Newer wins; stamp with the time of the page turn, not of the upload |
+| Status and reason | `dispositionUpdatedAt` | `readingProgress` | Newer wins |
+| Read next | `readNextUpdatedAt` | `readingProgress` | Newer wins; removal keeps the stamp and clears `readNextAddedAt` |
+| Rating | `ratingUpdatedAt` | `books` | Newer wins; not in `readingProgress`, see below |
+| Title, author, series, description, tags | `updatedAt` | `books` | Newer wins; see the risk below |
+| Book file | `fileAsset.uploadedAt` | `books` | Newer wins |
+| Delete and restore | `deletionUpdatedAt` and the tombstone's `deletedAt` | `books`, `tombstones` | Newer wins |
+| Highlight or note | `updatedAt` | `annotations` | Newer wins; an existing deletion is never undone |
+| Shelf name | `updatedAt` | `shelves` | Newer wins |
+| Shelf membership | `createdAt` against its tombstone | `shelfMemberships`, `tombstones` | Later one wins |
+| Reading session | `syncId` | `readingSessions` | Same id only ever grows |
+| Vocabulary card | `lastReviewedAt`, else `createdAt` | `vocabularyCards` | Newer wins |
+| Word lookups | per device | `wordLookupCounters` | Highest count per device; this device writes only its own |
+
+Details that are easy to miss:
+
+- `readingProgress` entries match by `fileHash`, not `syncId`. When writing one entry, keep all the others.
+- **Ratings go into the `books` record, not `readingProgress`.** The Kindle writes them to `readingProgress`. Android versions up to 0.97.2 do not copy a rating from there, so a phone that has not been updated would never see it. Read ratings from both places, as `protocol.lua` does. Set `rating` and `ratingUpdatedAt`, and leave `updatedAt` alone so a rating does not also claim a newer title.
+- When the web app rewrites `books`, it **keeps** the `readingProgress` pointer. Laying progress over books again changes nothing, so this is safe and simpler than folding the two together.
+- A new stamp is `max(now, previous stamp + 1)`. If the cloud stamp is more than five minutes ahead of this computer's clock, stop and say that a clock is wrong.
+- If a book's `fileHash` changed, positions made in the old file no longer apply. Do not send them.
+- A reading-stats reset is a `reading_progress_reset` tombstone. Ignore progress and sessions from before it.
+- A `book_purge` tombstone is final. That `syncId` never returns.
+- `bookAliases` maps a duplicate import's id to the main book. Resolve ids through it before attaching highlights, sessions or shelf entries.
+- Tombstone types the web app does not know are kept untouched.
+
+**Known weakness in the existing format.** Catalogue edits share `updatedAt` with reading. If a title is edited on the web, and a phone that has that book downloaded keeps reading before it syncs, the phone's `updatedAt` is later. Its old title then wins. The web app cannot prevent this. It can notice: remember recent edits, and when a pull shows the old value back, offer to apply the edit again. A proper fix needs a separate catalogue timestamp in the Android app.
+
+### 6.6 New records
+
+Ids follow Android: `book-<uuid>`, `annotation-<uuid>`, `shelf-<uuid>`, `session-<uuid>`, `vocabulary-<uuid>`. Asset ids are a UUID without hyphens. A membership tombstone id is `shelf_membership:<bookSyncId>:<shelfSyncId>`.
+
+Deleting a highlight does two things: sets `isDeleted` and a new `updatedAt` on the record, and adds an `annotation` tombstone. This matches `highlights.lua`.
+
+### 6.7 When progress is sent
+
+- A position goes to the outbox on every settled page turn, so a crash loses at most one page.
+- It is published 60 seconds after the first unsent turn, on closing the book, and when the tab becomes hidden.
+- **Closing the tab cannot be relied on.** A publish needs several requests in order, and browsers do not keep a closing page alive for that. The last minute of reading may reach GitHub only when the web app is next opened. The reader shows a small "synced" or "waiting" mark so this is visible.
+
+If a pull finds a newer position for the open book, do not jump. Offer "Go to page 212, read on Kindle at 21:40".
+
+## 7. Reader
+
+### 7.1 Shim
+
+`bridge.js` expects a global `AndroidBridge`. The web version supplies:
+
+| Method | Web behaviour |
+| --- | --- |
+| `onEvent(type, json)` | Passes the event to the app |
+| `bookInfo()` | Name, type, size and file hash, used for range-based PDF reading |
+| `registerResource(type, base64)` | Cleans the section (4.4) and returns a `blob:` URL |
+| `unregisterResource(id)` | Releases the URL |
+| `entryUrl`, `savePageImage` | Left out. The engine checks for both and falls back |
+
+`epub.js` calls `registerResource` whenever `AndroidBridge` exists, so it cannot be omitted.
+
+`pdf.js` also requests `/page-cache/…` and `/ocr/…` from the site root. Both may return 404 safely at first. The service worker can answer `/ocr/` later. The host must not answer unknown paths with `index.html`, or these requests would appear to succeed.
+
+The reader runs in its own same-origin iframe. The engine assumes it owns the window (`100vw`, `resize`, one open book), and removing the iframe is a reliable way to free a book's memory.
+
+### 7.2 Calls and events
+
+The app calls `window.VayanaReader`: `open(url, cfi, pageCounts)`, `next`, `prev`, `goLeft`, `goRight`, `goToFraction`, `goToSavedLocation`, `goToPage`, `goToHref`, `applyStyle`, `setPageColors`, `setPdfLayout`, `setBionicReading`, `renderAnnotations`, `clearSelection`, `search`, `clearSearch`, `providePdfPassword`, and the speech functions.
+
+It listens for: `ready`, `opened`, `relocate`, `selection`, `annotationTapped`, `searchResults`, `footnote`, `pageCounts`, `storyEnd`, `controlsRequested`, `readingInfoRequested`, `fontSizeStep`, `pageText`, `pageScrollable`, `pdfPasswordRequired`, `reply`, `log`, `error`.
+
+The resume position must be passed to `open`. It cannot be set afterwards.
+
+### 7.3 Appearance
+
+`style.ts` ports the CSS built by `FoliateBookEngine.applyStyle`. Themes: Light, Paper, Sepia, Mint, Sky, Rose, Dark, OLED, or follow the system. The colours come from `Palette.kt`. The bundled Libron font is reused.
+
+Synced reader settings (`reader.font_size_percent`, `reader.line_height`, `reader.theme` and the rest of the portable list) are the starting values. Changes made on the web stay in this browser. A large monitor and a phone rarely want the same margins, and this avoids writing `settings`.
+
+On wide windows the engine shows two columns, as seen in the test. Offer one or two columns and a maximum line width.
+
+### 7.4 Input
+
+| Action | Keyboard | Mouse and touch |
+| --- | --- | --- |
+| Next, previous page | → ← Space Shift+Space PageDown PageUp | Click edges, swipe, wheel |
+| Contents, search, bookmark | `T`, `/` or Ctrl+F, `B` | Toolbar |
+| Highlight selection | `H`, or `1`–`4` for a colour | Popup by the selection |
+| Add note | `N` | Popup |
+| Full screen, close | `F`, Esc | Toolbar |
+
+Key presses inside a book section do not reach the app window. The host must attach listeners to each section document as it loads.
+
+### 7.5 Highlights
+
+| Vayana type | Drawn as | Colours |
+| --- | --- | --- |
+| `HIGHLIGHT`, `NOTE`, `BOOKMARK` | highlight | yellow `#F6C453`, green `#7BAE7F`, blue `#5B8DEF`, pink `#D77FA1` |
+| `UNDERLINE` | underline | same |
+| `UNDERLINE` with colour `popular` | popular quote | `#6366F1`, read-only |
+
+- Saved fields: `locator` (CFI), `selectedText`, `chapterTitle`, `chapterHref`, `readerNote`, `reviewQuestion`.
+- Overlapping highlights join into one through the engine's `mergeRanges`, as on Android.
+- PDF highlights point into pdf.js's text layer. They match only while both clients use the same pdf.js, which the shared copy guarantees.
+- If a highlight cannot be placed, list it in the notebook as "not found in this copy". Never delete it.
+- The notebook shows highlights by book, with search, colour filter, and copy or export as Markdown.
+
+### 7.6 Reading time
+
+A session has `startedAt`, `endedAt`, `durationSeconds`, `activeIntervals`, `bookFileHash`, `deviceName` and optional pages.
+
+- Count only while the tab is visible, the window has focus, and there was activity in the last five minutes.
+- `activeIntervals` is `start:end,start:end` in milliseconds: ordered, not overlapping, inside the session.
+- `durationSeconds` must equal the sum of the intervals in whole seconds, with a minimum of 1. Android rejects the session otherwise.
+- A session keeps its id while it grows. Start a new one after a long break.
+- Only one tab counts time for a book, enforced with a Web Lock.
+- A book counts as started after five minutes of reading. The finish threshold comes from `library.finished_percent` (98 by default).
+
+## 8. Library
+
+### 8.1 Screens
+
+1. **Home:** continue reading, Read next, today's goal, recently added.
+2. **Books:** cover grid or list; search over title, author, series and tags; filters for status, shelf, tag and format; sorting. Rows are virtualised for large libraries.
+3. **Book:** cover, details, progress, status, rating, shelves, sessions, highlights, Read, Keep offline.
+4. **Shelves**, **Notebook**, **Statistics**, **Words**, **Recently deleted**.
+5. **Settings:** connection, sync state and log, storage used, appearance, about.
+
+Selecting several books allows bulk shelf, tag, status and delete. A bulk action is one commit.
+
+Status labels follow `Book.kt` (`hasStartedReading`, `isFinishedNow`, `isBeingReread`, `isCurrentlyReading`). Port them with the same tests, so a book is not "Reading" on one device and "Unread" on another.
+
+### 8.2 Adding a book
+
+1. Accept EPUB and PDF up to 60 MiB, by file picker or drop.
+2. Hash the file with SHA-256. If a live book has that `fileHash`, it is a duplicate; open it instead.
+3. Read title, author, series, description, tags and cover, following `EpubParser.kt`. The user can correct them.
+4. Encrypt the file and cover with new asset ids.
+5. In **one commit**: both assets, the new `books` record, and the manifest. Either the book is there with its file, or nothing changed.
+
+The new record needs `fileHash` equal to `fileAsset.sha256`, positive `createdAt` and `updatedAt`, and every field Android writes. A fixture taken from Android's own exporter guards the shape.
+
+Password-protected PDFs are refused on import, as on Android.
+
+Browser uploads must be base64, so a 60 MiB book becomes roughly 80 MB in memory. Test this on phones and lower the limit there if needed.
+
+### 8.3 Deleting and restoring
+
+- **Delete:** a `book` tombstone, plus `isDeleted` and `deletionUpdatedAt` on the record. The file stays in the repository.
+- **Restore:** remove that tombstone, clear `isDeleted`, and set a newer `deletionUpdatedAt`. Other devices compare the deletion times.
+- Books mirrored from Home Library (`source: home_library`) have a read-only catalogue. Edit them in Home Library.
+
+## 9. Offline, performance, accessibility, language
+
+**Offline.** The service worker caches only the app's own files. Library data and kept books come from local storage. All edits work offline and wait in the outbox. A new version activates after the user closes the book or accepts "Update".
+
+**Targets**, to be measured in phase 1 on a library of 2,000 books:
+
+| Measure | Target |
+| --- | --- |
+| Library visible from local data | under 1 s |
+| Check for changes when there are none | one request |
+| Open a kept 5 MB EPUB | under 2 s |
+| App code without the reader | under 150 KB compressed |
+
+pdf.js, its worker, character maps and fonts are about 5 MB before compression. Load them only when a PDF is opened.
+
+**Accessibility.** WCAG 2.2 AA: full keyboard use, visible focus, labelled controls, highlight colours also named in text, and reduced motion respected. Book text stays in the page for screen readers.
+
+**Language.** English first, with all text in one message file from the start. The Android app has nine languages in `core/resources`. A script can import the translations that match.
+
+## 10. Testing
+
+| Level | What it proves |
+| --- | --- |
+| Unit | Envelope, zip, overlay, each patch function, session arithmetic, status rules |
+| Property | Applying a patch twice equals applying it once; unrelated records never change; unknown fields survive |
+| Cross-client | Files written by the web app are accepted by the Kotlin parsers and by the Kindle Lua modules, and the reverse |
+| Fake GitHub | A local server with races, 401, 403, 409, 422, 429, timeouts after success, missing slices |
+| Browser | Open, turn, select, highlight, search, resume, hostile book, on three engines |
+| Real devices | A throwaway repository with the web app, an Android phone and, if available, a Kindle |
+
+The Kindle tests already run Lua inside Node (`node kindle/tests/run.cjs`), so they can check web output without an Android SDK. The Kotlin side needs a small JVM test in `core/backup` that reads fixtures from `web/tests/golden`.
+
+Never develop against a real library. Use a separate private repository with made-up books.
+
+## 11. Risks
+
+| Risk | Effect | Response |
+| --- | --- | --- |
+| A bug publishes damaged data | Every device takes it in | Patch-only writes, the unchanged-records check, one write type enabled at a time. Every publish is a commit, so the repository can be put back; devices that already synced may still need care |
+| Script in a book reaches the token | Repository exposed | Three layers in 4.4, a permanent hostile-book test, single-repository token |
+| A compromised host or dependency | Same | Own origin, one runtime dependency, locked versions, visible build commit |
+| Safari iframe and selection behaviour | Reader or highlights unreliable | Test in phase 0, before building on it |
+| Site data cleared before sync | Unsent changes lost | Visible state, prompt publishing, persistent storage, install advice |
+| Catalogue edit lost to a phone that kept reading | Title or tags revert | Detect and offer again; later, a separate timestamp in Android |
+| Android format changes | Web app misreads data | Version check, unknown fields kept, golden fixtures in the same repository |
+| Large books on phones | Tab runs out of memory | Size limits per device class |
+| Repository grows with each progress commit | Slower clones, nearer GitHub's 10 GB guidance | 60-second pacing; Android already prunes current files, but not history |
+
+## 12. Decisions
+
+Proposed here, and open to change:
+
+| # | Decision | Alternative |
+| --- | --- | --- |
+| 1 | No server | A small service for GitHub sign-in; adds cost and a party to trust |
+| 2 | Token locked when the browser closes, by default | Stay unlocked; more convenient, weaker |
+| 3 | Reader settings stay local to the browser | Sync them; needs per-device settings to avoid fights |
+| 4 | No permanent deletion on the web | Add it after the rest has proved stable |
+| 5 | Preact and Vite | Plain modules without a build; harder to keep tidy at this size |
+
+Needed from the owner before the first public release, but not before work starts:
+
+- Which domain and host to use.
+- Whether to release publicly or keep it for self-hosting at first.
+- Whether the Android app should gain a separate catalogue timestamp.
+
+## 13. Sources
+
+Code: `core/backup` (snapshot format), `core/sync` (GitHub and encryption), `core/database/.../repository` (merge rules), `feature/library/.../LibraryViewModel.kt` (full sync), `reader/engine-web` (reader), `kindle/vayana.koplugin` (`protocol.lua`, `github.lua`, `highlights.lua`, `readingtime.lua`).
+
+External:
+
+- [GitHub REST rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) and [best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)
+- [GitHub blobs](https://docs.github.com/en/rest/git/blobs) and [repository limits](https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits)
+- [GitHub OAuth flows](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
+- [Browser storage limits](https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria)
+- [`frame-ancestors` and meta tags](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors)

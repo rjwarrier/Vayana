@@ -1,0 +1,122 @@
+/**
+ * Reading a snapshot (DESIGN.md 6.1 and 6.3), as PortableSnapshotJson.kt does. Records are kept as the JSON they
+ * came in: a field this app does not know must survive when the record is published again.
+ */
+import { MaxSliceBytes } from './zip.ts'
+import { overlayProgress } from './overlay.ts'
+
+export type JsonRecord = Record<string, unknown>
+export type RecordArray =
+  'books' | 'annotations' | 'shelves' | 'shelfMemberships' | 'readingSessions' | 'vocabularyCards' |
+  'wordLookupCounters' | 'bookAliases' | 'tombstones'
+
+interface SliceKind { array: RecordArray; file: string }
+
+const quoteShards = Array.from({ length: 16 }, (_, shard) => shard.toString(16))
+
+/** Every slice this version understands. The manifest may name others, which are left where they are. */
+export const SliceKinds: ReadonlyMap<string, SliceKind> = new Map<string, SliceKind>([
+  ['annotations', { array: 'annotations', file: 'annotations' }],
+  ['communityQuotes', { array: 'annotations', file: 'community-quotes' }],
+  ...quoteShards.map((shard): [string, SliceKind] =>
+    [`communityQuotes.${shard}`, { array: 'annotations', file: `community-quotes-${shard}` }]),
+  ['shelves', { array: 'shelves', file: 'shelves' }],
+  ['shelfMemberships', { array: 'shelfMemberships', file: 'shelf-memberships' }],
+  ['readingSessions', { array: 'readingSessions', file: 'reading-sessions' }],
+  ['vocabularyCards', { array: 'vocabularyCards', file: 'vocabulary-cards' }],
+  ['wordLookupCounters', { array: 'wordLookupCounters', file: 'word-lookup-counters' }],
+  ['bookAliases', { array: 'bookAliases', file: 'book-aliases' }],
+  ['tombstones', { array: 'tombstones', file: 'tombstones' }],
+  ['books', { array: 'books', file: 'books' }],
+  ['readingProgress', { array: 'books', file: 'reading-progress' }],
+])
+
+const MaxRecords: Record<RecordArray, number> = {
+  books: 20_000, annotations: 100_000, shelves: 20_000, shelfMemberships: 100_000, readingSessions: 200_000,
+  vocabularyCards: 100_000, wordLookupCounters: 100_000, bookAliases: 20_000, tombstones: 100_000,
+}
+
+export class SnapshotError extends Error {
+  readonly reason: 'newer' | 'damaged'
+
+  constructor(reason: 'newer' | 'damaged', message: string) {
+    super(message)
+    this.name = 'SnapshotError'
+    this.reason = reason
+  }
+}
+
+export const isRecord = (value: unknown): value is JsonRecord =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+function parseObject(text: string, what: string): JsonRecord {
+  if (text.length > MaxSliceBytes) throw new SnapshotError('damaged', `The ${what} is too large`)
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    throw new SnapshotError('damaged', `The ${what} could not be read`)
+  }
+  if (!isRecord(value)) throw new SnapshotError('damaged', `The ${what} could not be read`)
+  return value
+}
+
+export interface Manifest {
+  document: JsonRecord
+  /** The files to fetch, for the slices this version understands. */
+  paths: Map<string, string>
+}
+
+export function parseManifest(text: string): Manifest {
+  const document = parseObject(text, 'library index')
+  const sliceVersion = document.sliceVersion ?? 0
+  if (document.formatVersion !== 1 || ![0, 1, 2].includes(sliceVersion as number)) {
+    throw new SnapshotError('newer', 'This library was saved by a newer Vayana. Update the web app to open it')
+  }
+  const paths = new Map<string, string>()
+  const slices = isRecord(document.slices) ? document.slices : {}
+  for (const [key, { file }] of SliceKinds) {
+    const path = slices[key]
+    if (path === undefined || path === null) continue
+    if (typeof path !== 'string' || path.length > 240 ||
+      !new RegExp(`^vayana/snapshot-slices/[1-9][0-9]*/${file}\\.(?:json|zip)$`).test(path)) {
+      throw new SnapshotError('damaged', `The library index has a bad path for ${key}`)
+    }
+    paths.set(key, path)
+  }
+  if (!paths.has('books') && !Array.isArray(document.books)) {
+    throw new SnapshotError('damaged', 'The library index has no book list')
+  }
+  return { document, paths }
+}
+
+export type Snapshot = Record<RecordArray, JsonRecord[]>
+
+/**
+ * Every record of the library, with the reading positions laid over the books. [sliceTexts] must hold every slice of
+ * the manifest: a slice that failed to load must stop the sync, as treating it as empty would look like a deletion.
+ */
+export function assembleSnapshot(manifest: Manifest, sliceTexts: ReadonlyMap<string, string>): Snapshot {
+  const snapshot = {} as Snapshot
+  const append = (array: RecordArray, records: unknown) => {
+    if (!Array.isArray(records)) throw new SnapshotError('damaged', `The library has no list of ${array}`)
+    const target = snapshot[array] ??= []
+    for (const record of records) if (isRecord(record)) target.push(record)
+    if (target.length > MaxRecords[array]) throw new SnapshotError('damaged', `The library has too many ${array}`)
+  }
+  const progress: JsonRecord[] = []
+  for (const [key, path] of manifest.paths) {
+    const text = sliceTexts.get(key)
+    if (text === undefined) throw new SnapshotError('damaged', `A part of the library is missing (${path})`)
+    const { array } = SliceKinds.get(key)!
+    const records = parseObject(text, `file for ${key}`)[array]
+    if (key === 'readingProgress') progress.push(...(Array.isArray(records) ? records.filter(isRecord) : []))
+    else append(array, records)
+  }
+  // Snapshots from before slices keep their records in the manifest itself.
+  for (const array of Object.keys(MaxRecords) as RecordArray[]) {
+    if (!snapshot[array]) append(array, manifest.document[array] ?? [])
+  }
+  overlayProgress(snapshot.books, progress)
+  return snapshot
+}
