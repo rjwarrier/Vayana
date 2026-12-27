@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { toBook, viewLibrary, type Book, type LibraryView, type ReadingSession } from '../../src/library/books.ts'
-import { canStart, desk, inOrder, readingWeek, sessionsToday, suggested } from '../../src/library/desk.ts'
+import { canStart, desk, gridMinutes, inOrder, readingWeek, sessionsToday, suggested } from '../../src/library/desk.ts'
 
 // The cases of ReadingDeskTest.kt and DeskReadingWeekTest.kt.
 
@@ -78,4 +78,8 @@ test('Read next leaves out what is being read, and the settings of the phone cou
   assert.deepEqual(ids(canStart(view({ books }), found.current)), ['2', '3'])
   const off = view({ books }, { 'library.read_next_enabled': 'false', 'library.today_card': 'false', 'library.read_next_recommendation_count': '9' })
   assert.deepEqual([off.desk, desk(off).next], [{ today: false, week: true, next: false, nextCount: 5 }, []])
+})
+
+test('a graph has a few lines at round minutes', () => {
+  assert.deepEqual([1, 20, 118, 150, 1440].map(gridMinutes), [[0], [0, 5, 10, 15, 20], [0, 30, 60, 90], [0, 60, 120], [0, 480, 960, 1440]])
 })

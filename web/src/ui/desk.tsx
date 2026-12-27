@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact'
 import { useMemo, useRef, useState } from 'preact/hooks'
 import { sends } from '../flags.ts'
 import { canOpen, isOffline, matches, recentlyAdded, shownPercent, stampFor, type Book } from '../library/books.ts'
-import { canStart, desk, deskFormat, DeskFormats, inOrder, readingWeek, sessionsToday, type DeskDay, type DeskFormat } from '../library/desk.ts'
+import { canStart, desk, deskFormat, DeskFormats, gridMinutes, inOrder, readingWeek, sessionsToday, type DeskDay, type DeskFormat } from '../library/desk.ts'
 import { dueHighlights, reviewable, savedReviews } from '../library/highlights.ts'
 import { dueCards } from '../library/words.ts'
 import { text } from '../text.ts'
@@ -32,7 +32,12 @@ function Week({ days, goal }: { days: DeskDay[]; goal: number }) {
   const average = Math.round(total / 7 / 60)
   const most = Math.max(...days.map(({ seconds }) => seconds), goal * 60, 60)
   // Room above the highest one for its number.
-  const height = (seconds: number) => seconds / most * 78
+  const height = (seconds: number) => seconds / most * 87
+  // The number of a low day goes under its point, out of the way of the line, unless that is too near the bottom.
+  const under = (index: number) => {
+    const { seconds } = days[index]!
+    return chart === 'line' && height(seconds) > 14 && [days[index - 1], days[index + 1]].every(near => !near || near.seconds > seconds)
+  }
   const nameOf = ({ date }: DeskDay, index: number) => index === 6 ? text.home.today : date.toLocaleDateString([], { weekday: 'short' })
   return (
     <div class="week">
@@ -44,6 +49,8 @@ function Week({ days, goal }: { days: DeskDay[]; goal: number }) {
         }}><span class="unseen">{words.switchChart}: </span>{words.charts[chart]} <span aria-hidden="true">⇄</span></button>
       </div>
       <div class={`plot ${chart}`}>
+        {chart !== 'heatmap' && gridMinutes(most / 60).map(minutes =>
+          <span key={minutes} class="grid-line" style={{ '--at': height(minutes * 60) / 100 }} aria-hidden="true"><span>{minutes}</span></span>)}
         {chart !== 'heatmap' && goal > 0 && <span class="goal-line" style={{ '--at': height(goal * 60) / 100 }} />}
         {chart !== 'heatmap' && total > 0 && <span class="average-line" style={{ '--at': height(total / 7) / 100 }} />}
         {chart === 'line' && (
@@ -60,7 +67,7 @@ function Week({ days, goal }: { days: DeskDay[]; goal: number }) {
                   ? <span class={`dot level${day.seconds ? Math.min(Math.ceil(day.seconds / most * 4), 4) : 0}`}>{minutesOf(day)}</span>
                   : <>
                       <span class="point" style={chart === 'bars' ? { height: `${height(day.seconds)}%` } : { bottom: `${height(day.seconds)}%` }} />
-                      <span class="value" style={{ bottom: `${height(day.seconds)}%` }}>{minutesOf(day)}</span>
+                      <span class={under(index) ? 'value under-point' : 'value'} style={{ bottom: `${height(day.seconds)}%` }}>{minutesOf(day)}</span>
                     </>}
               </span>
               <span class="bar-name" aria-hidden="true">{nameOf(day, index)}</span>
@@ -109,7 +116,7 @@ function Today() {
     <section class="panel today">
       <h2>{text.home.today}</h2>
       <p class="total">{words.minutes(minutes)}</p>
-      {goal > 0 && <><p class="hint">{minutes >= goal ? text.statistics.reached : words.goalProgress(minutes, goal)}</p><Progress fraction={Math.min(minutes / goal, 1)} /></>}
+      {goal > 0 && <><p class="hint">{minutes >= goal ? text.statistics.reached : words.goalProgress(minutes, goal)}</p><Progress wavy fraction={Math.min(minutes / goal, 1)} /></>}
       {view.desk.week && <Week days={days} goal={goal} />}
       <div class="actions">
         <a class="button quiet small" href="#/statistics">{text.statistics.title}</a>
@@ -187,7 +194,7 @@ function DeskCard({ book, onOpen }: { book: Book; onOpen: Open }) {
           <b>{book.format === 'PHYSICAL' && book.pages > 0 ? words.pages(Math.floor(book.pages * percent), book.pages) : words.read(text.percent(percent))}</b>
           <FileState book={book} small />
         </p>
-        <Progress fraction={percent} />
+        <Progress wavy fraction={percent} />
         {finishBy && <p class="hint">{planText(book, finishBy, view.finishedFrom)}</p>}
         {canOpen(book) ? main(words.continue, readLink(book.id))
           : sends.has('log') && isOffline(book) ? main(book.format === 'AUDIOBOOK' ? words.logListening : words.log)

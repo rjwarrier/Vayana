@@ -52,8 +52,8 @@ export const PlaceContext = createContext<Place>({})
  * One page of the app. Its title takes the focus, so that a screen reader says where the user has arrived.
  * [apart]: the title is not in the bar at the top but in the page itself, for a long one.
  */
-export function Page({ title, class: name = '', tools, apart, children }: {
-  title: string; class?: string; tools?: ComponentChildren; apart?: boolean; children: ComponentChildren
+export function Page({ title, class: name = '', tools, apart, fab, children }: {
+  title: string; class?: string; tools?: ComponentChildren; apart?: boolean; /** Floats over the end of the page. */ fab?: ComponentChildren; children: ComponentChildren
 }) {
   const place = useContext(PlaceContext)
   const Title = place.beside ? 'h2' : 'h1'
@@ -79,6 +79,7 @@ export function Page({ title, class: name = '', tools, apart, children }: {
       </div>
       {apart && shown}
       {children}
+      {fab}
     </div>
   )
 }
@@ -90,8 +91,8 @@ export const Screen = ({ title, children }: { title: string; children: Component
   <main><Mark /><Page title={title}>{children}</Page></main>
 
 /** Only a picture of a number that is also written out. */
-export const Progress = ({ fraction }: { fraction: number }) =>
-  <span class="progress" aria-hidden="true"><span style={{ width: `${fraction * 100}%` }} /></span>
+export const Progress = ({ fraction, wavy }: { fraction: number; /** For the few that matter most on a page. */ wavy?: boolean }) =>
+  <span class={wavy ? 'progress wavy' : 'progress'} aria-hidden="true"><span style={{ width: `${fraction * 100}%` }} /></span>
 
 /** With [focus], ready to type in. */
 export function Search({ label, value, focus, onChange }: { label: string; value: string; focus?: boolean; onChange: (value: string) => void }) {
@@ -102,10 +103,10 @@ export function Search({ label, value, focus, onChange }: { label: string; value
 }
 
 /** One choice of a few, all of them in sight. */
-export const Chips = ({ label, value, options, onChange }: {
-  label: string; value: string; options: [value: string, label: string][]; onChange: (value: string) => void
+export const Chips = ({ label, value, options, joined, onChange }: {
+  /** As one block, for a few short ones. */ joined?: boolean; label: string; value: string; options: [value: string, label: string][]; onChange: (value: string) => void
 }) => (
-  <div class="tabs chips" role="group" aria-label={label}>
+  <div class={joined ? 'tabs chips joined' : 'tabs chips'} role="group" aria-label={label}>
     {options.map(([option, name]) =>
       <button key={option} type="button" class="quiet small" aria-pressed={value === option} onClick={() => onChange(option)}>{name}</button>)}
   </div>

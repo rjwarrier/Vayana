@@ -175,7 +175,7 @@ export function BooksPage({ list: { selection, asList, folders, shown }, open, s
   const tagShown = tags.find(other => other.toLowerCase() === tag.toLowerCase()) ?? ''
 
   return (
-    <Page title={words.title} tools={sends.has('book') && <a class="tool" href="#/add" aria-label={text.add.title} title={text.add.title}><Icon path="M12 5v14M5 12h14" /></a>}>
+    <Page title={words.title} fab={sends.has('book') && !picked && <a class="fab" href="#/add"><Icon path="M12 5v14M5 12h14" />{text.add.title}</a>}>
       <Search label={words.search} value={query} focus={searching} onChange={to => select({ query: to })} />
       <p class="everything"><a href="#/find" onClick={() => onFind(query)}>{text.find.link}</a></p>
       <Chips label={words.status} value={status} onChange={to => select({ status: to as Selection['status'] })}

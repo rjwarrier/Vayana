@@ -197,7 +197,7 @@ export function ShareCard({ card, book, asText }: { card: Card; book?: Book; asT
       <p class="label">{words.layout}</p>
       <Chips label={words.layout} value={look.layout} options={options(words.layouts)} onChange={layout => change({ layout: layout as Look['layout'] })} />
       <p class="label">{words.shape}</p>
-      <Chips label={words.shape} value={look.shape} options={options(words.shapes)} onChange={shape => change({ shape: shape as Look['shape'] })} />
+      <Chips joined label={words.shape} value={look.shape} options={options(words.shapes)} onChange={shape => change({ shape: shape as Look['shape'] })} />
       <p class="label">{words.colors}</p>
       <Chips label={words.colors} value={look.palette} options={options(words.palettes)} onChange={palette => change({ palette: palette as Look['palette'] })} />
       <p class="label">{words.font}</p>

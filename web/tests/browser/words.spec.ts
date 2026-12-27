@@ -108,7 +108,7 @@ test('looks a word up only after asking, and saves it for review', async ({ cont
   // It can be turned off again.
   await page.keyboard.press('Escape')
   await page.evaluate(() => { location.hash = '/settings/dictionary' })
-  await page.getByRole('checkbox', { name: 'Use Wiktionary' }).uncheck()
+  await page.getByRole('switch', { name: 'Use Wiktionary' }).uncheck()
   await page.reload()
   expect(await page.evaluate(() => localStorage.getItem('vayana.wiktionary'))).toBeNull()
 })

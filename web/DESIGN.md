@@ -500,6 +500,8 @@ The app puts a book beside the list from 840 dp. Here that would leave too littl
 
 At the top of every page are the time of the last sync, which `localStorage` keeps, and a button to sync now.
 
+The parts are Material 3's, in the colours of the app's scheme, all in `style.css` and `parts.tsx`: filled and tonal buttons that square off while pressed, chips with a tick, connected buttons (`Chips joined`) for a few short choices, switches for what takes effect at once and checkboxes for what belongs to a form or a list, outlined fields with the label in the line, a search bar, thick sliders, wavy progress for the few numbers that matter most (`Progress wavy`), and a floating button for adding books. State layers replace ripples, and nothing moves with reduced motion.
+
 Selecting several books allows bulk shelf, tag, status and delete. A bulk action is one commit.
 
 The address holds the page, such as `#/books`, `#/book/<syncId>` or `#/read/<syncId>`, but never a title or a search. Going back from a book returns to it in the list. The sort order and the choice of list or grid are kept in `localStorage`, and removed on disconnect. Descriptions are shown as plain text, without their HTML.

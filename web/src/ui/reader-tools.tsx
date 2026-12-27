@@ -174,7 +174,7 @@ export function ProgressPanel({ place, onGo, onPage, picture }: {
       <h3>{text.percent(fraction)}</h3>
       {page && <p>{page}</p>}
       {page && <p class="hint">{fill(words.pagesLeft, Math.max(0, place!.totalPages! - place!.currentPage!))}</p>}
-      <input type="range" min="0" max="1000" aria-label={words.position} aria-valuetext={[page, text.percent(fraction)].filter(Boolean).join(' · ')}
+      <input type="range" min="0" max="1000" style={{ '--at': `${fraction * 100}%` }} aria-label={words.position} aria-valuetext={[page, text.percent(fraction)].filter(Boolean).join(' · ')}
         disabled={!place} value={Math.round(fraction * 1000)}
         onInput={event => setDragged(Number(event.currentTarget.value) / 1000)}
         onChange={event => {
@@ -249,7 +249,7 @@ export function Style({ settings, fixed, forBook, changed, presets, change, onFo
   const range = (name: keyof typeof Ranges, shown: string, other?: keyof typeof Ranges) => (
     <div class="range">
       <label for={name}>{names[name]}</label><output for={name}>{shown}</output>
-      <input id={name} type="range" {...Ranges[name]} value={settings[name]} aria-valuetext={shown} onInput={event => {
+      <input id={name} type="range" {...Ranges[name]} value={settings[name]} style={{ '--at': `${(settings[name] - Ranges[name].min) / (Ranges[name].max - Ranges[name].min) * 100}%` }} aria-valuetext={shown} onInput={event => {
         const value = Number(event.currentTarget.value)
         change({ [name]: value, ...other && { [other]: value } })
       }} />

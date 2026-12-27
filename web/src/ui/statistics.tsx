@@ -185,7 +185,7 @@ export function StatisticsPage({ period, setPeriod }: { period: Period; setPerio
         <section class="panel">
           <h2>{text.home.today}</h2>
           <p>{text.home.minutes(summary.todayMinutes, goalMinutes)}</p>
-          {goalMinutes > 0 && <Progress fraction={Math.min(summary.todayMinutes / goalMinutes, 1)} />}
+          {goalMinutes > 0 && <Progress wavy fraction={Math.min(summary.todayMinutes / goalMinutes, 1)} />}
           {summary.todayListened > 0 && <p class="hint">{words.ofWhichListened(summary.todayListened)}</p>}
           <p class="hint">{words.lastWeek(text.duration(summary.weekMinutes * 60))}</p>
         </section>
@@ -197,7 +197,7 @@ export function StatisticsPage({ period, setPeriod }: { period: Period; setPerio
         <section class="panel">
           <h2>{words.year(year.year)}</h2>
           <p>{words.yearBooks(year.books.length, yearGoal)}</p>
-          {yearGoal > 0 && <Progress fraction={Math.min(year.books.length / yearGoal, 1)} />}
+          {yearGoal > 0 && <Progress wavy fraction={Math.min(year.books.length / yearGoal, 1)} />}
           {year.goal && <p class="hint">{year.goal.left === 0 ? words.reached : words.goalLeft(year.goal.left, year.goal.daysEach)}</p>}
           {hasYear && <p><a href="#/year">{text.year.open}</a></p>}
         </section>

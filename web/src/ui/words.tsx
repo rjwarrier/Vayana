@@ -121,7 +121,7 @@ export function LookupsPage() {
     <Page title={list.title}>
       <p ref={heading} tabIndex={-1}>{list.counts(all.length, all.reduce((sum, { count }) => sum + count, 0))}</p>
       {hidden > 0 && (
-        <p><label class="tick"><input type="checkbox" checked={hideKnown} onChange={() => setHideKnown(!hideKnown)} /> {list.hideKnown(hidden)}</label></p>
+        <p><label class="tick"><input type="checkbox" role="switch" checked={hideKnown} onChange={() => setHideKnown(!hideKnown)} /> {list.hideKnown(hidden)}</label></p>
       )}
       <ul class="looked-up">
         {found.slice(0, shown).map(({ word, count, at }) => (

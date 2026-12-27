@@ -175,7 +175,7 @@ function NoteFilters({ state, setState }: NotebookProps) {
               options={[['', words.any], ...Object.entries(words.colors)]} />
           )}
           <label>
-            <input type="checkbox" checked={popular} onChange={() => change({ popular: !popular, type: '', color: '' })} /> {words.popular}
+            <input type="checkbox" role="switch" checked={popular} onChange={() => change({ popular: !popular, type: '', color: '' })} /> {words.popular}
           </label>
         </div>
       </div>

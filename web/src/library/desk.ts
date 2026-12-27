@@ -13,6 +13,12 @@ function secondsWithin({ startedAt, endedAt, seconds, intervals }: ReadingSessio
   return endedAt <= startedAt ? 0 : Math.floor(seconds * overlap(startedAt, endedAt) / (endedAt - startedAt))
 }
 
+/** The minutes at which a graph up to [most] minutes gets its lines: round ones, and never more than five. */
+export function gridMinutes(most: number): number[] {
+  const step = [5, 10, 15, 20, 30, 60, 120, 240, 480].find(step => most / step < 5)!
+  return Array.from({ length: Math.floor(most / step) + 1 }, (_, index) => index * step)
+}
+
 /** The last seven days with today at the end. Reading past midnight is divided between the days. */
 export function readingWeek(view: LibraryView, now: Date): DeskDay[] {
   const midnight = (offset: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)

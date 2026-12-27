@@ -427,7 +427,7 @@ function Dictionary() {
   const [allowed, setAllowed] = useState(lookupAllowed)
   return (
     <>
-      <label class="tick"><input type="checkbox" checked={allowed} onChange={() => {
+      <label class="tick"><input type="checkbox" role="switch" checked={allowed} onChange={() => {
         allowLookup(!allowed)
         setAllowed(!allowed)
       }} /> {words.allow}</label>
@@ -442,7 +442,7 @@ function Theme() {
   return (
     <>
       <p class="hint">{words.hint}</p>
-      <Chips label={words.title} value={theme} options={Object.entries(words.modes)} onChange={mode => {
+      <Chips joined label={words.title} value={theme} options={Object.entries(words.modes)} onChange={mode => {
         setTheme(mode as AppTheme)
         choose(mode as AppTheme)
       }} />
