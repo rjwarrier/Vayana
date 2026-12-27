@@ -5,12 +5,36 @@ import { request } from 'node:http'
 import { defineConfig, type Plugin } from 'vite'
 import { securityHeaders } from './csp.ts'
 
-/** The `_headers` file static hosts read, so the deployed policy is the one the tests ran with. */
+/** What hosts read, not browsers. */
+const HostFiles = ['_headers', '.htaccess']
+
+/**
+ * The policy for the host, so the deployed one is the one the tests ran with: `_headers` for Netlify and Cloudflare,
+ * `.htaccess` for Apache and LiteSpeed. Without mod_headers the latter gives an error, which is better than no policy.
+ */
 const headersFile: Plugin = {
   name: 'vayana-headers',
   generateBundle() {
     const lines = Object.entries(securityHeaders).map(([name, value]) => `  ${name}: ${value}`)
     this.emitFile({ type: 'asset', fileName: '_headers', source: `/*\n${lines.join('\n')}\n` })
+    this.emitFile({
+      type: 'asset', fileName: '.htaccess',
+      source: `${Object.entries(securityHeaders).map(([name, value]) => `Header always set ${name} "${value}"`).join('\n')}
+# Asks each time if a file is new, so an update is seen at once.
+Header set Cache-Control "no-cache"
+
+AddType text/javascript .js .mjs
+AddType application/manifest+json .webmanifest
+AddType image/svg+xml .svg
+Options -Indexes
+
+# The browser gives the app encryption and offline use only over HTTPS.
+RewriteEngine On
+RewriteCond %{HTTPS} !=on
+RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+`,
+    })
   },
 }
 
@@ -23,7 +47,7 @@ const serviceWorker: Plugin = {
     handler(_, bundle) {
       const isFile = (path: string) => /\.\w+$/.test(path) && !/\.md$|LICENSE/.test(path)
       const shared = readdirSync('public', { recursive: true }).map(path => String(path).replaceAll('\\', '/')).filter(isFile).sort()
-      const built = Object.keys(bundle).filter(path => path !== '_headers').sort()
+      const built = Object.keys(bundle).filter(path => !HostFiles.includes(path)).sort()
       const script = readFileSync('src/sw.js', 'utf8')
       const hash = createHash('sha256').update(script)
       for (const path of built) {

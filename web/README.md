@@ -9,7 +9,7 @@ Needs Node 24 or newer.
 | `npm ci` | Installs the tools |
 | `npm test` | Type check and unit tests |
 | `npm run test:browser` | Reader, PDF, hostile-book, storage, connection and library tests in Chromium, Firefox and WebKit. First run `npx playwright install` |
-| `npm run build` | Builds the site into `dist/`, with the security headers in `dist/_headers` |
+| `npm run build` | Builds the site into `dist/`, with the security headers in `dist/_headers` and `dist/.htaccess`. Upload all of it to the root of its own domain or subdomain, with HTTPS |
 
 The browser tests finish sooner with one run per browser at the same time: after `npx vite build --mode test`, start `npx playwright test --project=<browser> --workers=1 --output=<own folder>` for each, with a different `PORT`.
 
