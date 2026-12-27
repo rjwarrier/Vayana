@@ -2,6 +2,44 @@
 
 Read [DESIGN.md](DESIGN.md) first. Section numbers below refer to it.
 
+## Where things stand
+
+*Updated 27 December 2026, at commit `f37786ac` on the branch `web-version`.*
+
+Phases 0 to 5 are built, except the browser survey (0.8) and the memory limits on phones (5.5). Nothing has been tried with a phone or a real GitHub repository yet, so a normal build only reads. Phase 6 has not been started.
+
+**Tests at that commit.** All 88 unit tests, the Kindle tests and the 73 browser tests in Chromium pass. A full run in Firefox and WebKit has not finished: an earlier one was cut off partway. Run both again before relying on this commit (`npm run test:browser`).
+
+**Next: the first check on real devices.** It covers the exit checks of phases 1 and 2. Work can stop after any step; tick each one when it is done.
+
+Set up:
+
+- [x] **A1.** A new private GitHub repository, only for testing.
+- [x] **A2.** A fine-grained token for that repository only, with Contents set to Read and write.
+- [ ] **A3.** A spare phone or an emulator with a fresh Vayana install. Not an everyday phone: its real library would be synced into the test repository.
+- [ ] **A4.** On it, set up sync with that repository, add two EPUBs and a PDF that are not private, make one highlight, and run a full sync.
+- [ ] **A5.** Export the setup file (Settings › GitHub sync › Transfer sync setup) and copy it to the computer, outside this repository.
+
+Reading only:
+
+- [ ] **B1.** In `web/`, run `npm run build` and `npm run preview`, open the address it prints, and connect with the setup file.
+- [ ] **B2.** A book opens at the phone's page, with the highlight on the same words.
+- [ ] **B3.** The commit list on GitHub shows nothing from the web app.
+
+Sending the position, reading time and status:
+
+- [ ] **C1.** Build again with `VITE_SEND` set to `position,session,status` ([README.md](README.md) has the command), restart the preview and reload the page.
+- [ ] **C2.** Read on the web, then sync the phone. It opens at that page.
+- [ ] **C3.** Read on the phone and sync. The web app offers that page.
+- [ ] **C4.** Read on both while offline, then reconnect. The later place wins, and each session counts once.
+- [ ] **C5.** Run a full sync on the phone. No book, highlight, shelf or session is missing.
+
+After that come the exit checks of phases 3, 4 and 5, in that order.
+
+**Waiting on another branch.** `claude/great-spence-cdf27c` (commit `07962d21`) fixes two reader engine faults for Android: overlapping highlights that never join, and one misplaced highlight that hides those after it. It is not reviewed, not tried on a device and not merged.
+
+**On another computer.** Clone the repository, switch to `web-version`, and run `npm ci` and `npm test` in `web/`. The browser tests also need `npx playwright install`. The token, the passphrase and the setup file are not in this repository, and must never be: bring them over privately.
+
 ## How the work is ordered
 
 The app can only read until phase 2. Each later phase enables one more kind of write, and only after the previous kind has passed on real devices. Each phase ends with something usable, so work can stop after any of them.
