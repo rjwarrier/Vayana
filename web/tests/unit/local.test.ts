@@ -58,3 +58,12 @@ test('a book finished here is finished there, but one finished there is not begu
   const joined = of(connect(again, finished), 'web')
   assert.deepEqual([joined.finishedReadingAt, joined.readingPercent], [3_000_000, 1])
 })
+
+test('what is no record is left alone, and does not stop a change', () => {
+  const { manifest, parts } = made(book('a', 'hash-a'), { kind: 'shelf', at: 5000, shelf: 'one', name: 'Tales' }, { kind: 'shelfBook', at: 6000, shelf: 'one', book: 'a', on: true })
+  const damaged = new Map([...parts, ['readingSessions', { readingSessions: [null] }], ['shelfMemberships', { shelfMemberships: [null, ...parts.get('shelfMemberships')!.shelfMemberships as JsonRecord[]] }]])
+  const changed = withChanges({ ...emptyLibrary(), manifest, parts: damaged }, [place('a', 'hash-a', 7000, 0.5), { kind: 'shelf', at: 8000, shelf: 'one', name: null }], Now)
+  assert.equal(of(changed.snapshot, 'a').readingPercent, 0.5)
+  assert.deepEqual([changed.snapshot.shelves, changed.snapshot.shelfMemberships], [[], []])
+  assert.deepEqual(changed.parts.get('shelfMemberships')!.shelfMemberships, [null])
+})

@@ -409,7 +409,8 @@ export function ReaderScreen({ book, store, session, library, sync }: {
       host.current = null
       reader.close()
     }
-  }, [attempt, book.file!.id])
+    // Not the id of the file: that is a new one once a book from this browser is uploaded, and the book must stay open.
+  }, [attempt, book.fileHash])
 
   useEffect(() => {
     latest.current.sync.reading(true)

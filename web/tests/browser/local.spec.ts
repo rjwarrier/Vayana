@@ -177,6 +177,26 @@ test('an upload that is interrupted goes on where it was, and nothing is lost', 
   expect(blobs() - before).toBe(1)
 })
 
+test('a book that is being read stays open while it is uploaded', async ({ context }) => {
+  await publish(fake, 'books', { books: [] })
+  const page = await begin(context)
+  await add(page, 'Read now', tale('Go on.'))
+  // Its file is uploaded, and has a new id, but the library is not there yet.
+  fake.intercept = (request, response) => request.url!.includes('/git/trees') && Boolean(response.writeHead(500).end('{}'))
+  await setUp(page)
+  await expect(page.getByRole('dialog', { name: 'GitHub sync' }).getByRole('alert')).toContainText('GitHub had a problem', Soon)
+  await page.keyboard.press('Escape')
+  await reads(page, 'Read now')
+  const frame = await page.locator('iframe').elementHandle()
+  await page.keyboard.press('b')
+  await page.waitForTimeout(500)
+  fake.intercept = () => false
+  await page.evaluate(() => dispatchEvent(new Event('online')))
+  await expect.poll(() => slice('annotations').filter(({ type }) => type === 'BOOKMARK').length, Soon).toBe(1)
+  await page.waitForTimeout(500)
+  expect(await frame!.evaluate(element => element.isConnected)).toBe(true)
+})
+
 test('what waited a week after its upload is uploaded once more while its file is here', async ({ context }) => {
   await publish(fake, 'books', { books: [] })
   const page = await openLibrary(context, port, true)

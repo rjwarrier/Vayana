@@ -94,7 +94,10 @@ export class Draft {
   /** Another device's clock is so far ahead that nothing written here could count as newer. */
   clockIsWrong = false
   private readonly parts: Parts
+  /** Copies of the lists that differ, made once. */
   private readonly lists = new Map<string, JsonRecord[]>()
+  /** Where each record is in its list. A library that is carried to a repository is thousands of changes at once. */
+  private readonly places = new Map<string, Map<string, number>>()
   private readonly now: number
 
   constructor(manifest: Manifest, parts: Parts, now: number) {
@@ -115,10 +118,11 @@ export class Draft {
   /** Puts [record] where one with the same identity is, or at the end. The records that were read are never changed. */
   put(key: string, record: JsonRecord): void {
     const id = identity(key, record)
-    const list = [...this.list(key)]
-    const index = list.findIndex(other => isRecord(other) && identity(key, other) === id)
-    if (index < 0) list.push(record)
-    else list[index] = record
+    const places = this.placesIn(key)
+    const list = this.lists.get(key) ?? [...this.list(key)]
+    const index = places.get(id) ?? list.length
+    places.set(id, index)
+    list[index] = record
     this.lists.set(key, list)
     this.touch(key, id)
   }
@@ -128,11 +132,25 @@ export class Draft {
     const rest = list.filter(record => !isRecord(record) || identity(key, record) !== id)
     if (rest.length === list.length) return
     this.lists.set(key, rest)
+    this.places.delete(key)
     this.touch(key, id)
   }
 
   find(key: string, id: string): JsonRecord | undefined {
-    return this.list(key).find(record => isRecord(record) && identity(key, record) === id)
+    const index = this.placesIn(key).get(id)
+    return index === undefined ? undefined : this.list(key)[index]
+  }
+
+  private placesIn(key: string): Map<string, number> {
+    let places = this.places.get(key)
+    if (places) return places
+    this.places.set(key, places = new Map())
+    for (const [index, record] of this.list(key).entries()) {
+      if (!isRecord(record)) continue
+      const id = identity(key, record)
+      if (!places.has(id)) places.set(id, index) // the first one, should there be two
+    }
+    return places
   }
 
   /** The slices with the changes in them. */
@@ -241,7 +259,7 @@ function applyPosition(draft: Draft, { at, book: id, hash, locator, fraction }: 
   if (!book) return
   draft.checkClock(progressStamp(book))
   if (at <= progressStamp(book) || at <= draft.resetAt(book.syncId)) return
-  const sessions = draft.list('readingSessions').filter(session => session.bookSyncId === book.syncId)
+  const sessions = draft.list('readingSessions').filter(session => isRecord(session) && session.bookSyncId === book.syncId)
   const seconds = Math.max(time(book.totalReadingSeconds), sessions.reduce((sum, session) => sum + time(session.durationSeconds), 0))
   const counts = seconds >= StartedSeconds
   const settings = isRecord(draft.manifest.document.settings) ? draft.manifest.document.settings : {}
@@ -368,7 +386,7 @@ function applyShelf(draft: Draft, { at, shelf: id, name }: Of<'shelf'>): void {
     draft.remove('tombstones', grave)
   } else if (shelf) {
     draft.remove('shelves', id)
-    for (const { bookSyncId, shelfSyncId } of draft.list('shelfMemberships').filter(member => member.shelfSyncId === id)) {
+    for (const { bookSyncId, shelfSyncId } of draft.list('shelfMemberships').filter(member => isRecord(member) && member.shelfSyncId === id)) {
       draft.remove('shelfMemberships', `${bookSyncId}:${shelfSyncId}`)
     }
     draft.put('tombstones', { syncId: id, entityType: 'shelf', deletedAt: at })

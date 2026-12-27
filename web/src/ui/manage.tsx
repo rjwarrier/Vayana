@@ -27,13 +27,13 @@ export function ChooseRating({ book }: { book: Book }) {
 }
 
 function DeleteBooks({ books, onDone }: { books: Book[]; onDone: () => void }) {
-  const { change } = useLibrary()
+  const { session, change } = useLibrary()
   return (
     <Opener label={text.deleted.action} title={text.deleted.confirm(books.length)}>
       {close => (
         <>
           {books.length === 1 && <p><strong>{books[0]!.title || words.untitled}</strong></p>}
-          <p>{books.length === 1 ? text.deleted.body : text.deleted.bodyMany}</p>
+          <p>{!session.local && `${text.deleted.everywhere} `}{books.length === 1 ? text.deleted.body : text.deleted.bodyMany}</p>
           <div class="actions">
             <button type="button" class="quiet" autofocus onClick={close}>{text.disconnect.cancel}</button>
             <button type="button" class="danger" onClick={() => {

@@ -181,7 +181,7 @@ export const text = {
     hint: 'When a highlight comes back is kept in this browser only. Your phone has its own round.',
   },
   lookups: {
-    title: 'Words you looked up', emptyTitle: 'No words yet', emptyBody: 'Words that you look up while reading are listed here, from all your devices.',
+    title: 'Words you looked up', emptyTitle: 'No words yet', emptyBody: 'Words that you look up while reading are listed here.',
     counts: (words: number, times: number) => `${words === 1 ? '1 word' : `${words.toLocaleString()} words`}, looked up ${times === 1 ? 'once' : `${times.toLocaleString()} times`}`,
     times: (count: number) => count === 1 ? 'Once' : `${count.toLocaleString()} times`,
     hideKnown: (count: number) => `Hide known words (${count.toLocaleString()})`, remove: 'Remove', removeNamed: (word: string) => `Remove ${word}`,
@@ -464,8 +464,9 @@ export const text = {
     title: 'Recently deleted', link: (count: number) => `Recently deleted (${count.toLocaleString()})`,
     none: 'Nothing here.',
     action: 'Delete', confirm: (count: number) => `Delete ${text.books(count)}?`,
-    body: 'This applies to all your devices. You can restore it from Recently deleted, with its notes and reading time.',
-    bodyMany: 'This applies to all your devices. You can restore them from Recently deleted, with their notes and reading time.',
+    everywhere: 'This applies to all your devices.',
+    body: 'You can restore it from Recently deleted, with its notes and reading time.',
+    bodyMany: 'You can restore them from Recently deleted, with their notes and reading time.',
     at: (date: string) => `Deleted on ${date}.`,
     left: (days: number) => days <= 0 ? 'Android will remove it for good soon.' : `Android removes it for good in ${days === 1 ? '1 day' : `${days} days`}.`,
     restore: 'Restore', restoreNamed: (title: string) => `Restore ${title}`,
@@ -523,7 +524,7 @@ export const text = {
   },
   state: { waiting: 'Waiting to sync', offline: 'Offline', failed: 'Not synced' },
   about: {
-    title: 'About', tagline: 'read, undisturbed.', what: 'Your Vayana library from the Android app, in the browser.', build: 'Build',
+    title: 'About', tagline: 'read, undisturbed.', what: 'Your Vayana library, in the browser.', build: 'Build',
     credit: 'From the Labs of RJ | Vibe Coded', madeIn: 'Made in India', // Windows has no flags to draw
     source: 'Source', guide: 'Guide', releases: 'Releases', support: 'Support Dev', share: 'Share Vayana',
     shareText: 'Vayana is a calm Android reader for books, notes, highlights, vocabulary, and reading progress — check it out!',
