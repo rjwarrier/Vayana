@@ -5,9 +5,10 @@ const isText = (type: string) => /xml|html|script|css/.test(type)
 
 /**
  * Stands in for the object Android injects into the reader (JsBridge in FoliateBookEngine.kt). `entryUrl` and
- * `savePageImage` are left out on purpose: the engine checks for them and takes its ordinary path.
+ * `savePageImage` are left out on purpose: the engine checks for them and takes its ordinary path. [css] goes into every
+ * section.
  */
-export function createBridge(emit: (type: string, payload: unknown) => void): AndroidBridge {
+export function createBridge(emit: (type: string, payload: unknown) => void, css: string): AndroidBridge {
   const urls = new Map<string, string>()
   return {
     onEvent: (type, json) => emit(type, JSON.parse(json)),
@@ -19,7 +20,7 @@ export function createBridge(emit: (type: string, payload: unknown) => void): An
       const type = String(declaredType ?? '').split(';')[0]!.trim().toLowerCase() || 'application/octet-stream'
       // The engine hands text over as UTF-8, whatever encoding the file still claims to have.
       const blob = isText(type)
-        ? new Blob([isolateSection(type, new TextDecoder().decode(bytes))], { type: `${type};charset=utf-8` })
+        ? new Blob([isolateSection(type, new TextDecoder().decode(bytes), css)], { type: `${type};charset=utf-8` })
         : new Blob([bytes], { type })
       const url = URL.createObjectURL(blob)
       urls.set(url.slice(url.lastIndexOf('/') + 1), url)

@@ -393,7 +393,7 @@ test('a font of the user\'s own is used in books, stays after a reload and can b
   await expect(page.getByRole('button', { name: 'Serif', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(async () => (await inPage(page))[0]).toMatch(/^"?Libron/)
   await page.getByRole('button', { name: 'Literata', exact: true }).click()
-  await expect.poll(async () => (await inPage(page)).flat()).toContain('Literata')
+  await expect.poll(async () => (await inPage(page)).flat(2)).toContain('Vayana Literata')
 })
 
 test('the letters of the app, their size, the menu and dates are as chosen', async ({ context }) => {

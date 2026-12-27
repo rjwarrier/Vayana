@@ -146,7 +146,7 @@ web/
     sync/      github.ts  connection.ts  pull.ts  library.ts  snapshot.ts  overlay.ts  patch.ts  publish.ts  outbox.ts
     store/     db.ts
     reader/    host.ts  style.ts  actions.ts                  in the app window
-               frame.ts  shim.ts  isolate.ts  input.ts  recolor.ts  in the reader frame
+               frame.ts  shim.ts  isolate.ts  faces.ts  input.ts  recolor.ts  in the reader frame
                time.ts
     library/   books.ts  covers.ts  files.ts  notes.ts
                details.ts  add.ts  offline.ts                adding books
@@ -439,6 +439,8 @@ As on Android, the book is opened first, then styled, and only then moved to the
 ### 7.3 Appearance
 
 `style.ts` ports the CSS built by `FoliateBookEngine.applyStyle`. Themes: Light, Paper, Sepia, Mint, Sky, Rose, Dark, OLED, or follow the system. The colours come from `Palette.kt`. The bundled Libron font is reused.
+
+The files of the built-in fonts do not come with that CSS. In Chromium no service worker answers the requests of a `blob:` document, so without a network a section could not get them. The reader's frame can: `faces.ts` gets the files when a book opens, and `shim.ts` puts their addresses in memory into the head of every section. They are kept out of the CSS because the engine keys page counts on it, and these addresses are new each time.
 
 Besides Android's Serif, Sans and Mono a book can have Literata, Inter, Manrope or JetBrains Mono (`public/fonts`, made from the app's own files by `scripts/fonts.py`, together 350 kB), or a font of the user's own. Those files are checked by the browser's font loader, kept in the `fonts` store of IndexedDB and never sent anywhere. The name of a file says which face it is (`fonts.ts`), so regular, bold and italic files become one font. The book gets them as `blob:` addresses under a fixed name. Disconnecting removes them; changing the repository does not. A font that this browser does not have falls back to Serif.
 

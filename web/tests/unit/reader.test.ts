@@ -31,7 +31,7 @@ test('every theme can be read', () => {
 })
 
 test('the style of the book follows the settings', () => {
-  const css = (own: object) => bookCss(readerSettings({}, own), pageColors('DARK', false), '/fonts/')
+  const css = (own: object) => bookCss(readerSettings({}, own), pageColors('DARK', false))
   assert.match(css({ fontSize: 140 }), /font-size:140%/)
   assert.match(css({ bookFonts: false }), /font-family:inherit/)
   assert.doesNotMatch(css({ bookFonts: true }), /font-family:inherit/)
@@ -39,8 +39,10 @@ test('the style of the book follows the settings', () => {
 
 test('a book is given the files of the chosen font, and never its name', () => {
   const own = [{ family: "It's} mine", css: 'own-0', faces: [{ weight: '400', italic: false, url: 'blob:a' }, { weight: '700', italic: true, url: 'blob:b' }] }]
-  const css = (font: string) => bookCss(readerSettings({}, { font }), pageColors('PAPER', false), '/', own)
-  assert.match(css('LITERATA'), /url\('\/fonts\/Literata\.woff2'\).*font-family:'Literata', serif/)
+  const css = (font: string) => bookCss(readerSettings({}, { font }), pageColors('PAPER', false), own)
+  assert.match(css('LITERATA'), /font-family:'Vayana Literata', 'Literata', serif/)
+  // The page counts are kept by this style, so it holds no address of a built-in font.
+  assert.doesNotMatch(css('LITERATA') + css('SERIF'), /url\(/)
   assert.doesNotMatch(css('SERIF'), /Literata|'Own'/)
   assert.match(css("own:It's} mine"), /url\('blob:a'\);font-weight:400;.*url\('blob:b'\);font-weight:700;font-style:italic.*font-family:'Own', 'Libron', serif/)
   assert.doesNotMatch(css("own:It's} mine"), /mine/)

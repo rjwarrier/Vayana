@@ -19,8 +19,11 @@ function documentType(type: string): DOMParserSupportedType | null {
   return /[/+]xml$/.test(type) ? 'application/xml' : null
 }
 
-/** [type] is a bare lower-case media type. Anything that is neither a document nor script is returned as it is. */
-export function isolateSection(type: string, text: string): string {
+/**
+ * [type] is a bare lower-case media type. Anything that is neither a document nor script is returned as it is. [css] is
+ * for every document with a head, after the styles of the book.
+ */
+export function isolateSection(type: string, text: string, css = ''): string {
   if (ScriptTypes.test(type)) return ''
   const mime = documentType(type)
   if (!mime) return text
@@ -32,6 +35,9 @@ export function isolateSection(type: string, text: string): string {
     policy.setAttribute('http-equiv', 'Content-Security-Policy')
     policy.setAttribute('content', SectionPolicy)
     head.prepend(policy)
+    const style = doc.createElementNS(XHTML, 'style')
+    style.textContent = css
+    head.append(style)
   }
   if (mime !== 'text/html') return new XMLSerializer().serializeToString(doc)
   return (doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : '') + doc.documentElement.outerHTML

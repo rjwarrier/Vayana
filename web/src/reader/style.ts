@@ -8,12 +8,12 @@ export const Themes = {
   DARK: ['#111827', '#f8f4ec'], OLED: ['#000000', '#ededed'],
 } as const
 const ThemeNames = ['SYSTEM', 'LIGHT', 'PAPER', 'SEPIA', 'MINT', 'SKY', 'ROSE', 'DARK', 'OLED'] as const
-/** The first three are Android's. The files of the others are in public/fonts. */
+/** The first three are Android's. In a book, faces.ts has the others as "Vayana …": a book may bring an Inter of its own. */
 export const Families = {
   SERIF: "'Libron', serif", SANS: 'sans-serif', MONO: 'monospace',
-  LITERATA: "'Literata', serif", INTER: "'Inter', sans-serif", MANROPE: "'Manrope', sans-serif", JETBRAINS: "'JetBrains Mono', monospace",
+  LITERATA: "'Vayana Literata', 'Literata', serif", INTER: "'Vayana Inter', 'Inter', sans-serif",
+  MANROPE: "'Vayana Manrope', 'Manrope', sans-serif", JETBRAINS: "'Vayana JetBrains Mono', 'JetBrains Mono', monospace",
 } as const
-const Files = { LITERATA: ['Literata', 'Literata'], INTER: ['Inter', 'Inter'], MANROPE: ['Manrope', 'Manrope'], JETBRAINS: ['JetBrains Mono', 'JetBrainsMono'] } as const
 export type BuiltInFont = keyof typeof Families
 /** Before the name of a font of the user's own. */
 const Own = 'own:'
@@ -167,19 +167,14 @@ const Paragraphs = "body p:not([align]):not([style*='text-align']):not(.center):
 const Boxes = 'div,p,span,section,article,aside,blockquote,li,ul,ol,dl,dt,dd,table,thead,tbody,tr,td,th,'
   + 'pre,code,figure,figcaption,header,footer,main,nav,h1,h2,h3,h4,h5,h6,a,em,strong,i,b,small,sup,sub,mark,cite'
 
-/** [base] is the address of the app, whose fonts a book can use. */
-export function bookCss(settings: ReaderSettings, { background, ink, dark }: PageColors, base: string, own: readonly OwnFamily[] = []): string {
-  const fontFace = (name: string, url: string, weight: string | number, style: string) =>
-    `@font-face{font-family:'${name}';src:url('${url}');font-weight:${weight};font-style:${style};font-display:swap;}`
-  const face = (file: string, weight: number, style: string) => fontFace('Libron', `${base}engine/fonts/Libron-${file}.ttf`, weight, style)
+/** Without the files of the built-in fonts, which the sections have already: see faces.ts. */
+export function bookCss(settings: ReaderSettings, { background, ink, dark }: PageColors, own: readonly OwnFamily[] = []): string {
   const chosen = ownFamily(settings.font, own)
-  const file = Files[settings.font as keyof typeof Files]
   // The name of a file is the user's, and is kept out of the style. Without the font the serif one is used.
   const family = chosen ? "'Own', 'Libron', serif" : Families[settings.font as BuiltInFont] ?? Families.SERIF
   return [
-    face('Regular', 400, 'normal'), face('Bold', 700, 'normal'), face('Italic', 400, 'italic'), face('BoldItalic', 700, 'italic'),
-    file && fontFace(file[0], `${base}fonts/${file[1]}.woff2`, '400 700', 'normal'),
-    chosen?.faces.map(({ url, weight, italic }) => fontFace('Own', url, weight, italic ? 'italic' : 'normal')).join(''),
+    chosen?.faces.map(({ url, weight, italic }) =>
+      `@font-face{font-family:'Own';src:url('${url}');font-weight:${weight};font-style:${italic ? 'italic' : 'normal'};font-display:swap;}`).join(''),
     `html{background:${background} !important;}`,
     `body{background:${background} !important;color:${ink} !important;font-size:${settings.fontSize}% !important;`
       + `line-height:${settings.lineHeight} !important;box-sizing:border-box !important;font-family:${family} !important;}`,

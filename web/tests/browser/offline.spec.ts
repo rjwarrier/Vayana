@@ -5,7 +5,7 @@ import { expect, test, type BrowserContext, type BrowserType, type Page } from '
 import { preview, type PreviewServer } from 'vite'
 import { FakeGitHub } from '../fake-github.ts'
 import { epub, hostileBook, pdf } from './books.ts'
-import { passphrase, publish, setupFile, upload, ready } from './connected.ts'
+import { passphrase, publish, setupFile, tool, upload, ready } from './connected.ts'
 
 // A server of its own, so that it can be switched off and can publish a new version of the app.
 let folder: string
@@ -108,6 +108,74 @@ test('kept books open with the network off, after a restart', async ({ playwrigh
   await expect(later.locator('.file-state.inCloud')).toHaveCount(4)
   // A printed book is in neither place.
   await expect(later.locator('.covers li')).toHaveCount(5)
+})
+
+test('a book has the built-in fonts with the network off, and its page counts are used again', async () => {
+  test.setTimeout(100_000)
+  const chapter = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body><p id="p">Read <b>on</b> the <i>train</i>.</p></body></html>'
+  const page = await context.newPage()
+  // Also one that the browser's own cache could answer: it need not have the file next time.
+  const asked: string[] = []
+  page.on('request', request => {
+    if (/^http.*\/fonts\//.test(request.url()) && request.frame().url().startsWith('blob:')) asked.push(request.url())
+  })
+  // The app keeps no page counts yet, so they are kept here, as Android does it.
+  await page.addInitScript(() => {
+    type Reader = Window['VayanaReader']
+    const saved = () => JSON.parse(localStorage.getItem('counts') ?? '[]') as object[]
+    let reader: Reader
+    if (location.pathname.endsWith('/reader.html')) {
+      Object.defineProperty(window, 'VayanaReader', {
+        get: () => reader,
+        set: (engine: Reader) => { reader = { ...engine, open: (url, cfi) => engine.open(url, cfi, { book: 'tale', layouts: saved() }) } },
+      })
+    }
+    addEventListener('message', ({ data }) => {
+      if (data?.type === 'pageCounts') localStorage.setItem('counts', JSON.stringify([...saved(), data.payload]))
+      if (data?.type === 'relocate') document.documentElement.dataset.counted = String(!data.payload.totalPagesEstimated)
+    })
+  })
+  const counted = () => expect(page.locator('html')).toHaveAttribute('data-counted', 'true', { timeout: 15_000 })
+  const measured = () => page.evaluate(() => JSON.parse(localStorage.getItem('counts') ?? '[]').length as number)
+  const loaded = () => page.frames().find(frame => frame.url().startsWith('blob:') && frame.parentFrame()!.url().endsWith('/reader.html'))!
+    .evaluate(() => [...document.fonts].filter(({ status }) => status === 'loaded').map(({ family, weight, style }) => `${family.replaceAll(/['"]/g, '')} ${weight} ${style}`))
+    .catch(() => [])
+
+  await page.goto(address)
+  await page.getByRole('button', { name: 'Start without sync' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Desk' })).toBeVisible({ timeout: 15_000 })
+  await go(page, '#/add')
+  await page.getByLabel('EPUB or PDF files').setInputFiles({ name: 'tale.epub', mimeType: '', buffer: epub(['one.xhtml', 'two.xhtml'], { 'one.xhtml': chapter, 'two.xhtml': chapter }) })
+  await page.getByLabel('Title').fill('Tale')
+  await page.getByRole('button', { name: 'Add to the library' }).click()
+  await page.getByRole('link', { name: 'Tale' }).first().click()
+  await page.getByRole('link', { name: 'Read', exact: true }).click()
+  await ready(page)
+  await counted()
+  expect(await measured()).toBe(1)
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+
+  await stop()
+  asked.length = 0
+  await page.reload()
+  await ready(page)
+  await expect.poll(loaded).toEqual(expect.arrayContaining(['Libron 400 normal', 'Libron 700 normal', 'Libron 400 italic']))
+  expect(asked).toEqual([])
+  // Before the reload the fonts came from other addresses.
+  await counted()
+  expect(await measured()).toBe(1)
+  await tool(page, 'Style')
+  for (const name of ['Literata', 'Inter', 'Manrope', 'JetBrains Mono']) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect.poll(loaded).toContain(`Vayana ${name} 400 700 normal`)
+  }
+  expect(asked).toEqual([])
+
+  // A font that was chosen before is there from the start.
+  await page.reload()
+  await ready(page)
+  await expect.poll(loaded).toContain('Vayana JetBrains Mono 400 700 normal')
+  expect(asked).toEqual([])
 })
 
 test('a new version waits until the user agrees', async () => {
