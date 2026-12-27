@@ -111,6 +111,8 @@ test('disconnecting during a sync leaves nothing behind', async ({ context }) =>
   await page.evaluate(() => window.harness.store!.wipe())
   release()
   expect(await result).toBe('refused')
+  // A tab that did not notice cannot start another sync either.
+  await expect(page.evaluate(() => window.harness.store!.head('reader/library@main'))).rejects.toThrow(/no longer connected/)
   expect(await saved(page)).toBeNull()
   expect(await page.evaluate(() => window.harness.store!.document('vayana/snapshot-slices/4000/books.zip'))).toBeUndefined()
 })
@@ -165,4 +167,28 @@ test('a library of 2,000 books opens within a second', async ({ context }) => {
   console.log(`2,000 books and 20,000 highlights: ${taken.milliseconds} ms in ${test.info().project.name}`)
   expect(taken.books).toBe(2_000)
   expect(taken.milliseconds).toBeLessThan(1_000)
+})
+
+test('storage made by the first version is kept when covers are added to it', async ({ context }) => {
+  const page = await context.newPage()
+  await page.goto('/tests/browser/harness.html')
+  expect(await page.evaluate(async () => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('vayana', 1)
+      request.onupgradeneeded = () => {
+        for (const name of ['meta', 'documents', 'files']) request.result.createObjectStore(name)
+        request.transaction!.objectStore('meta').put('reader/library@main', 'repository')
+        request.transaction!.objectStore('documents').put('kept', 'path')
+      }
+      request.onsuccess = () => {
+        request.result.close()
+        resolve()
+      }
+      request.onerror = () => reject(request.error)
+    })
+    await window.harness.openStore()
+    const store = window.harness.store!
+    await store.putCover('reader/library@main', 'cover', new Uint8Array([1, 2]))
+    return [await store.document('path'), (await store.cover('cover'))?.length]
+  })).toEqual(['kept', 2])
 })

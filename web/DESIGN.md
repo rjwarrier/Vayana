@@ -133,12 +133,13 @@ web/
   public/      manifest.webmanifest, icons, _headers
   scripts/     copy-reader.mjs        copies the engine from reader/engine-web
   src/
-    crypto/    envelope.ts  session.ts
-    sync/      github.ts  pull.ts  library.ts  snapshot.ts  overlay.ts  patch.ts  publish.ts  outbox.ts
+    crypto/    envelope.ts
+    text.ts    every word on the app's own screens
+    sync/      github.ts  connection.ts  pull.ts  library.ts  snapshot.ts  overlay.ts  patch.ts  publish.ts  outbox.ts
     store/     db.ts
     reader/    host.ts  shim.ts  style.ts  time.ts
-    library/   status.ts  sort.ts  importer.ts
-    ui/
+    library/   books.ts  covers.ts  importer.ts
+    ui/        router.ts and one file per screen
   tests/       unit, golden fixtures, browser tests
 ```
 
@@ -172,7 +173,13 @@ Two ways to connect:
 
 Recommend a separate token for the browser, so it can be revoked without touching other devices. The setup file carries the phone's token, so the connect screen should say this and offer to replace it.
 
-After connecting, the app reads the manifest and asks for a device name such as "Web on laptop". If `vayana/snapshots/<name>.json` already exists, it asks for another. Two devices must never share a name.
+Both forms also ask for a device name, such as "Web on Windows". If `vayana/snapshots/<name>.json` already exists, the app asks for another. Two devices must never share a name. Only Android devices that have run a full sync have such a file, so a name used by a Kindle or another browser is not noticed.
+
+A setup file proves the passphrase by opening with it. A passphrase typed by hand proves nothing, so before connecting the app decrypts the smallest book or cover in the library, trying up to three in case one is damaged. A library without any files cannot be checked this way.
+
+Connecting is all or nothing: the connection is saved only after every check passes and the library has arrived. After a failure the storage is emptied.
+
+A public repository is refused until the user has read that strangers can see its titles, highlights, notes and reading history.
 
 If the repository has no snapshot, the web app says to run the first full sync on Android. It never creates a library from nothing.
 
@@ -180,8 +187,9 @@ If the repository has no snapshot, the web app says to run the first full sync o
 
 - The passphrase is imported once as a **non-extractable** PBKDF2 key. The typed text is dropped.
 - The token is encrypted with the existing envelope (new AAD `vayana.web.token.v1`) and stored in IndexedDB.
-- **Default:** locked again when the browser closes. The user types the passphrase to unlock.
+- **Default:** the key is kept only in the page's memory, so opening another tab or reloading asks for the passphrase again.
 - **"Keep this browser unlocked"** (off by default) stores the non-extractable key object in IndexedDB. Script on the page could still *use* it, but could not read the passphrase out of it.
+- **Lock** drops the key, in every open tab.
 - **Disconnect** empties the database, downloaded books included, and the app caches after warning about unsent changes. It also reminds the user to revoke the token on GitHub.
 
 Nothing secret goes into a URL, a log, an error report or `localStorage`.
@@ -239,17 +247,17 @@ IndexedDB database `vayana`:
 | `files` | asset id | Downloaded books, **still encrypted**, exactly as fetched |
 | `outbox` | sequence | User actions not yet confirmed in a commit |
 | `sessions` | `syncId` | Reading time in progress |
-| `covers` | asset id | Decrypted cover thumbnails |
+| `covers` | asset id | Decrypted covers, as JPEGs of at most 480 pixels high |
 | `pageCounts` | file hash and layout | Saved for `bridge.js`, so page numbers appear at once |
 | `prefs` | key | Settings for this browser only |
 
-Built so far: `meta`, `documents` and `files`. Each other store is added, with a new database version, by the task that first needs it.
+Built so far: `meta`, `documents`, `files` and `covers`. Each other store is added, with a new database version, by the task that first needs it.
 
 Opening a downloaded book costs one key derivation and one decryption, and leaves no readable copy on disk.
 
 **Why not OPFS for books.** Decryption needs the whole file in memory anyway, so OPFS saves nothing. Older Safari versions can write to it only from a worker. With one database, disconnecting removes everything in a single step.
 
-**Why no stored list index.** The library is put together from `documents` each time the app starts. With 2,000 books and 20,000 highlights that took 0.04 to 0.6 seconds on a desktop PC in the three browser engines. Measure again on a phone in task 1.5.
+**Why no stored list index.** The library is put together from `documents` each time the app starts. With 2,000 books and 20,000 highlights that took 0.04 to 0.6 seconds on a desktop PC in the three browser engines. Measure again on a phone (task 0.8).
 
 Rules:
 
@@ -281,7 +289,7 @@ Slices: `books`, `readingProgress`, `annotations`, `communityQuotes.0`–`.f`, `
 
 `VAYANAA1` · version `1` · salt (16) · nonce (12) · ciphertext with tag (16). AES-256-GCM, with the key from PBKDF2-HMAC-SHA256 at 210,000 rounds. AAD for a book or cover is `vayana.asset.v1:<id>:<sha256>:<sizeBytes>`. After decrypting, check both size and SHA-256.
 
-Each file has its own salt, so each file needs its own key derivation. At about 50 ms each, 500 covers would take around 25 seconds. Covers are therefore decrypted only as they scroll into view, in a worker, a few at a time, and then cached.
+Each file has its own salt, so each file needs its own key derivation. At about 50 ms each, 500 covers would take around 25 seconds. Covers are therefore decrypted only as they scroll into view, four at a time, and then cached. The browser does the decryption outside the page's own thread, so no worker is needed. They are shrunk on an ordinary canvas, because the WebKit used in the tests has no `OffscreenCanvas`. A cover that cannot be loaded leaves a plain one with the title.
 
 WebCrypto cannot stream GCM, so a whole book sits in memory while it is decrypted. Keep the 60 MiB cap.
 
@@ -298,7 +306,7 @@ WebCrypto cannot stream GCM, so a whole book sits in memory while it is decrypte
 
 GitHub marks these responses cacheable (60 seconds for a branch reference), so every API call uses `cache: 'no-store'` and manages ETags itself. Otherwise the browser could return an old head.
 
-Pull on start, on returning to the tab, when coming online, every five minutes while visible, and just before publishing.
+Pull on start, on returning to the tab (at most every 30 seconds), when coming online, every five minutes while visible, and just before publishing. None of these run before the time GitHub gives when its limit is reached. Being offline is shown as a quiet line; other problems as an alert.
 
 ### 6.4 Publish
 
@@ -444,12 +452,14 @@ A session has `startedAt`, `endedAt`, `durationSeconds`, `activeIntervals`, `boo
 ### 8.1 Screens
 
 1. **Home:** continue reading, Read next, today's goal, recently added.
-2. **Books:** cover grid or list; search over title, author, series and tags; filters for status, shelf, tag and format; sorting. Rows are virtualised for large libraries.
+2. **Books:** cover grid or list; search over title, author, series and tags; filters for status, shelf, tag and format; sorting. Books are added to the page 100 at a time as the user nears the end. `content-visibility` was tried and removed: in WebKit it made scrolling two to four times slower and covers did not load.
 3. **Book:** cover, details, progress, status, rating, shelves, sessions, highlights, Read, Keep offline.
 4. **Shelves**, **Notebook**, **Statistics**, **Words**, **Recently deleted**.
 5. **Settings:** connection, sync state and log, storage used, appearance, about.
 
 Selecting several books allows bulk shelf, tag, status and delete. A bulk action is one commit.
+
+The address holds the page, such as `#/books` or `#/book/<syncId>`, but never a title or a search. Going back from a book returns to it in the list. The sort order and the choice of list or grid are kept in `localStorage`, and removed on disconnect. Descriptions are shown as plain text, without their HTML.
 
 Status labels follow `Book.kt` (`hasStartedReading`, `isFinishedNow`, `isBeingReread`, `isCurrentlyReading`). Port them with the same tests, so a book is not "Reading" on one device and "Unread" on another.
 
@@ -490,7 +500,7 @@ pdf.js, its worker, character maps and fonts are about 5 MB before compression. 
 
 **Accessibility.** WCAG 2.2 AA: full keyboard use, visible focus, labelled controls, highlight colours also named in text, and reduced motion respected. Book text stays in the page for screen readers.
 
-**Language.** English first, with all text in one message file from the start. The Android app has nine languages in `core/resources`. A script can import the translations that match.
+**Language.** English first, with the text of all screens in `src/text.ts` from the start. Errors from GitHub, decryption and snapshots still keep their text with the error; move them when translation begins. The Android app has nine languages in `core/resources`. A script can import the translations that match.
 
 ## 10. Testing
 
@@ -528,7 +538,7 @@ Proposed here, and open to change:
 | # | Decision | Alternative |
 | --- | --- | --- |
 | 1 | No server | A small service for GitHub sign-in; adds cost and a party to trust |
-| 2 | Token locked when the browser closes, by default | Stay unlocked; more convenient, weaker |
+| 2 | Token locked again on every reload, by default | Stay unlocked; more convenient, weaker |
 | 3 | Reader settings stay local to the browser | Sync them; needs per-device settings to avoid fights |
 | 4 | No permanent deletion on the web | Add it after the rest has proved stable |
 | 5 | Preact and Vite | Plain modules without a build; harder to keep tidy at this size |

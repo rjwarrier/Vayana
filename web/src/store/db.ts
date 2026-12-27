@@ -5,18 +5,34 @@
  */
 import type { Bytes } from '../bytes.ts'
 
-const Version = 1
-const Stores = ['meta', 'documents', 'files'] as const
+const Version = 2 // 1: meta, documents, files. 2: covers
+const Stores = ['meta', 'documents', 'files', 'covers'] as const
 type StoreName = typeof Stores[number]
 
 /** The version of the library that is on this device. */
 export interface SavedHead { commit: string; etag: string | null }
+/** How this browser reaches the repository. The token is encrypted with the passphrase. */
+export interface SavedConnection {
+  owner: string
+  repository: string
+  branch: string
+  deviceName: string
+  token: Bytes
+  /** Only while the user keeps this browser unlocked. Script can use this key but not read the passphrase from it. */
+  key: CryptoKey | null
+}
 export interface SavedLibrary extends SavedHead { manifest: string; documents: Map<string, string> }
 
 const result = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
   request.onsuccess = () => resolve(request.result)
   request.onerror = () => reject(request.error)
 })
+
+async function requireRepository(meta: IDBObjectStore, repository: string): Promise<void> {
+  if (await result(meta.get('repository')) !== repository) {
+    throw new Error('This browser is no longer connected to that repository')
+  }
+}
 
 export class Store {
   private readonly db: IDBDatabase
@@ -29,8 +45,9 @@ export class Store {
 
   static async open(): Promise<Store> {
     const request = indexedDB.open('vayana', Version)
-    request.onupgradeneeded = ({ oldVersion }) => {
-      if (oldVersion < 1) for (const name of Stores) request.result.createObjectStore(name)
+    request.onupgradeneeded = () => {
+      const db = request.result
+      for (const name of Stores) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name)
     }
     return new Store(await result(request))
   }
@@ -50,8 +67,20 @@ export class Store {
     })
   }
 
-  head(): Promise<SavedHead | null> {
-    return this.run(['meta'], 'readonly', async store => await result(store('meta').get('library')) ?? null)
+  connection(): Promise<SavedConnection | null> {
+    return this.run(['meta'], 'readonly', async store => await result(store('meta').get('connection')) ?? null)
+  }
+
+  async saveConnection(repository: string, connection: SavedConnection): Promise<void> {
+    await this.write(repository, [], async store => void store('meta').put(connection, 'connection'))
+  }
+
+  /** Refused, like a write, once the storage belongs to another repository. */
+  head(repository: string): Promise<SavedHead | null> {
+    return this.run(['meta'], 'readonly', async store => {
+      await requireRepository(store('meta'), repository)
+      return await result(store('meta').get('library')) ?? null
+    })
   }
 
   /** The library index and its slices, read together so that a sync in another tab cannot mix two versions. */
@@ -93,11 +122,18 @@ export class Store {
     await this.write(repository, ['files'], async store => void store('files').put(envelope, assetId))
   }
 
+  /** A cover as a small JPEG, decrypted. */
+  cover(assetId: string): Promise<Bytes | undefined> {
+    return this.run(['covers'], 'readonly', store => result(store('covers').get(assetId)))
+  }
+
+  async putCover(repository: string, assetId: string, thumbnail: Bytes): Promise<void> {
+    await this.write(repository, ['covers'], async store => void store('covers').put(thumbnail, assetId))
+  }
+
   private write(repository: string, names: StoreName[], work: (store: (name: StoreName) => IDBObjectStore) => Promise<void>) {
     return this.run(['meta', ...names], 'readwrite', async store => {
-      if (await result(store('meta').get('repository')) !== repository) {
-        throw new Error('This browser is no longer connected to that repository')
-      }
+      await requireRepository(store('meta'), repository)
       await work(store)
     })
   }

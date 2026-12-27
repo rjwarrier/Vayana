@@ -1,0 +1,137 @@
+import type { ComponentChildren, InputHTMLAttributes } from 'preact'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { EnvelopeError } from '../crypto/envelope.ts'
+import { ConnectionError } from '../sync/connection.ts'
+import { GitHubError } from '../sync/github.ts'
+import { SnapshotError } from '../sync/snapshot.ts'
+import { text } from '../text.ts'
+
+export const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+export const day = (at: number) => new Date(at).toLocaleDateString([], { dateStyle: 'medium' })
+
+/** What to tell the user about [error]. */
+export function describe(error: unknown): string {
+  if (error instanceof GitHubError) {
+    return error.retryAt ? `${error.message}. ${text.problems.tryAgainAt(clock(error.retryAt))}` : `${error.message}.`
+  }
+  if (error instanceof ConnectionError) return error.message
+  if (error instanceof SnapshotError || error instanceof EnvelopeError) return `${error.message}.`
+  if (error instanceof DOMException && error.name === 'QuotaExceededError') return text.problems.storageFull
+  if (error instanceof DOMException && error.name === 'InvalidStateError') return text.problems.outdatedTab
+  return `${text.problems.unknown} ${error instanceof Error ? error.message : ''}`.trim()
+}
+
+export const Mark = () => (
+  <svg class="mark" viewBox="14 14 80 80" aria-hidden="true">
+    <circle cx="54" cy="31.05" r="12.99" fill="currentColor" />
+    <path d="M24.93 46.22 54 81.41l29.07-35.19" fill="none" stroke="currentColor" stroke-width="11.5" />
+    <path class="fold" d="M30.41 51.2 54 79.63 77.59 51.2" fill="none" stroke-width="1.4" />
+  </svg>
+)
+
+/** One page of the app. Its title takes the focus, so that a screen reader says where the user has arrived. */
+export function Page({ title, class: name, children }: { title: string; class?: string; children: ComponentChildren }) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => {
+    document.title = title === 'Vayana' ? title : `${title} · Vayana`
+    heading.current?.focus({ preventScroll: true })
+  }, [title])
+  return <div class={name}><h1 ref={heading} tabIndex={-1}>{title}</h1>{children}</div>
+}
+
+/** A page before the library is open. */
+export const Screen = ({ title, children }: { title: string; children: ComponentChildren }) =>
+  <main><Mark /><Page title={title}>{children}</Page></main>
+
+/** Only a picture of a number that is also written out. */
+export const Progress = ({ fraction }: { fraction: number }) =>
+  <span class="progress" aria-hidden="true"><span style={{ width: `${fraction * 100}%` }} /></span>
+
+export const Search = ({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) =>
+  <input class="search" type="search" aria-label={label} placeholder={label} value={value} onInput={event => onChange(event.currentTarget.value)} />
+
+export const Select = ({ id, label, value, options, onChange }: {
+  id: string; label: string; value: string; options: [value: string, label: string][]; onChange: (value: string) => void
+}) => (
+  <span class="select">
+    <label for={id}>{label}</label>
+    <select id={id} value={value} onChange={event => onChange(event.currentTarget.value)}>
+      {options.map(([option, name]) => <option key={option} value={option}>{name}</option>)}
+    </select>
+  </span>
+)
+
+type InputProps = Pick<InputHTMLAttributes<HTMLInputElement>,
+  'required' | 'pattern' | 'maxLength' | 'defaultValue' | 'autocomplete' | 'autocapitalize' | 'spellcheck'>
+
+interface FieldProps extends InputProps {
+  type?: 'text' | 'password' | 'file' | 'checkbox'
+  name: string
+  label: string
+  hint?: string
+  children?: ComponentChildren
+}
+
+export function Field({ name, label, hint, children, ...input }: FieldProps) {
+  return (
+    <div class={input.type === 'checkbox' ? 'field check' : 'field'}>
+      <label for={name}>{label}</label>
+      <input id={name} name={name} aria-describedby={hint && `${name}-hint`} title={input.pattern && hint}
+        {...input as InputHTMLAttributes<HTMLInputElement>} />
+      {hint && <p class="hint" id={`${name}-hint`}>{hint} {children}</p>}
+    </div>
+  )
+}
+
+/** Runs a form's work once at a time, and puts the focus on the field that caused a problem. */
+export function useWork(fieldFor: (error: unknown) => string | undefined = () => undefined) {
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<unknown>(null)
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (!problem) return
+    const field = form.current?.elements.namedItem(fieldFor(problem) ?? '')
+    if (field instanceof HTMLElement) field.focus()
+  }, [problem])
+
+  async function run(work: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setProblem(null)
+    try {
+      await work()
+    } catch (error) {
+      setProblem(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, problem, form, run }
+}
+
+export const Problem = ({ error }: { error: unknown }) =>
+  <div role="alert">{error ? <p class="alert">{describe(error)}</p> : null}</div>
+
+export const Status = ({ children }: { children: ComponentChildren }) => <p class="status" role="status">{children}</p>
+
+export const NewTabLink = ({ href, children }: { href: string; children: ComponentChildren }) =>
+  <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
+
+export function DisconnectButton({ onDisconnect }: { onDisconnect: () => Promise<void> }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const { busy, problem, run } = useWork()
+  return (
+    <>
+      <button type="button" class="quiet" onClick={() => dialog.current!.showModal()}>{text.disconnect.action}</button>
+      <dialog ref={dialog} aria-labelledby="disconnect-title">
+        <h2 id="disconnect-title">{text.disconnect.title}</h2>
+        <p>{text.disconnect.body}</p>
+        <Problem error={problem} />
+        <div class="actions">
+          <button type="button" class="quiet" autofocus onClick={() => dialog.current!.close()}>{text.disconnect.cancel}</button>
+          <button type="button" class="danger" disabled={busy} onClick={() => void run(onDisconnect)}>{text.disconnect.confirm}</button>
+        </div>
+      </dialog>
+    </>
+  )
+}

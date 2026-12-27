@@ -1,3 +1,3 @@
-import { render } from 'preact'
+import { start } from './ui/app.tsx'
 
-render(<h1>Vayana</h1>, document.getElementById('app')!)
+start(document.getElementById('app')!)

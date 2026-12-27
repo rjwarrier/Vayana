@@ -6,6 +6,8 @@ import type { AddressInfo } from 'node:net'
 export class FakeGitHub {
   commit = 'a'.repeat(40)
   isPrivate = true
+  /** Android devices that have published a full sync. */
+  devices: string[] = []
   readonly requests: string[] = []
   /** Files that differ from the golden library; null means the file is gone. */
   readonly files = new Map<string, Buffer | null>()
@@ -40,6 +42,9 @@ export class FakeGitHub {
     }
     const file = path.match(/^\/repos\/reader\/library\/contents\/(.+)$/)?.[1]
     if (!file || url.searchParams.get('ref') !== this.commit) return void send(404, '{}')
+    if (file === 'vayana/snapshots' && this.devices.length) {
+      return void send(200, JSON.stringify(this.devices.map(name => ({ type: 'file', name }))))
+    }
     const changed = this.files.get(file)
     const body = changed !== undefined ? changed
       : await readFile(new URL(`golden/library/${file}`, import.meta.url)).catch(() => null)

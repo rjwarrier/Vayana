@@ -1,4 +1,4 @@
-import type { GitHub } from './github.ts'
+import { GitHubError, type GitHub } from './github.ts'
 import { assembleSnapshot, parseManifest, type Manifest, type Snapshot } from './snapshot.ts'
 import { MaxSliceBytes, unzipSlice } from './zip.ts'
 
@@ -22,7 +22,9 @@ const decode = (bytes: BufferSource) => new TextDecoder('utf-8', { fatal: true }
 export async function pull(github: GitHub, cache: SliceCache, etag: string | null = null): Promise<Pulled | null> {
   const head = await github.head(etag)
   if (!head) return null
-  const manifestText = decode(await github.file(ManifestPath, head.commit, MaxSliceBytes))
+  const manifestText = decode(await github.file(ManifestPath, head.commit, MaxSliceBytes).catch(error => {
+    throw error instanceof GitHubError && error.reason === 'missing' ? new GitHubError('empty') : error
+  }))
   const manifest = parseManifest(manifestText)
   const texts = new Map<string, string>()
   const waiting = [...manifest.paths]

@@ -17,6 +17,9 @@ const CiphertextStart = NonceStart + 12
 const TagBytes = 16
 const Iterations = 210_000
 
+/** How much longer an encrypted file is than what it holds. */
+export const EnvelopeOverhead = CiphertextStart + TagBytes
+
 export class EnvelopeError extends Error {
   readonly reason: 'unsupported' | 'locked' | 'corrupt'
 

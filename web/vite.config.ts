@@ -36,7 +36,7 @@ export default defineConfig(({ mode }) => ({
     outDir: mode === 'test' ? 'dist-test' : 'dist',
     rolldownOptions: {
       input: {
-        app: 'index.html', reader: 'reader.html', ...(mode === 'test' && { harness: 'tests/browser/harness.html' }),
+        app: 'index.html', reader: 'reader.html', ...(mode === 'test' && { harness: 'tests/browser/harness.html', testApp: 'tests/browser/app.html' }),
       },
     },
   },

@@ -29,6 +29,7 @@ const harness = {
   async sync(port: string) {
     const github = new GitHub(
       { owner: 'reader', repository: 'library', branch: 'main', token: 'golden-token-not-real' }, `${location.origin}/api/${port}`)
+    if (!await harness.store!.library()) await harness.store!.useRepository(github.id)
     const changed = await syncLibrary(harness.store!, github, harness.library)
     harness.library = changed ?? harness.library
     return changed

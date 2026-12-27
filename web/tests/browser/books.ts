@@ -62,7 +62,7 @@ export function hostileBook(): Buffer {
     'one.xhtml': page(`<p>One</p>
       <script>${ran('inline')}</script>
       <img src="missing.png" onerror="${ran('onerror')}" alt=""/>
-      <script src="http://127.0.0.1:4173/probe/own.js"></script>
+      <script src="http://127.0.0.1:${process.env.PORT ?? '4173'}/probe/own.js"></script>
       <script src="https://third-party.invalid/third-party.js"></script>
       <script src="book.js"></script>
       <img src="https://third-party.invalid/pixel.png" alt=""/>

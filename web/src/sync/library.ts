@@ -2,9 +2,16 @@
 import type { Store } from '../store/db.ts'
 import type { GitHub } from './github.ts'
 import { pull } from './pull.ts'
-import { assembleSnapshot, parseManifest, type Snapshot } from './snapshot.ts'
+import { assembleSnapshot, isRecord, parseManifest, type JsonRecord, type Manifest, type Snapshot } from './snapshot.ts'
 
-export interface Library { commit: string; snapshot: Snapshot }
+export interface Library {
+  commit: string
+  snapshot: Snapshot
+  /** The settings Android shares between devices, such as the daily goal. */
+  settings: JsonRecord
+}
+
+const settingsOf = ({ document }: Manifest) => isRecord(document.settings) ? document.settings : {}
 
 /** The library as it was last synced, without the network. Null when there is none. */
 export async function loadLibrary(store: Store): Promise<Library | null> {
@@ -16,7 +23,7 @@ export async function loadLibrary(store: Store): Promise<Library | null> {
     const text = saved.documents.get(path)
     if (text !== undefined) texts.set(key, text)
   }
-  return { commit: saved.commit, snapshot: assembleSnapshot(manifest, texts) }
+  return { commit: saved.commit, snapshot: assembleSnapshot(manifest, texts), settings: settingsOf(manifest) }
 }
 
 /**
@@ -25,9 +32,9 @@ export async function loadLibrary(store: Store): Promise<Library | null> {
  */
 export async function syncLibrary(store: Store, github: GitHub, shown: Library | null): Promise<Library | null> {
   return navigator.locks.request('vayana-sync', async () => {
-    await store.useRepository(github.id)
+    const head = await store.head(github.id)
     // With nothing to show, "not changed" would be no answer: the stored library may be missing or unreadable.
-    const saved = shown && await store.head()
+    const saved = shown && head
     const pulled = await pull(github, {
       get: path => store.document(path),
       put: (path, text) => store.putDocument(github.id, path, text),
@@ -35,6 +42,6 @@ export async function syncLibrary(store: Store, github: GitHub, shown: Library |
     if (!pulled) return saved!.commit === shown!.commit ? null : loadLibrary(store)
     const { commit, etag, manifest, manifestText, snapshot } = pulled
     await store.saveLibrary(github.id, { commit, etag, manifest: manifestText }, new Set(manifest.paths.values()))
-    return { commit, snapshot }
+    return { commit, snapshot, settings: settingsOf(manifest) }
   })
 }

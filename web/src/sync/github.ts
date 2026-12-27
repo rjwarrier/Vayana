@@ -4,14 +4,15 @@ import { readAtMost, type Bytes } from '../bytes.ts'
 export interface Repository { owner: string; repository: string; branch: string; token: string }
 
 export type GitHubProblem =
-  | 'setup' | 'token' | 'forbidden' | 'missing' | 'empty' | 'rate-limit' | 'offline' | 'server' | 'too-large'
+  | 'setup' | 'token' | 'forbidden' | 'missing' | 'branch' | 'empty' | 'rate-limit' | 'offline' | 'server' | 'too-large'
 
 const Messages: Record<GitHubProblem, string> = {
   setup: 'The repository details are not valid',
   token: 'GitHub did not accept the token. It may have expired or been revoked',
   forbidden: 'The token is not allowed to read this repository',
-  missing: 'GitHub could not find this. Check the repository and branch names, and that the token includes this repository',
-  empty: 'The repository is empty. Sync from the Android app first',
+  missing: 'GitHub could not find this. Check the owner and repository names, and that the token includes this repository',
+  branch: 'This repository has no branch with that name',
+  empty: 'There is no Vayana library in this repository yet. Run a full sync from the Android app first',
   'rate-limit': 'GitHub is limiting requests for now',
   offline: 'GitHub could not be reached',
   server: 'GitHub had a problem. Try again shortly',
@@ -84,6 +85,17 @@ export class GitHub {
       return await readAtMost(response.body as ReadableStream<Bytes>, maxBytes, tooLarge)
     } catch (error) {
       throw error instanceof GitHubError ? error : new GitHubError('offline', null, { cause: error })
+    }
+  }
+
+  /** The names of the files in a folder at [commit]. A folder that does not exist has none. */
+  async names(folder: string, commit: string): Promise<string[]> {
+    try {
+      const entries: unknown = await (await this.request(`/contents/${encodePath(folder)}?ref=${commit}`)).json()
+      return Array.isArray(entries) ? entries.map(entry => String(entry?.name)) : []
+    } catch (error) {
+      if (error instanceof GitHubError && error.reason === 'missing') return []
+      throw error
     }
   }
 

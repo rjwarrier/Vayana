@@ -115,6 +115,17 @@ test('a file over the limit is refused, whether or not its size is announced', a
   await assert.rejects(github.file(manifestPath, fake.commit, 10), reason('too-large'))
 })
 
+test('a repository without a library is told apart from one that cannot be found', async () => {
+  fake.files.set(manifestPath, null)
+  await assert.rejects(pull(github, memoryCache()), reason('empty'))
+})
+
+test('device files are listed, and a missing folder has none', async () => {
+  assert.deepEqual(await github.names('vayana/snapshots', fake.commit), [])
+  fake.devices = ['pixel-9.json']
+  assert.deepEqual(await github.names('vayana/snapshots', fake.commit), ['pixel-9.json'])
+})
+
 test('a public repository is noticed', async () => {
   assert.deepEqual(await github.access(), { isPublic: false, canWrite: true })
   fake.isPrivate = false

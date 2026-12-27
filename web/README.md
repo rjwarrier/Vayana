@@ -1,6 +1,6 @@
 # Vayana Web
 
-A reader for the library that Vayana syncs to your own private GitHub repository. In progress: the reader, encryption, sync reading and local storage are built and tested, but there is no library screen yet. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
+A reader for the library that Vayana syncs to your own private GitHub repository. In progress: you can connect to a repository and look through your books, shelves and notes. The reader works on its own, but books cannot be opened from the library yet, and nothing can be changed. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
 
 Needs Node 24 or newer.
 
@@ -8,8 +8,10 @@ Needs Node 24 or newer.
 | --- | --- |
 | `npm ci` | Installs the tools |
 | `npm test` | Type check and unit tests |
-| `npm run test:browser` | Reader, hostile-book and storage tests in Chromium, Firefox and WebKit. First run `npx playwright install` |
+| `npm run test:browser` | Reader, hostile-book, storage, connection and library tests in Chromium, Firefox and WebKit. First run `npx playwright install` |
 | `npm run build` | Builds the site into `dist/`, with the security headers in `dist/_headers` |
+
+The browser tests finish sooner with one run per browser at the same time: after `npx vite build --mode test`, start `npx playwright test --project=<browser> --workers=1 --output=<own folder>` for each, with a different `PORT`.
 
 The reader engine is not kept here. `scripts/copy-reader.mjs` copies it from `reader/engine-web` into `public/engine`, which Git ignores.
 

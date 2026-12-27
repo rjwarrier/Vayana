@@ -1,11 +1,14 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// Another port lets a second run go on at the same time. Vite would refuse a second server without --bypass-lock.
+const port = process.env.PORT ?? '4173'
+
 export default defineConfig({
   testDir: 'tests/browser',
   fullyParallel: true,
   workers: 3,
   reporter: 'list',
-  use: { baseURL: 'http://127.0.0.1:4173', viewport: { width: 1000, height: 700 } },
+  use: { baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1000, height: 700 } },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1000, height: 700 } } },
     {
@@ -18,5 +21,5 @@ export default defineConfig({
     },
     { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1000, height: 700 } } },
   ],
-  webServer: { command: 'npx vite preview --mode test --outDir dist-test', url: 'http://127.0.0.1:4173/reader.html' },
+  webServer: { command: `npx vite preview --mode test --outDir dist-test --bypass-lock --port ${port}`, url: `http://127.0.0.1:${port}/reader.html` },
 })

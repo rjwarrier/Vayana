@@ -50,9 +50,9 @@ Goal: remove the largest unknowns before building screens.
   *Done when* the fixture is committed under `web/tests/golden`, along with how to regenerate it.
 - [ ] **0.8 Browser survey.** Firefox, Safari on Mac and iPhone, Chrome on Android: open, turn, select, highlight, PDF, a 60 MiB book.
   *Done when* the results table is added to DESIGN.md section 1.
-  *So far:* desktop Chromium, Firefox and WebKit pass. Still needed: Safari on a Mac and an iPhone, and Chrome on Android.
+  *So far:* desktop Chromium, Firefox and WebKit pass. Still needed: Safari on a Mac and an iPhone, and Chrome on Android. On a phone, also measure start-up and scrolling with 2,000 books (task 1.5).
 
-**Decision point.** If Safari cannot select text or turn pages reliably, choose between fixing the engine and supporting Safari as read-only. Do this before phase 1.
+**Decision point.** If Safari cannot select text or turn pages reliably, choose between fixing the engine and supporting Safari as read-only. Do this before task 1.6, the reader screen. The tasks before it are needed either way.
 
 **Needs:** 0.7 needs a Gradle run, so an Android SDK path. 0.8 needs an Apple device or a hosted browser service.
 
@@ -62,14 +62,15 @@ Goal: a read-only Vayana that works offline.
 
 - [x] **1.1 GitHub client.** Raw reads at a commit, ETags, `no-store`, limits, clear errors for 401, 403, 404, 429 and offline.
   *Done when* the fake GitHub server passes each case, and an unchanged library costs one request.
-- [ ] **1.2 Connect and unlock.** Setup file, manual entry, device name check, lock, keep unlocked, disconnect (4.2, 4.3).
+- [x] **1.2 Connect and unlock.** Setup file, manual entry, device name check, lock, keep unlocked, disconnect (4.2, 4.3).
   *Done when* a wrong passphrase, expired token, missing repository, public repository and empty repository each give a specific message. The public case must warn that titles and notes are visible to anyone.
 - [x] **1.3 Local store.** IndexedDB schema with versioning, downloaded files, library rebuilt from the saved slices. IndexedDB holds the files as well, not OPFS: DESIGN.md section 5 says why.
   *Done when* deleting the database and syncing again restores the same library.
 - [x] **1.4 Pull.** Consistent reads at one commit, cached slices, Web Lock across tabs (6.3).
   *Done when* a failed slice leaves the previous library on screen, and two tabs do not both sync.
-- [ ] **1.5 Library screens.** Home, Books, Book, Shelves, Notebook (read-only), search, filters, sorting, lazy covers.
-  *Done when* 2,000 made-up books scroll smoothly, and status labels match the ported `Book.kt` tests. Also measure start-up with that library on a phone.
+- [x] **1.5 Library screens.** Home, Books, Book, Shelves, Notebook (read-only), search, filters, sorting, lazy covers.
+  *Done when* 2,000 made-up books scroll smoothly, and status labels match the ported `Book.kt` tests. Includes checking for changes on returning to the tab, on coming online and every five minutes (6.3).
+  *Result:* on a desktop PC, the list of 2,000 books opens in 0.07 to 0.2 s, a search takes under 0.05 s, and a typical frame takes 17 to 32 ms while jumping 1,000 pixels at a time. The slowest single frames took 0.1 to 0.3 s. Not yet measured on a phone: see 0.8.
 - [ ] **1.6 Reader screen.** Contents, themes, font size, margins, columns, in-book search, footnotes, existing highlights shown, keyboard and touch input.
   *Done when* a book resumes at the position saved by Android, and a highlight made on Android appears on the same words.
 - [ ] **1.7 PDF.** Page layout, theme colours, password prompt, loaded only when needed.
@@ -84,6 +85,8 @@ Goal: a read-only Vayana that works offline.
 
 Goal: the first writes, limited to the files the Kindle already writes.
 
+- [ ] **2.0 Token for writing.** The connect screen asks for a read-only token until now. Ask for Read and write, and let a connected browser replace its token, because disconnecting would lose unsent changes.
+  *Done when* an expired token can be replaced without losing anything stored.
 - [ ] **2.1 Outbox.** Durable entries, replay over fresh documents, removal only when confirmed.
   *Done when* closing the browser at any step loses nothing and sends nothing twice.
 - [ ] **2.2 Publisher.** Patch, unchanged-records check, single commit, retry after a race, unknown result after a timeout (6.4).
