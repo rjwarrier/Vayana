@@ -195,3 +195,121 @@ export function summarize(view: LibraryView, now: Date): Summary {
     pace: current && daysLeft <= MostDaysLeft ? { book: current, days: daysLeft } : null,
   }
 }
+
+// ---- What the library is made of (genreStats, topAuthor, topSeries, readingHabits and vocabularyGrowth in Kotlin) ----
+
+const MostTags = 6
+const GrowthWeeks = 8
+/** The entry with the most, the first of several. */
+const most = <K>(totals: Map<K, number>) => [...totals].reduce<[K, number] | null>((top, one) => top && top[1] >= one[1] ? top : one, null)
+
+export interface Named { name: string; books: number; seconds: number }
+/** Books by a name, whatever its capitals, with the time spent on them. The first spelling is shown. */
+function named(books: readonly Book[], names: (book: Book) => string[]): Named[] {
+  const found = new Map<string, Named>()
+  for (const book of books) for (const name of names(book)) {
+    const entry = found.get(name.toLowerCase()) ?? { name, books: 0, seconds: 0 }
+    found.set(name.toLowerCase(), { ...entry, books: entry.books + 1, seconds: entry.seconds + book.readSeconds })
+  }
+  return [...found.values()].sort((a, b) => b.seconds - a.seconds)
+}
+
+export interface Breakdown {
+  tags: Named[]
+  authors: number
+  topAuthor: Named | null
+  /** Of the books here: how many a series really has is not known. */
+  series: { name: string; finished: number; books: number } | null
+  /** Counts from Sunday. */
+  busiestDay: number | null
+  finishedLastYear: number
+  /** Null without saved words. [weeks]: words saved in each of the last weeks, this one last. */
+  words: { known: number; weeks: { start: Date; count: number }[] } | null
+}
+
+export function breakdown({ books, sessions, cards, finishedFrom, weekStart }: LibraryView, now: Date): Breakdown {
+  const authors = named(books, ({ author }) => author ? [author] : [])
+  const series = [...Map.groupBy(books.filter(book => book.series), book => book.series)]
+    .map(([name, all]) => ({ name, finished: all.filter(({ percent }) => percent >= finishedFrom).length, books: all.length })).filter(one => one.books > 1)
+  const thisWeek = startOfWeek(midnight(now), weekStart)
+  return {
+    tags: named(books, ({ tags }) => tags).slice(0, MostTags),
+    authors: authors.length,
+    topAuthor: authors[0]?.seconds ? authors[0] : null,
+    series: series.reduce<typeof series[number] | null>((top, one) => top && top.books >= one.books ? top : one, null),
+    busiestDay: most(tally(sessions.filter(({ seconds }) => seconds >= CountedSeconds), ({ startedAt }) => new Date(startedAt).getDay()))?.[0] ?? null,
+    finishedLastYear: books.filter(({ finishedAt }) => finishedAt > 0 && new Date(finishedAt).getFullYear() === now.getFullYear() - 1).length,
+    words: cards.length === 0 ? null : {
+      known: cards.filter(({ known }) => known).length,
+      weeks: Array.from({ length: GrowthWeeks }, (_, index) => plusDays(thisWeek, 7 * (index - GrowthWeeks + 1)))
+        .map(start => ({ start, count: cards.filter(({ createdAt }) => createdAt >= start.getTime() && createdAt < plusDays(start, 7).getTime()).length })),
+    },
+  }
+}
+
+// ---- The year, as in YearReview.kt ----
+
+export const ReaderKinds = ['earlyBird', 'afternoon', 'evening', 'nightOwl'] as const
+export type ReaderKind = typeof ReaderKinds[number]
+export interface YearReview {
+  year: number
+  finished: number
+  seconds: number
+  activeDays: number
+  streak: number
+  /** Counts from 0 for January. */
+  busiestMonth: number | null
+  busiestDay: number | null
+  kind: ReaderKind | null
+  topBook: { book: Book; seconds: number } | null
+  topAuthor: { name: string; books: number } | null
+  longest: Book | null
+  highlights: number
+  notes: number
+  words: number
+}
+
+/** The longest run of days, each given by its midnight. */
+export function longestStreak(days: ReadonlySet<number>): number {
+  let best = 0
+  for (const day of days) {
+    if (days.has(plusDays(new Date(day), -1).getTime())) continue
+    let length = 1
+    while (days.has(plusDays(new Date(day), length).getTime())) length++
+    best = Math.max(best, length)
+  }
+  return best
+}
+
+/** By where most of the time falls. Not the parts of the day that the charts have. */
+export const readerKind = (sessions: ReadingSession[]): ReaderKind | null => most(tally(sessions, ({ startedAt }): ReaderKind => {
+  const hour = new Date(startedAt).getHours()
+  return hour >= 5 && hour < 12 ? 'earlyBird' : hour >= 12 && hour < 18 ? 'afternoon' : hour >= 18 && hour < 23 ? 'evening' : 'nightOwl'
+}))?.[0] ?? null
+
+/** Null before anything was read this year. */
+export function yearReview(view: LibraryView, now: Date): YearReview | null {
+  const { year, books: finished } = yearInBooks(view, now)
+  const inYear = (at: number) => new Date(at).getFullYear() === year
+  const sessions = view.sessions.filter(({ seconds, startedAt }) => seconds >= CountedSeconds && inYear(startedAt))
+  if (!sessions.length && !finished.length) return null
+  const topBook = most(tally(sessions, ({ bookId }) => bookId))
+  // In the order of the library: the first spelling of a name is the one that is shown.
+  const author = [...Map.groupBy(view.books.filter(book => book.author && finished.includes(book)), book => book.author.toLowerCase()).values()]
+    .map(books => ({ name: books[0]!.author, books: books.length, seconds: sum(books.map(({ readSeconds }) => readSeconds)) }))
+    .sort((a, b) => b.books - a.books || b.seconds - a.seconds)[0]
+  const marks = view.notes.filter(({ popular, createdAt }) => !popular && inYear(createdAt))
+  const days = tally(sessions, dayOf)
+  return {
+    year, finished: finished.length, seconds: secondsOf(sessions), activeDays: days.size, streak: longestStreak(new Set(days.keys())),
+    busiestMonth: most(tally(sessions, ({ startedAt }) => new Date(startedAt).getMonth()))?.[0] ?? null,
+    busiestDay: most(tally(sessions, ({ startedAt }) => new Date(startedAt).getDay()))?.[0] ?? null,
+    kind: readerKind(sessions),
+    topBook: topBook && view.byId.has(topBook[0]) ? { book: view.byId.get(topBook[0])!, seconds: topBook[1] } : null,
+    topAuthor: author ? { name: author.name, books: author.books } : null,
+    longest: finished.filter(({ pages }) => pages > 0).reduce<Book | null>((top, book) => top && top.pages >= book.pages ? top : book, null),
+    highlights: marks.filter(({ type }) => type === 'HIGHLIGHT').length,
+    notes: marks.filter(({ note }) => note).length,
+    words: view.cards.filter(({ createdAt }) => inYear(createdAt)).length,
+  }
+}

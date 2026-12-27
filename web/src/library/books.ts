@@ -6,6 +6,7 @@ import type { AssetReference } from '../crypto/envelope.ts'
 import type { Library } from '../sync/library.ts'
 import { progressStamp } from '../sync/overlay.ts'
 import { isRecord, type JsonRecord } from '../sync/snapshot.ts'
+import { toLookups, type LookedUp } from './lookups.ts'
 import { toCards, type Card } from './words.ts'
 
 export interface Book {
@@ -75,6 +76,8 @@ export interface LibraryView {
   notes: Note[]
   sessions: ReadingSession[]
   cards: Card[]
+  /** Words that were looked up, the most often first. */
+  lookups: LookedUp[]
   /** The fraction of a book from which it counts as finished. */
   /** How many books may wait in Read next. */
   readNextLimit: number
@@ -221,6 +224,7 @@ export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | '
       device: words(record.deviceName),
     })),
     cards: toCards(snapshot.vocabularyCards),
+    lookups: toLookups(snapshot.wordLookupCounters, snapshot.tombstones),
     deleted: snapshot.books.filter(record => record.isDeleted === true && words(record.syncId) && !purged.has(`book_purge:${words(record.syncId)}`))
       .map(record => {
         const at = count(record.deletionUpdatedAt) || count(record.updatedAt)

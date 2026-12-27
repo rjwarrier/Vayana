@@ -5,7 +5,7 @@ import { Colors, selectNotes, type Note, type NoteSelection, type NoteType } fro
 import { editNote, MaxNote, MaxQuestion, toMarkdown } from '../library/notes.ts'
 import { text } from '../text.ts'
 import { useLibrary } from './books.tsx'
-import { day, Page, Problem, Search, Select, Sheet, Status, useWork } from './parts.tsx'
+import { day, Page, Problem, saveFile, Search, Select, Sheet, Status, useWork } from './parts.tsx'
 import { bookLink } from './router.ts'
 
 const words = text.notebook
@@ -109,12 +109,8 @@ function Export({ found }: { found: ReturnType<typeof selectNotes> }) {
   const { problem, run } = useWork()
   const markdown = () => found.map(({ book, notes }) => toMarkdown(book, notes)).join('\n\n')
   function save() {
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([markdown()], { type: 'text/markdown' }))
     const title = found.length === 1 ? found[0]!.book.title.replace(/[^\p{L}\p{M}\p{N} _-]/gu, '').trim().slice(0, 100) : ''
-    link.download = `${title || words.file}.md`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+    saveFile(`${title || words.file}.md`, 'text/markdown', markdown())
   }
   return (
     <>

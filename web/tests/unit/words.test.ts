@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cardFor, dueCards, newCard, review, schedule, toCards, type Card } from '../../src/library/words.ts'
+import { cardFor, deleteCard, dueCards, markKnown, newCard, review, schedule, toCards, toCsv, wordsMarkdown, type Card } from '../../src/library/words.ts'
 import { applyChanges, Draft, type Change } from '../../src/sync/draft.ts'
 import type { JsonRecord, Manifest } from '../../src/sync/snapshot.ts'
 
@@ -79,4 +79,32 @@ test('a word that is reviewed before it was sent is sent with its review', () =>
   const answer = review(toCards([added.record])[0]!, 'easy', Now + 1000)
   const cards = apply([], [answer])
   assert.deepEqual([cards.length, cards[0]!.word, cards[0]!.intervalDays, cards[0]!.createdAt], [1, 'susurrus', 4, Now])
+})
+
+test('a known word does not come back, and its schedule stays', () => {
+  const known = apply([record({ intervalDays: 3, dueAt: 5 })], [markKnown(card({ intervalDays: 3, dueAt: 5 }), Now)])[0]!
+  assert.deepEqual([known.known, known.lastReviewedAt, known.intervalDays, known.dueAt], [true, Now, 3, 5])
+})
+
+test('a deleted word is gone for good, unless it was reviewed later elsewhere', () => {
+  const draft = new Draft({ document: {}, paths: new Map() } as unknown as Manifest, new Map<string, JsonRecord>([['vocabularyCards', { vocabularyCards: [record()] }], ['tombstones', { tombstones: [] }]]), Now)
+  applyChanges(draft, [deleteCard(card(), Now), review(card(), 'good', Now - 5)])
+  assert.deepEqual(draft.list('vocabularyCards'), [])
+  assert.deepEqual(draft.list('tombstones'), [{ syncId: 'w', entityType: 'vocabulary_card', deletedAt: Now }])
+  assert.equal(apply([record({ lastReviewedAt: Now + 1 })], [deleteCard(card(), Now)]).length, 1)
+})
+
+// The cases of VocabularyExportTest.kt.
+const saved = (word: string, definition: string, sentence = '', bookTitle = '') => card({ word, definition, sentence, bookTitle })
+
+test('Anki gets its settings and every field in quotes', () => {
+  const csv = toCsv([saved('zealous', 'full of "zeal"', 'A zealous\nfan', 'Stories')])
+  assert.equal(csv, '#separator:Comma\n#html:false\n#columns:Word,Definition,Sentence,Book\n"zealous","full of ""zeal""","A zealous fan","Stories"\n')
+})
+
+test('Markdown has the words by book, those without one last', () => {
+  assert.equal(wordsMarkdown([saved('wistful', 'sadly longing'), saved('austere', 'severe', 'An austere room.', 'Bleak House'), saved('ardent', 'passionate', '', 'Anna Karenina')], 'Vocabulary', 'Other words'), [
+    '# Vocabulary', '', '## Anna Karenina', '', '- **ardent** — passionate', '', '## Bleak House', '', '- **austere** — severe', '  > An austere room.',
+    '', '## Other words', '', '- **wistful** — sadly longing', '',
+  ].join('\n'))
 })

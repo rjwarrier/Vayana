@@ -246,16 +246,22 @@ export function AddOfflinePage() {
 export function EditOffline({ book, onDone }: { book: Book; onDone: () => void }) {
   const { change } = useLibrary()
   const { pages, startedAt, finishedAt, borrowed, returnAt } = book
+  const [format, setFormat] = useState(book.format)
   const [old] = useState<OfflineState>({ pages, page: pages ? Math.round(book.percent * pages) : null, startedAt, finishedAt, borrowed, returnAt })
   return (
     <form onSubmit={event => {
       event.preventDefault()
       const state = typedState(event.currentTarget, old)
       if (!state) return
-      if (JSON.stringify(state) !== JSON.stringify(old)) change([{ kind: 'offline', at: stampFor(book), book: book.id, state }])
+      const other = format !== book.format
+      if (other || JSON.stringify(state) !== JSON.stringify(old)) {
+        change([{ kind: 'offline', at: stampFor(book), book: book.id, state, ...other && { format } }])
+      }
       onDone()
     }}>
-      <OfflineFields format={book.format} state={old} />
+      <Select id="format" label={words.kind} value={format} onChange={setFormat}
+        options={OfflineFormats.map((one): [string, string] => [one, text.formats[one]!])} />
+      <OfflineFields format={format} state={old} />
       <div class="actions"><button type="submit">{words.save}</button></div>
     </form>
   )

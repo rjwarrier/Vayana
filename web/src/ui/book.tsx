@@ -6,6 +6,7 @@ import { text } from '../text.ts'
 import { Cover, StatusLine, useLibrary } from './books.tsx'
 import { BookTools, ChooseRating } from './manage.tsx'
 import { Notes } from './notebook.tsx'
+import { DeleteSession } from './log.tsx'
 import { day, Page, Problem, Select, Status, useWork } from './parts.tsx'
 import { readLink } from './router.ts'
 
@@ -76,6 +77,7 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
     [words.reason, book.dispositionReason],
   ]
   const [notes, popular] = own.notes
+  const editable = sends.has('log') && isOffline(book)
   return (
     <Page title={book.title || words.untitled} class="book">
       <Cover book={book} />
@@ -99,13 +101,14 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
           <h2>{words.sessions}</h2>
           {own.sessions.length > SessionsShown && <p class="hint">{words.lastSessions(SessionsShown, own.sessions.length)}</p>}
           <table>
-            <thead><tr><th scope="col">{words.when}</th><th scope="col">{words.length}</th><th scope="col">{words.device}</th></tr></thead>
+            <thead><tr><th scope="col">{words.when}</th><th scope="col">{words.length}</th><th scope="col">{words.device}</th>{editable && <th scope="col"><span class="unseen">{words.unlog}</span></th>}</tr></thead>
             <tbody>
               {own.sessions.slice(0, SessionsShown).map(session => (
                 <tr key={session.id}>
                   <td>{day(session.startedAt)}</td>
                   <td>{text.duration(session.seconds)}</td>
                   <td>{session.device || words.unknownDevice}</td>
+                  {editable && <td><DeleteSession book={book} session={session} /></td>}
                 </tr>
               ))}
             </tbody>

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { newBook } from '../../src/library/add.ts'
 import { noDetails, pdfInfo, titleFromFileName } from '../../src/library/details.ts'
-import { fromDay, offlineFields, toDay, type OfflineState } from '../../src/library/offline.ts'
+import { fromDay, offlineFields, toDay, type OfflineState, withFormat } from '../../src/library/offline.ts'
 import { applyChanges, Draft, type Change } from '../../src/sync/draft.ts'
 import { GitHub, GitHubError } from '../../src/sync/github.ts'
 import { publish } from '../../src/sync/publish.ts'
@@ -82,6 +82,16 @@ test('pages and dates of a printed book', () => {
   const { books: [book] } = apply([{ syncId: 'p', format: 'PHYSICAL', updatedAt: 3000, physicalOwnership: 'BORROWED', borrowReturnAt: 5, future: 'kept' }],
     { kind: 'offline', at: 4000, book: 'p', state: state({ page: 200, startedAt: 6 }) })
   assert.deepEqual(book, { syncId: 'p', format: 'PHYSICAL', updatedAt: 4000, physicalOwnership: 'OWNED', future: 'kept', readingPercent: 1, pageEstimate: 200, startedReadingAt: 6, finishedReadingAt: 4000, lastReadAt: 4000 })
+})
+
+// The cases of OfflineBookRepositoryTest.kt.
+test('only a printed book can be borrowed', () => {
+  const old = { syncId: 'p', format: 'PHYSICAL', pageEstimate: 200, readingPercent: 0.5, startedReadingAt: 7, physicalOwnership: 'BORROWED', borrowReturnAt: 9 }
+  const state: OfflineState = { pages: 0, page: null, startedAt: 7, finishedAt: 0, borrowed: false, returnAt: 0 }
+  const { books: [audio] } = apply([old], { kind: 'offline', at: 4000, book: 'p', state, format: 'AUDIOBOOK' })
+  assert.deepEqual(audio, { syncId: 'p', format: 'AUDIOBOOK', pageEstimate: 200, readingPercent: 0.5, startedReadingAt: 7, updatedAt: 4000 })
+  assert.equal(withFormat(audio!, 'PHYSICAL').physicalOwnership, 'OWNED')
+  assert.equal(withFormat(old, 'EPUB'), old)
 })
 
 test('a date field keeps the time of day', () => {

@@ -82,11 +82,11 @@ Not tested yet: Safari on a Mac or iPhone, Chrome on Android, a real private rep
 | Move to Recently deleted, restore | Full | | 4 |
 | Permanent deletion | Not planned | Leave it on Android at first; it also removes cloud files | – |
 | Add EPUB and PDF, covers | Full | 60 MiB per book, the same cap as Android | 5 |
-| Physical books and audiobooks | Partial | Add, show and edit; no reading sessions by hand, no Home Library mirroring | 5 |
+| Physical books and audiobooks | Partial | Add, show and edit, reading sessions by hand; no timer, no Home Library mirroring | 5 |
 | Statistics, vocabulary review | Full | | 6 |
 | In-book search | Full | Already in the engine | 1 |
 | Read aloud | Partial | Browser voices only; stops when the tab sleeps on phones | 6 |
-| Dictionary | Partial | Wiktionary allows browser access; offline dictionaries later if wanted | 6 |
+| Dictionary | Partial | Wiktionary and Wikipedia allow browser access; offline dictionaries later if wanted | 6 |
 | Text recognised from scanned PDFs | Read only | Uses text Android already recognised and synced | 6 |
 | Project Gutenberg | Link out | Its downloads do not allow browser access; the user saves the file, then adds it | 5 |
 | OPDS catalogues | Not planned | Depends on each server allowing browser access | – |
@@ -220,14 +220,14 @@ Three layers, all required:
    font-src 'self' blob: data:;
    media-src blob:;
    frame-src 'self' blob:;
-   connect-src 'self' blob: https://api.github.com https://en.wiktionary.org;
+   connect-src 'self' blob: https://api.github.com https://en.wiktionary.org https://*.wikipedia.org;
    manifest-src 'self';
    base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'self'
    ```
 
    The hash allows one inline script: the one in the engine's `pdf-page.html` that sets the size of a PDF page. A book could repeat that script but not change it. `csp.ts` computes the hash from the file.
 
-   Wiktionary is only asked after the user has allowed it, and only gets the word.
+   Wiktionary is only asked after the user has allowed it, and only gets the word. Wikipedia is only asked when its button is pressed.
 
    Inline styles are needed because books rely on them. Remote images, fonts and requests from a book are blocked, which also stops tracking pixels.
 2. **Section policy.** The shim's `registerResource` adds `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">` as the first child of `<head>` in every HTML and XHTML section. An XHTML section without `<head>` does not get one: it would become the first child of `<html>`, and every CFI in the section would point one element off.
@@ -356,7 +356,7 @@ Every group of fields has its own timestamp. Comparing only `updatedAt` would un
 | Shelf membership | `createdAt` against its tombstone | `shelfMemberships`, `tombstones` | Later one wins |
 | Reading session | `syncId` | `readingSessions` | Same id only ever grows |
 | Vocabulary card | `lastReviewedAt`, else `createdAt` | `vocabularyCards` | Newer wins |
-| Word lookups | per device | `wordLookupCounters` | Highest count per device; this device writes only its own |
+| Word lookups | per device | `wordLookupCounters` | Highest count per device; this device writes only its own. Removing a word removes all, with a `word_lookup` tombstone |
 
 Details that are easy to miss:
 

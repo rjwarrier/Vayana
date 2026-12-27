@@ -9,7 +9,8 @@ import { text } from '../text.ts'
 import { ChangeCover, EditOffline } from './add.tsx'
 import { Chosen } from './book.tsx'
 import { Cover, useLibrary } from './books.tsx'
-import { day, Field, Page, Select, Sheet, Status } from './parts.tsx'
+import { LogSession } from './log.tsx'
+import { day, Field, Opener, Page, Select, Status } from './parts.tsx'
 
 const words = text.book
 const Day = 24 * 60 * 60 * 1000
@@ -22,20 +23,6 @@ export function ChooseRating({ book }: { book: Book }) {
     <Select id="rating" label={words.rating} value={String(book.rating)}
       options={steps.map((step): [string, string] => [String(step), step ? words.stars(step) : words.noRating])}
       onChange={value => change([{ kind: 'rating', at: stampFor(book), book: book.id, rating: Number(value) }])} />
-  )
-}
-
-/** A button that opens a dialog. The dialog gets a way to close itself. */
-export function Opener({ label, name, title, danger, children }: {
-  label: string; name?: string; title: string; danger?: boolean; children: (close: () => void) => ComponentChildren
-}) {
-  const [open, setOpen] = useState(false)
-  const close = () => setOpen(false)
-  return (
-    <>
-      <button type="button" class={danger ? 'danger' : 'quiet'} aria-label={name} onClick={() => setOpen(true)}>{label}</button>
-      {open && <Sheet title={title} onClose={close}>{children(close)}</Sheet>}
-    </>
   )
 }
 
@@ -75,6 +62,7 @@ export function BookTools({ book }: { book: Book }) {
     sends.has('shelfBook') && <Opener label={words.chooseShelves} title={words.chooseShelves}>{() => <ChooseShelves book={book} />}</Opener>,
     sends.has('detail') && !book.mirrored && <Opener label={words.edit} title={words.edit}>{close => <EditDetails book={book} onDone={close} />}</Opener>,
     sends.has('offline') && isOffline(book) && <Opener label={words.progress} title={words.progress}>{close => <EditOffline book={book} onDone={close} />}</Opener>,
+    sends.has('log') && isOffline(book) && <Opener label={words.log} title={words.log}>{close => <LogSession book={book} onDone={close} />}</Opener>,
     sends.has('cover') && !book.mirrored && <Opener label={words.changeCover} title={words.changeCover}>{close => <ChangeCover book={book} onDone={close} />}</Opener>,
     sends.has('deletion') && <DeleteBooks books={[book]} onDone={() => { location.hash = '#/books' }} />,
   ].filter(Boolean)

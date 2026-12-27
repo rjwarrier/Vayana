@@ -30,7 +30,7 @@ const MinEase = Math.fround(1.3)
 const MaxDays = 3650
 const MasteredDays = 21
 
-type Schedule = Pick<Card, 'repetitions' | 'intervalDays' | 'ease' | 'dueAt' | 'known'>
+export type Schedule = Pick<Card, 'repetitions' | 'intervalDays' | 'ease' | 'dueAt' | 'known'>
 
 export function schedule(card: Pick<Card, 'repetitions' | 'intervalDays' | 'ease'>, grade: Grade, now: number): Schedule {
   const ease = Number.isFinite(card.ease) ? Math.max(Math.fround(card.ease), MinEase) : DefaultEase
@@ -76,6 +76,14 @@ export function review(card: Card, grade: Grade, now = Date.now()): WordChange {
   return { kind: 'word', at, record: { ...card.record, ...next, easeFactor: ease, lastReviewedAt: at } }
 }
 
+/** "I know this word": it does not come back, and its schedule stays as it is. */
+export function markKnown(card: Card, now = Date.now()): WordChange {
+  const at = Math.max(now, (card.reviewedAt || card.createdAt) + 1)
+  return { kind: 'word', at, record: { ...card.record, lastReviewedAt: at, known: true } }
+}
+export const deleteCard = (card: Card, now = Date.now()): WordChange =>
+  ({ kind: 'word', at: Math.max(now, (card.reviewedAt || card.createdAt) + 1), record: card.record, deleted: true })
+
 /** With the lengths Android takes: it would drop a longer word or definition, and the card with it. */
 export function newCard(content: { word: string; definition: string; sentence: string; bookId: string; bookTitle: string }, now = Date.now()): WordChange {
   const record: JsonRecord = {
@@ -85,4 +93,28 @@ export function newCard(content: { word: string; definition: string; sentence: s
   if (content.sentence && content.sentence.toLowerCase() !== content.word.toLowerCase()) record.sentence = content.sentence.slice(0, 16_384)
   if (content.bookTitle) record.bookTitle = content.bookTitle.slice(0, 512)
   return { kind: 'word', at: now, record }
+}
+
+// ---- Taking them out, as VocabularyExport.kt does ----
+
+const oneLine = (value: string) => value.replace(/\s*(?:\r\n|[\n\v\f\r\x85\u2028\u2029])\s*/g, ' ').trim()
+const order = (one: string, other: string) => one.toLowerCase() < other.toLowerCase() ? -1 : one.toLowerCase() > other.toLowerCase() ? 1 : 0
+const byWord = (cards: readonly Card[]) => [...cards].sort((a, b) => order(a.word, b.word))
+
+/** For Anki, which reads the lines with a # as its settings. */
+export const toCsv = (cards: readonly Card[]) => ['#separator:Comma', '#html:false', '#columns:Word,Definition,Sentence,Book',
+  ...byWord(cards).map(({ word, definition, sentence, bookTitle }) => [word, definition, sentence, bookTitle].map(field => `"${oneLine(field).replaceAll('"', '""')}"`).join(',')),
+].join('\n') + '\n'
+
+export function wordsMarkdown(cards: readonly Card[], title: string, others: string): string {
+  const books = Map.groupBy(byWord(cards), ({ bookTitle }) => bookTitle)
+  const lines = [`# ${title}`]
+  for (const name of [...[...books.keys()].filter(Boolean).sort(order), ...books.has('') ? [''] : []]) {
+    lines.push('', `## ${name || others}`, '')
+    for (const { word, definition, sentence } of books.get(name)!) {
+      lines.push(`- **${word}** — ${oneLine(definition)}`)
+      if (sentence) lines.push(`  > ${oneLine(sentence)}`)
+    }
+  }
+  return lines.join('\n') + '\n'
 }

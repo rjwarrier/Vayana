@@ -20,6 +20,7 @@ import com.vayana.core.backup.parsePortableShelfMemberships
 import com.vayana.core.backup.parsePortableShelves
 import com.vayana.core.backup.parsePortableTombstones
 import com.vayana.core.backup.parsePortableVocabularyCards
+import com.vayana.core.backup.parsePortableWordLookupCounters
 import com.vayana.core.backup.portableSnapshotSlicePaths
 import com.vayana.core.backup.repointPortableSnapshotSlices
 import com.vayana.core.backup.toSlicedJsonDocuments
@@ -124,7 +125,7 @@ class WebGoldenLibraryTest {
         assertEquals(listOf<Any?>(at, at, 0f, null, null), listOf(added.createdAt, added.updatedAt, added.readingPercent, added.startedReadingAt, added.lastReadAt))
         val printed = books.getValue("printed-web")
         assertEquals(
-            listOf<Any?>("PHYSICAL", 300, 1f, at - 5000, at + 1, PhysicalBookOwnership.BORROWED, 1_802_865_600_000, at + 1),
+            listOf<Any?>("PHYSICAL", 300, 1f, at - 3_600_000, at + 1, PhysicalBookOwnership.BORROWED, 1_802_865_600_000, at + 2),
             listOf(
                 printed.format, printed.pageEstimate, printed.readingPercent, printed.startedReadingAt, printed.finishedReadingAt,
                 printed.physicalOwnership, printed.borrowReturnAt, printed.updatedAt,
@@ -154,6 +155,14 @@ class WebGoldenLibraryTest {
                 PortableVocabularyCard("vocabulary-web", "susurrus", "A whispering sound.", "The susurrus of leaves.", "reading", "Title of reading", at, null, false),
             ),
             parsePortableVocabularyCards(merged).sortedBy { it.syncId },
+        )
+
+        // Looked up there, and half an hour with a printed book entered by hand.
+        assertTrue(PortableWordLookupCounter("susurrus", "Web", 1, at) in parsePortableWordLookupCounters(merged))
+        assertEquals(1800L, printed.totalReadingSeconds)
+        assertEquals(
+            PortableReadingSession("session-log", "printed-web", at - 3_600_000, at - 1_800_000, 1800, 40, 52, bookFileHash = "physical:made-up", deviceName = "Web"),
+            parsePortableReadingSessions(merged).single { it.syncId == "session-log" },
         )
 
         // The checks of ReadingSessionRepositoryImpl.mergeCloudSession, which skips a session that fails one.

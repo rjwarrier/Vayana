@@ -62,20 +62,68 @@ export function parseEntry(word: string, root: any, address: string, language = 
   return sorted.length ? { word, senses: sorted, address } : null
 }
 
+/** Undefined when there is no such page. */
+async function get(address: string, signal: AbortSignal): Promise<any> {
+  const response = await fetch(address, {
+    credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  })
+  if (response.status === 404) return undefined
+  if (!response.ok) throw new Error(`Wikimedia: ${response.status}`)
+  return JSON.parse(new TextDecoder().decode(await readAtMost(response.body as ReadableStream<Bytes>, MaxBytes, () => new Error('Wikimedia: too large'))))
+}
+
 /** Null when Wiktionary does not have the word. Throws when it cannot be reached. */
 export async function lookUp(selected: string, language: string | null, signal: AbortSignal): Promise<Entry | null> {
   const word = selected.replaceAll('’', "'")
   // Titles are case-sensitive: a word from the start of a sentence is usually listed in lower case.
   for (const title of new Set([word, word.toLowerCase()])) {
     const path = encodeURIComponent(title)
-    const response = await fetch(`${Site}/api/rest_v1/page/definition/${path}`, {
-      credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
-    })
-    if (response.status === 404) continue
-    if (!response.ok) throw new Error(`Wiktionary: ${response.status}`)
-    const bytes = await readAtMost(response.body as ReadableStream<Bytes>, MaxBytes, () => new Error('Wiktionary: too large'))
-    const entry = parseEntry(title, JSON.parse(new TextDecoder().decode(bytes)), `${Site}/wiki/${path}`, language ?? 'en')
+    const root = await get(`${Site}/api/rest_v1/page/definition/${path}`, signal)
+    const entry = root === undefined ? null : parseEntry(title, root, `${Site}/wiki/${path}`, language ?? 'en')
     if (entry) return entry
   }
   return null
+}
+
+// ---- Wikipedia, for names, places and things ----
+
+export interface Article { title: string; paragraphs: string[]; address: string }
+
+/** A few selected words that could be a name, without the signs around them. Null for a passage. */
+export function phraseIn(selected: string): string | null {
+  const phrase = selected.replace(/\s+/g, ' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, '')
+  return phrase.length <= 100 && /\p{L}/u.test(phrase) && phrase.split(' ').length <= 6 && !/[.!?;:]\s|[\/<>]/.test(phrase) ? phrase : null
+}
+
+export function parseArticle(root: any): Article | null {
+  const [title, extract, description] = [root?.title, root?.extract, root?.description].map(value => string(value).trim()) as [string, string, string]
+  if (!title || !extract) return null
+  const address = string(root.content_urls?.desktop?.page)
+  return {
+    title, paragraphs: [...description ? [description[0]!.toUpperCase() + description.slice(1)] : [], extract],
+    address: /^https:\/\/[a-z-]+\.wikipedia\.org\//.test(address) ? address : '',
+  }
+}
+
+/** In the Wikipedia of the book's language, then in the English one. Null when neither has it. */
+export async function lookUpArticle(selected: string, language: string | null, signal: AbortSignal): Promise<Article | null> {
+  const query = selected.replaceAll('’', "'")
+  for (const site of new Set([language ?? 'en', 'en'].map(code => `https://${code}.wikipedia.org`))) {
+    const article = await articleOn(site, query, signal).catch(error => {
+      // Not every language has a Wikipedia. English is still to come.
+      if (signal.aborted || site === 'https://en.wikipedia.org') throw error
+      return null
+    })
+    if (article) return article
+  }
+  return null
+}
+/** Titles are case-sensitive. A search finds the same words in other capitals, and nothing that is only similar is taken. */
+async function articleOn(site: string, query: string, signal: AbortSignal): Promise<Article | null> {
+  const summary = (title: string) => get(`${site}/api/rest_v1/page/summary/${encodeURIComponent(title.replaceAll(' ', '_'))}`, signal)
+  const root = await summary(query)
+  if (root !== undefined) return parseArticle(root)
+  const found = await get(`${site}/w/api.php?action=opensearch&format=json&namespace=0&limit=5&origin=*&search=${encodeURIComponent(query)}`, signal)
+  const title = list(found?.[1]).map(string).find(one => one !== query && one.toLowerCase() === query.toLowerCase())
+  return title ? parseArticle(await summary(title)) : null
 }

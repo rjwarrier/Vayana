@@ -3,7 +3,8 @@
  * a change at once and publish it later. Each is safe to apply twice, and to records that changed in the meantime.
  */
 import { detailIn, finishThreshold, type DetailField } from '../library/books.ts'
-import { offlineFields, OfflineFormats, type OfflineState } from '../library/offline.ts'
+import { lookupGrave } from '../library/lookups.ts'
+import { offlineFields, OfflineFormats, withFormat, type OfflineState } from '../library/offline.ts'
 import type { AssetReference } from '../crypto/envelope.ts'
 import { overlayProgress, progressStamp, readNextStamp } from './overlay.ts'
 import { SliceKinds, isRecord, type JsonRecord, type Manifest, type Parts } from './snapshot.ts'
@@ -29,10 +30,14 @@ export type Change =
   /** A new book. [blobs]: its files, which are on GitHub already, by the path that a commit gives them. */
   | { kind: 'book'; at: number; book: string; record: JsonRecord; blobs: Blobs }
   | { kind: 'cover'; at: number; book: string; asset: AssetReference & { uploadedAt: number }; blobs: Blobs }
-  /** Pages, dates and loan of a book that is read outside the app. */
-  | { kind: 'offline'; at: number; book: string; state: OfflineState }
-  /** A saved word as it is now: new, or just reviewed. */
-  | { kind: 'word'; at: number; record: JsonRecord }
+  /** Pages, dates and loan of a book that is read outside the app, and what kind of book it is if that changed. */
+  | { kind: 'offline'; at: number; book: string; state: OfflineState; format?: string }
+  /** A saved word as it is now: new, or just reviewed. Or its deletion. */
+  | { kind: 'word'; at: number; record: JsonRecord; deleted?: boolean }
+  /** How often a word was looked up on [device]. A [count] of 0 removes the word everywhere. */
+  | { kind: 'lookup'; at: number; word: string; device: string; count: number }
+  /** Reading time entered by hand for a book that is read outside the app, or [removed] again. [moves]: the book is now there. */
+  | { kind: 'log'; at: number; book: string; session: JsonRecord; pages: number | null; percent: number | null; moves: boolean; removed?: boolean }
 type Blobs = Record<string, string>
 export type ChangeKind = Change['kind']
 
@@ -40,6 +45,8 @@ export type ChangeKind = Change['kind']
 export function keyOf(change: Change): string {
   switch (change.kind) {
     case 'session': return `session:${change.session.syncId}`
+    case 'log': return `log:${change.session.syncId}`
+    case 'lookup': return `lookup:${change.word}`
     case 'annotation': return `annotation:${change.record.syncId}`
     case 'word': return `word:${change.record.syncId}`
     case 'detail': return `detail:${change.book}:${change.field}`
@@ -61,9 +68,12 @@ export function identity(key: string, record: JsonRecord): string {
     case 'readingProgress': return String(record.fileHash)
     case 'shelfMemberships': return `${record.bookSyncId}:${record.shelfSyncId}`
     case 'tombstones': return `${record.entityType}:${record.syncId}`
+    case 'wordLookupCounters': return lookupId(record.word, record.writerOrigin)
     default: return String(record.syncId)
   }
 }
+
+const lookupId = (word: unknown, device: unknown) => `${word}\n${device}`
 
 export class Draft {
   readonly manifest: Manifest
@@ -175,6 +185,8 @@ export function applyChanges(draft: Draft, changes: readonly Change[]): void {
       case 'cover': applyCover(draft, change); break
       case 'offline': applyOffline(draft, change); break
       case 'word': applyWord(draft, change); break
+      case 'lookup': applyLookup(draft, change); break
+      case 'log': applyLog(draft, change); break
     }
   }
 }
@@ -378,24 +390,86 @@ function applyCover(draft: Draft, { at, book: id, asset, blobs }: Of<'cover'>): 
   setBlobs(draft, blobs)
 }
 
+const isOfflineRecord = (book: JsonRecord) => OfflineFormats.some(format => format === book.format)
+
 /** What updateOfflinePages, updateReadingDates and updatePhysicalBookLoan of BookRepositoryImpl.kt do. The later change wins. */
-function applyOffline(draft: Draft, { at, book: id, state }: Of<'offline'>): void {
-  const book = draft.book(id)
-  if (!book || !OfflineFormats.some(format => format === book.format)) return
+function applyOffline(draft: Draft, { at, book: id, state, format }: Of<'offline'>): void {
+  const old = draft.book(id)
+  if (!old || !isOfflineRecord(old)) return
+  const book = format ? withFormat(old, format) : old
   draft.checkClock(time(book.updatedAt))
   if (at <= time(book.updatedAt)) return
   draft.put('books', defined({ ...book, ...offlineFields(book, state, at), updatedAt: at }))
 }
 
 /** The rules of mergeCloudCard in VocabularyCardRepositoryImpl.kt: the later review wins, and a deleted word stays gone. */
-function applyWord(draft: Draft, { at, record }: Of<'word'>): void {
+function applyWord(draft: Draft, { at, record, deleted }: Of<'word'>): void {
   const id = String(record.syncId)
   const old = draft.find('vocabularyCards', id)
   const stamp = old ? time(old.lastReviewedAt) || time(old.createdAt) : 0
   draft.checkClock(stamp)
   if (at <= stamp || time(draft.find('tombstones', `vocabulary_card:${id}`)?.deletedAt) >= at) return
+  if (deleted) {
+    if (!old) return
+    draft.remove('vocabularyCards', id)
+    draft.put('tombstones', { syncId: id, entityType: 'vocabulary_card', deletedAt: at })
+    return
+  }
   // Saved on two devices: the card that is there already keeps its reviews.
   const word = String(record.word).toLowerCase()
   if (!old && draft.list('vocabularyCards').some(card => isRecord(card) && String(card.word).toLowerCase() === word)) return
   draft.put('vocabularyCards', defined({ ...old, ...record }))
+}
+
+/** The rules of mergeCloudCounter and removeWord in WordLookupStatRepositoryImpl.kt: a count only ever grows. */
+function applyLookup(draft: Draft, { at, word, device, count }: Of<'lookup'>): void {
+  const syncId = lookupGrave(word)
+  if (time(draft.find('tombstones', `word_lookup:${syncId}`)?.deletedAt) >= at) return
+  if (!count) {
+    const counters = draft.list('wordLookupCounters').filter(record => isRecord(record) && record.word === word && time(record.lastLookedUpAt) <= at)
+    for (const counter of counters) draft.remove('wordLookupCounters', identity('wordLookupCounters', counter))
+    if (counters.length) draft.put('tombstones', { syncId, entityType: 'word_lookup', deletedAt: at })
+    return
+  }
+  const old = draft.find('wordLookupCounters', lookupId(word, device))
+  draft.checkClock(time(old?.lastLookedUpAt))
+  if (old && time(old.count) >= count && time(old.lastLookedUpAt) >= at) return
+  draft.put('wordLookupCounters', {
+    word, writerOrigin: device, ...old, count: Math.max(time(old?.count), count), lastLookedUpAt: Math.max(time(old?.lastLookedUpAt), at),
+  })
+}
+
+/** What recordPhysicalReadingSession and recordExternalReadingSession of BookRepositoryImpl.kt do, and deletePhysicalSession. */
+function applyLog(draft: Draft, { at, book: id, session, pages, percent, moves, removed }: Of<'log'>): void {
+  const book = draft.book(id)
+  if (!book || !isOfflineRecord(book)) return
+  const grave = `reading_session:${session.syncId}`
+  const old = draft.find('readingSessions', String(session.syncId))
+  draft.checkClock(time(book.updatedAt))
+  // The time is added to the newest state of the book, so it counts even if the book was changed elsewhere after it.
+  const updatedAt = Math.max(at, time(book.updatedAt) + 1)
+  const total = time(book.totalReadingSeconds)
+  if (removed) {
+    if (!old) return
+    draft.remove('readingSessions', String(session.syncId))
+    draft.put('tombstones', { syncId: session.syncId, entityType: 'reading_session', deletedAt: at })
+    draft.put('books', { ...book, totalReadingSeconds: Math.max(total - time(old.durationSeconds), 0), updatedAt })
+    return
+  }
+  const [startedAt, endedAt] = [time(session.startedAt), time(session.endedAt)]
+  if (old || startedAt <= draft.resetAt(book.syncId) || draft.find('tombstones', grave)) return
+  draft.put('readingSessions', { ...session, bookSyncId: book.syncId })
+  const next: JsonRecord = {
+    ...book, totalReadingSeconds: total + time(session.durationSeconds), startedReadingAt: Math.min(time(book.startedReadingAt) || startedAt, startedAt),
+    lastReadAt: Math.max(time(book.lastReadAt), endedAt), updatedAt,
+  }
+  if (book.format === 'PHYSICAL' ? moves : percent !== null && endedAt >= time(book.lastReadAt)) {
+    const all = pages ?? time(book.pageEstimate)
+    const there = percent ?? (all ? Math.min(Number(session.endPage) / all, 1) : Number(book.readingPercent ?? 0))
+    next.readingPercent = there
+    if (book.format === 'PHYSICAL' && all) next.pageEstimate = all
+    // Reading a printed book again takes its finish back, as on Android.
+    next.finishedReadingAt = there >= 1 ? time(book.finishedReadingAt) || endedAt : book.format === 'PHYSICAL' ? undefined : book.finishedReadingAt
+  }
+  draft.put('books', defined(next))
 }

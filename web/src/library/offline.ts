@@ -48,6 +48,17 @@ export function offlineFields(record: JsonRecord, { pages, page, startedAt, fini
   }
 }
 
+/** The same book as another kind (updateOfflineFormat in Kotlin). Only a printed one can be borrowed. */
+export function withFormat(record: JsonRecord, format: string): JsonRecord {
+  if (format === record.format || !OfflineFormats.some(one => one === format)) return record
+  const printed = format === 'PHYSICAL'
+  const { physicalOwnership, borrowReturnAt } = record
+  return {
+    ...record, format, physicalOwnership: printed ? physicalOwnership ?? 'OWNED' : undefined,
+    borrowReturnAt: printed && physicalOwnership === 'BORROWED' ? borrowReturnAt : undefined,
+  }
+}
+
 const pad = (value: number, length = 2) => String(value).padStart(length, '0')
 /** A time as the value of a date field, here in this time zone. */
 export function toDay(at: number): string {

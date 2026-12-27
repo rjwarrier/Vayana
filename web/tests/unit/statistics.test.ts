@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { toBook, viewLibrary, type Book, type LibraryView, type ReadingSession } from '../../src/library/books.ts'
-import { periodStats, summarize, yearInBooks } from '../../src/library/statistics.ts'
+import { breakdown, longestStreak, periodStats, readerKind, summarize, yearInBooks, yearReview } from '../../src/library/statistics.ts'
 
 // The cases of PeriodStatsTest.kt, StatisticsSummaryCalculatorTest.kt and YearInBooksTest.kt. Months count from 0 here.
 
@@ -14,7 +14,7 @@ const book = (id: string, changes: Partial<Book> = {}): Book => ({ ...toBook({ s
 const finished = (id: string, day: Date) => book(id, { finishedAt: day.getTime() })
 const view = (changes: Partial<LibraryView>): LibraryView => {
   const empty = viewLibrary({ settings: { 'goals.week_start': 'MONDAY' }, snapshot: {
-    books: [], annotations: [], shelves: [], shelfMemberships: [], readingSessions: [], vocabularyCards: [], tombstones: [],
+    books: [], annotations: [], shelves: [], shelfMemberships: [], readingSessions: [], vocabularyCards: [], wordLookupCounters: [], tombstones: [],
   } as never })
   return { ...empty, byId: new Map(changes.books?.map(one => [one.id, one])), ...changes }
 }
@@ -132,7 +132,7 @@ test('the books of a year, by month, and what the goal still asks for', () => {
 test('goals as Android stores them', () => {
   const goals = (settings: object) => {
     const { goalMinutes, yearGoal, weekStart, countKelvi } = viewLibrary({ settings: settings as never, snapshot: {
-      books: [], annotations: [], shelves: [], shelfMemberships: [], readingSessions: [], vocabularyCards: [], tombstones: [],
+      books: [], annotations: [], shelves: [], shelfMemberships: [], readingSessions: [], vocabularyCards: [], wordLookupCounters: [], tombstones: [],
     } as never })
     return [goalMinutes, yearGoal, weekStart, countKelvi]
   }
@@ -141,4 +141,64 @@ test('goals as Android stores them', () => {
   assert.deepEqual(goals({ 'goals.daily_reading_minutes': '45', 'goals.yearly_books': '30', 'goals.week_start': 'MONDAY',
     'reading.include_kelvi_in_daily_time': 'true' }), [45, 30, 1, true])
   assert.deepEqual(goals({ 'goals.daily_reading_minutes': 'x', 'goals.yearly_books': '-3' }), [20, 12, 0, false])
+})
+
+// ---- What the library is made of ----
+
+test('tags, authors and series by reading time, whatever their capitals', () => {
+  const parts = breakdown(view({ books: [
+    book('1', { tags: ['Fiction', 'long'], author: 'Frank Herbert', readSeconds: 100, series: 'Dune', percent: 1 }),
+    book('2', { tags: ['fiction'], author: 'frank herbert', readSeconds: 50, series: 'Dune', percent: 0.2 }),
+    book('3', { tags: ['Essays'], author: 'Jane Austen', readSeconds: 120, series: 'Alone', finishedAt: at(2025, 4, 1).getTime() }), book('4'),
+  ] }), wednesday)
+  assert.deepEqual(parts.tags, [{ name: 'Fiction', books: 2, seconds: 150 }, { name: 'Essays', books: 1, seconds: 120 }, { name: 'long', books: 1, seconds: 100 }])
+  assert.deepEqual([parts.authors, parts.topAuthor?.name, parts.topAuthor?.books], [2, 'Frank Herbert', 2])
+  assert.deepEqual(parts.series, { name: 'Dune', finished: 1, books: 2 })
+  assert.deepEqual([parts.finishedLastYear, parts.busiestDay, parts.words], [1, null, null])
+})
+
+test('saved words of the last eight weeks', () => {
+  const cards = [at(2026, 9, 19), at(2026, 9, 21), at(2026, 9, 18), at(2026, 0, 1)].map((day, index) => ({ createdAt: day.getTime(), known: index === 0 }))
+  const { words } = breakdown(view({ cards: cards as never }), wednesday)
+  assert.deepEqual([words!.known, words!.weeks.map(({ count }) => count)], [1, [0, 0, 0, 0, 0, 0, 1, 2]])
+})
+
+// ---- The cases of YearReviewTest.kt ----
+
+const today = at(2026, 9, 2)
+
+test('nothing this year means no review', () => {
+  assert.equal(yearReview(view({ books: [book('1')], sessions: [session(at(2025, 11, 31, 20), 30)] }), today), null)
+})
+
+test('sums up the reading of a year', () => {
+  const done = (id: string, title: string, author: string, day: Date, pages: number, readSeconds = 0) => book(id, { title, author, finishedAt: day.getTime(), pages, readSeconds })
+  const mark = (type: string, day: Date, note = '') => ({ type, note, createdAt: day.getTime(), popular: false })
+  const review = yearReview(view({
+    books: [
+      done('1', 'Dune', 'Frank Herbert', at(2026, 2, 10), 600, 40_000), done('2', 'Children of Dune', 'frank herbert', at(2026, 4, 2), 450, 30_000),
+      done('3', 'Emma', 'Jane Austen', at(2026, 5, 1), 300, 10_000), done('4', 'Old', 'Someone', at(2025, 5, 1), 900),
+    ],
+    sessions: [
+      session(at(2026, 2, 9, 21), 60), session(at(2026, 2, 10, 22), 45), session(at(2026, 2, 11, 21), 30, { bookId: '2' }), session(at(2026, 5, 1, 7), 20, { bookId: '3' }),
+      session(at(2026, 5, 1, 7), 1 / 3, { bookId: '3' }), session(at(2025, 5, 1, 7), 500, { bookId: '4' }),
+    ],
+    notes: [
+      mark('HIGHLIGHT', at(2026, 2, 9), 'fear is the mind-killer'), mark('HIGHLIGHT', at(2026, 2, 9)), mark('NOTE', at(2026, 3, 1), 'hm'), mark('HIGHLIGHT', at(2025, 3, 1)),
+      { ...mark('HIGHLIGHT', at(2026, 2, 9)), popular: true },
+    ] as never,
+    cards: [{ createdAt: at(2026, 1, 1).getTime() }, { createdAt: at(2025, 1, 1).getTime() }] as never,
+  }), today)!
+  const { topBook, topAuthor, longest, ...rest } = review
+  assert.deepEqual(rest, {
+    year: 2026, finished: 3, seconds: 155 * 60, activeDays: 4, streak: 3, busiestMonth: 2, busiestDay: 1, kind: 'evening', highlights: 2, notes: 2, words: 1,
+  })
+  assert.deepEqual([topBook!.book.title, topBook!.seconds, topAuthor, longest!.title, longest!.pages], ['Dune', 105 * 60, { name: 'Frank Herbert', books: 2 }, 'Dune', 600])
+})
+
+test('streaks follow the calendar, and the kind of reader the clock', () => {
+  assert.equal(longestStreak(new Set([1, 2, 4, 5, 6].map(day => at(2026, 0, day).getTime()))), 3)
+  assert.equal(longestStreak(new Set()), 0)
+  assert.equal(readerKind([session(at(2026, 9, 2, 1), 40), session(at(2026, 9, 2, 9), 10)]), 'nightOwl')
+  assert.equal(readerKind([]), null)
 })

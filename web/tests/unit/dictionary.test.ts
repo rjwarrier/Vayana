@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test, { afterEach } from 'node:test'
-import { languageOf, lookUp, parseEntry, plainText, wordIn } from '../../src/library/dictionary.ts'
+import { languageOf, lookUp, lookUpArticle, parseArticle, parseEntry, phraseIn, plainText, wordIn } from '../../src/library/dictionary.ts'
 
 // The cases of WikimediaParserTest.kt.
 const parse = (root: unknown, language?: string) => parseEntry('word', root, 'https://example.org', language)
@@ -52,4 +52,35 @@ test('asks for the word as written, then in lower case, and sends nothing else',
   assert.equal(asked.at(-1), 'https://en.wiktionary.org/api/rest_v1/page/definition/a%2Fb%3Fc')
   globalThis.fetch = async () => new Response('', { status: 503 })
   await assert.rejects(lookUp('quiet', 'en', new AbortController().signal))
+})
+
+// ---- Wikipedia ----
+
+test('an article is its description, then its first paragraph', () => {
+  const root = { title: 'Byzantium', description: 'ancient Greek city', extract: 'Byzantium was an ancient Greek city.', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Byzantium' } } }
+  assert.deepEqual(parseArticle(root), { title: 'Byzantium', paragraphs: ['Ancient Greek city', 'Byzantium was an ancient Greek city.'], address: 'https://en.wikipedia.org/wiki/Byzantium' })
+  assert.equal(parseArticle({ title: 'X', extract: '' }), null)
+  assert.equal(parseArticle({ ...root, content_urls: { desktop: { page: 'javascript:alert(1)' } } })!.address, '')
+})
+
+test('a few words can be a name, a sentence is none', () => {
+  assert.deepEqual(['“Hagia\n Sophia,”', 'World War 2', 'St. Petersburg is. Far', 'one two three four five six seven', '1984', ' '].map(phraseIn), ['Hagia Sophia', 'World War 2', null, null, null, null])
+})
+
+test('the Wikipedia of the book comes first, and other capitals are found', async () => {
+  const asked: string[] = []
+  globalThis.fetch = async url => {
+    asked.push(String(url))
+    if (String(url).startsWith('https://ml.')) throw new TypeError('no such site')
+    if (String(url).includes('opensearch')) return Response.json(['hagia sophia', ['Hagia Sophia, Trabzon', 'Hagia Sophia']])
+    return String(url).endsWith('/Hagia_Sophia') ? Response.json({ title: 'Hagia Sophia', extract: 'A mosque.' }) : new Response('{}', { status: 404 })
+  }
+  assert.equal((await lookUpArticle('hagia sophia', 'ml', new AbortController().signal))!.title, 'Hagia Sophia')
+  assert.deepEqual(asked, [
+    'https://ml.wikipedia.org/api/rest_v1/page/summary/hagia_sophia', 'https://en.wikipedia.org/api/rest_v1/page/summary/hagia_sophia',
+    'https://en.wikipedia.org/w/api.php?action=opensearch&format=json&namespace=0&limit=5&origin=*&search=hagia%20sophia', 'https://en.wikipedia.org/api/rest_v1/page/summary/Hagia_Sophia',
+  ])
+  assert.equal(await lookUpArticle('hagia', 'en', new AbortController().signal), null)
+  globalThis.fetch = async () => new Response('', { status: 503 })
+  await assert.rejects(lookUpArticle('hagia', null, new AbortController().signal))
 })

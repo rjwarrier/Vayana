@@ -1,6 +1,6 @@
 # Vayana Web
 
-A reader for the library that Vayana syncs to your own private GitHub repository. In progress: you can connect to a repository, look through your books, shelves and notes, and read EPUB and PDF books, also without a network. It shows reading statistics, reads aloud, and looks words up in Wiktionary if you allow it. A build that may send changes can also highlight, take notes, manage the library and add books. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
+A reader for the library that Vayana syncs to your own private GitHub repository. In progress: you can connect to a repository, look through your books, shelves and notes, and read EPUB and PDF books, also without a network. It shows reading statistics, reads aloud, and looks words up in Wiktionary if you allow it, and in Wikipedia when you ask. A build that may send changes can also highlight, take notes, manage the library and add books. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
 
 Needs Node 24 or newer.
 

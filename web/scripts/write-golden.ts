@@ -6,6 +6,7 @@ import { newBook } from '../src/library/add.ts'
 import { makeNote } from '../src/library/notes.ts'
 import { noDetails } from '../src/library/details.ts'
 import { offlineFields } from '../src/library/offline.ts'
+import { countLookup } from '../src/library/lookups.ts'
 import { newCard, review, toCards } from '../src/library/words.ts'
 import { ReadingTime } from '../src/reader/time.ts'
 import type { Change } from '../src/sync/draft.ts'
@@ -80,6 +81,11 @@ const changes: Change[] = [
   { kind: 'shelfBook', at, shelf: 'shelf-1', book: 'reading', on: false },
   review(toCards([{ syncId: 'vocabulary-1', word: 'vayana', definition: 'reading', sentence: 'A sentence.', bookSyncId: 'reading', bookTitle: 'Title of reading', createdAt: 1000 }])[0]!, 'easy', at),
   saved,
+  countLookup([], 'susurrus', 'Web', at),
+  { kind: 'log', at: at + 2, book: 'printed-web', pages: 300, percent: null, moves: false, session: {
+    syncId: 'session-log', bookSyncId: 'printed-web', bookFileHash: 'physical:made-up', startedAt: at - 3_600_000, endedAt: at - 1_800_000, durationSeconds: 1800,
+    startPage: 40, endPage: 52, deviceName: 'Web',
+  } },
 ]
 const fake = new FakeGitHub()
 for (const { sha } of [file, cover]) fake.blobs.set(sha, Buffer.from('made up'))

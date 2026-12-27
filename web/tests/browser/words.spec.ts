@@ -100,6 +100,8 @@ test('looks a word up only after asking, and saves it for review', async ({ cont
   await expect(sheet.getByText('Saved to vocabulary')).toBeVisible()
   await expect.poll(() => sent().susurrus, { timeout: 20_000 }).toMatchObject({ definition: 'A whispering sound.', bookSyncId: 'b', bookTitle: 'A book', known: false })
   expect(sent().susurrus.sentence).toBeUndefined()
+  const counters = fake.pushed.flatMap(({ files }) => [...files]).findLast(([path]) => path.endsWith('/word-lookup-counters.json'))![1]
+  expect(JSON.parse(counters).wordLookupCounters.find((one: any) => one.word === 'susurrus')).toMatchObject({ count: 1 })
 
   // It can be turned off again.
   await page.keyboard.press('Escape')
@@ -120,4 +122,24 @@ test('says when a word is not found or Wiktionary cannot be reached', async ({ c
   online = true
   await sheet.getByRole('button', { name: 'Try again' }).click()
   await expect(sheet.getByText('has no entry for “Susurrus”')).toBeVisible()
+})
+
+test('Wikipedia is asked only when its button is pressed', async ({ context }) => {
+  const { page } = await read(context, () => ({ status: 404, json: {} }))
+  const asked: string[] = []
+  await context.route('https://*.wikipedia.org/**', route => {
+    asked.push(route.request().url())
+    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, json: {
+      title: 'Susurrus', description: 'album', extract: 'Susurrus is <b>an</b> album.', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Susurrus' } },
+    } })
+  })
+  await select(page)
+  await define(page).click()
+  const sheet = page.getByRole('dialog', { name: '“Susurrus”' })
+  await expect(sheet.getByText('This sends “Susurrus” to wikipedia.org')).toBeVisible()
+  expect(asked).toEqual([])
+  await sheet.getByRole('button', { name: 'Look up in Wikipedia' }).click()
+  await expect(sheet.getByText('Susurrus is <b>an</b> album.')).toBeVisible()
+  await expect(sheet.getByRole('link', { name: /Open on the web/ })).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Susurrus')
+  expect(asked).toEqual(['https://en.wikipedia.org/api/rest_v1/page/summary/Susurrus'])
 })

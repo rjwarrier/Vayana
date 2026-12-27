@@ -1,17 +1,15 @@
 import { useMemo, useState } from 'preact/hooks'
-import { DayParts, Periods, periodStats, summarize, yearInBooks, type Period } from '../library/statistics.ts'
+import { topLookups } from '../library/lookups.ts'
+import { breakdown, DayParts, Periods, periodStats, summarize, yearInBooks, yearReview, type Breakdown, type Period } from '../library/statistics.ts'
 import { text } from '../text.ts'
 import { BookList, useLibrary } from './books.tsx'
-import { Page, Progress, Select } from './parts.tsx'
+import { Page, Progress, Select, weekday } from './parts.tsx'
 import { bookLink } from './router.ts'
 
 const words = text.statistics
 
 const dayAndMonth = (date: Date) => date.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
 const monthAndYear = (date: Date) => date.toLocaleDateString([], { month: 'short', year: 'numeric' })
-/** 4 January 2026 was a Sunday. */
-const weekday = (day: number) => new Date(2026, 0, 4 + day).toLocaleDateString([], { weekday: 'long' })
-
 interface Bar { name: string; short: string; value: number; future?: boolean }
 
 /** The bars are a picture of the table under them, which holds every number. */
@@ -118,17 +116,68 @@ function Time({ period }: { period: Period }) {
   )
 }
 
+/** Tags, authors and words. */
+function Parts({ parts: { tags, authors, topAuthor, series, words: saved } }: { parts: Breakdown }) {
+  const { view } = useLibrary()
+  const looked = topLookups(view.lookups)
+  return (
+    <>
+      {tags.length > 0 && (
+        <section>
+          <h2>{words.tags}</h2>
+          <p class="hint">{words.tagsHint}</p>
+          <table>
+            <thead><tr><th scope="col">{words.tag}</th><th scope="col">{words.books}</th><th scope="col">{words.time}</th></tr></thead>
+            <tbody>{tags.map(({ name, books, seconds }) => (
+              <tr key={name}><td class="long">{name}</td><td>{books.toLocaleString()}</td><td>{text.duration(seconds)}</td></tr>
+            ))}</tbody>
+          </table>
+        </section>
+      )}
+      {authors > 0 && (
+        <section>
+          <h2>{words.authors}</h2>
+          <p>{words.authorCount(authors)}</p>
+          {topAuthor && <p>{words.topAuthor(topAuthor.name, text.duration(topAuthor.seconds))}</p>}
+          {series && <p>{words.series(series.name, series.finished, series.books)}</p>}
+        </section>
+      )}
+      {saved && (
+        <section>
+          <h2>{words.growth}</h2>
+          <p>{words.known(saved.known, view.cards.length)}</p>
+          <div class="charts">
+            <Chart title={words.newWords} column={words.week} unit={words.words} show={value => value.toLocaleString()}
+              bars={saved.weeks.map(({ start, count }) => ({ name: dayAndMonth(start), short: start.toLocaleDateString([], { day: 'numeric', month: 'numeric' }), value: count }))} />
+          </div>
+        </section>
+      )}
+      {looked.length > 0 && (
+        <section>
+          <h2>{text.lookups.title}</h2>
+          <p>{looked.map(({ word, count }) => `${word} (${count.toLocaleString()})`).join(', ')}</p>
+          <p><a href="#/lookups">{text.lookups.seeAll}</a></p>
+        </section>
+      )}
+    </>
+  )
+}
+
 export function StatisticsPage({ period, setPeriod }: { period: Period; setPeriod: (period: Period) => void }) {
   const { view } = useLibrary()
   const [all, setAll] = useState(false)
   const summary = useMemo(() => summarize(view, new Date()), [view])
   const year = useMemo(() => yearInBooks(view, new Date()), [view])
+  const parts = useMemo(() => breakdown(view, new Date()), [view])
+  const hasYear = useMemo(() => yearReview(view, new Date()) !== null, [view])
   const { goalMinutes, yearGoal } = view
   const facts: [string, string | false][] = [
     [words.reading, summary.reading.toLocaleString()],
     [words.averagePercent, summary.reading > 0 && `${summary.averagePercent}%`],
     [words.read, summary.finished.toLocaleString()],
     [words.daysToFinish, summary.daysToFinish !== null && words.count(summary.daysToFinish)],
+    [words.busiestDay, parts.busiestDay !== null && weekday(parts.busiestDay)],
+    [words.finishedLastYear, parts.finishedLastYear > 0 && text.books(parts.finishedLastYear)],
   ]
   return (
     <Page title={words.title}>
@@ -150,6 +199,7 @@ export function StatisticsPage({ period, setPeriod }: { period: Period; setPerio
           <p>{words.yearBooks(year.books.length, yearGoal)}</p>
           {yearGoal > 0 && <Progress fraction={Math.min(year.books.length / yearGoal, 1)} />}
           {year.goal && <p class="hint">{year.goal.left === 0 ? words.reached : words.goalLeft(year.goal.left, year.goal.daysEach)}</p>}
+          {hasYear && <p><a href="#/year">{text.year.open}</a></p>}
         </section>
       </div>
       <section>
@@ -165,6 +215,7 @@ export function StatisticsPage({ period, setPeriod }: { period: Period; setPerio
         <h2>{words.library}</h2>
         <dl class="panel">{facts.map(([name, value]) => value && <><dt>{name}</dt><dd>{value}</dd></>)}</dl>
       </section>
+      <Parts parts={parts} />
       {year.books.length > 0 && (
         <section>
           <h2>{words.finishedIn(year.year)}</h2>

@@ -308,3 +308,14 @@ main.pages { width: 100%; max-width: none; padding: 0; overflow: hidden; }
   .bar h1 { margin: 0; color: transparent; text-overflow: clip; }
   .bar .tool { width: 2.375rem; padding: .5rem; }
 }
+td.long { overflow-wrap: anywhere; }
+.word h2.from { font-size: 1.125rem; }
+.word + .hint { margin-top: 1rem; }
+.looked-up { max-width: 34rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.looked-up li { display: flex; align-items: center; gap: 1rem; padding: .5rem 0; border-bottom: 1px solid var(--panel); }
+.looked-up li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.looked-up .hint { display: block; }
+@media (max-width: 40rem) {
+  th, td { padding-inline-end: .75rem; }
+  td .quiet { padding-inline: .75rem; }
+}

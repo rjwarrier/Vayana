@@ -19,6 +19,7 @@ import { text } from '../text.ts'
 import { AddOfflinePage, AddPage } from './add.tsx'
 import { BookPage } from './book.tsx'
 import { BooksPage, LibraryContext, ShelvesPage, useLibrary, type LibraryTools, type ListState } from './books.tsx'
+import { HighlightsPage } from './highlights.tsx'
 import { HomePage } from './home.tsx'
 import { DeletedPage, UndoneEdits } from './manage.tsx'
 import { NotebookPage, type NotebookState } from './notebook.tsx'
@@ -27,7 +28,8 @@ import { ReaderScreen } from './reader.tsx'
 import { useRoute } from './router.ts'
 import { StatisticsPage } from './statistics.tsx'
 import { syncLog, useSync, type Sync } from './sync.ts'
-import { WordsPage } from './words.tsx'
+import { LookupsPage, WordsPage } from './words.tsx'
+import { YearPage } from './year.tsx'
 
 const ViewKey = 'vayana.view'
 
@@ -55,7 +57,7 @@ const Icons = {
 function Shell({ path, notice, state, children }: {
   path: string; notice: ComponentChildren; state: string; children: ComponentChildren
 }) {
-  const here = ['/', '/statistics', '/words'].includes(path) ? 'home' : /^\/(book|read|deleted|add)/.test(path) ? 'books' : path.slice(1)
+  const here = ['/', '/statistics', '/words', '/lookups', '/highlights', '/year'].includes(path) ? 'home' : /^\/(book|read|deleted|add)/.test(path) ? 'books' : path.slice(1)
   return (
     <>
       <header>
@@ -180,6 +182,9 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
       case '/deleted': return <DeletedPage />
       case '/notebook': return <NotebookPage state={notebook} setState={setNotebook} />
       case '/words': return sends.has('word') ? <WordsPage /> : <HomePage />
+      case '/lookups': return <LookupsPage />
+      case '/highlights': return <HighlightsPage />
+      case '/year': return <YearPage />
       case '/statistics': return <StatisticsPage period={period} setPeriod={setPeriod} />
       default: return <HomePage />
     }

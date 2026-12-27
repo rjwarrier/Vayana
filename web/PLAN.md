@@ -6,7 +6,7 @@ Read [DESIGN.md](DESIGN.md) first. Section numbers below refer to it.
 
 *Updated 27 December 2026, at commit `f37786ac` on the branch `web-version`.*
 
-Phases 0 to 5 are built, except the browser survey (0.8) and the memory limits on phones (5.5). Nothing has been tried with a phone or a real GitHub repository yet, so a normal build only reads. Phase 6 is built too; it came after the commit named above, and was tested in Chromium only.
+Phases 0 to 5 are built, except the browser survey (0.8) and the memory limits on phones (5.5). With a phone and a real GitHub repository, only reading the library and syncing the position, reading time and status have been tried (see the exit check of phase 2), so a normal build only reads. Phase 6 is built too; it came after the commit named above, and was tested in Chromium only.
 
 **Tests at that commit.** All 88 unit tests, the Kindle tests and the 73 browser tests in Chromium pass. A full run in Firefox and WebKit has not finished: an earlier one was cut off partway. Run both again before relying on this commit (`npm run test:browser`).
 
@@ -146,7 +146,7 @@ Goal: the first writes, limited to the files the Kindle already writes.
 - [x] **2.7 Sync state.** Synced, waiting, offline, failed, with a readable log and no secrets in it.
 - [x] **2.8 Kotlin check.** A JVM test that reads web output from `web/tests/golden`. It is `WebGoldenLibraryTest` in `core/sync`, which already had the sample library.
 
-**Exit check on devices.** *Not done yet: it needs a phone and a throwaway repository.*
+**Exit check on devices.** *Partly done.* On 2026-12-27 the user confirmed that the reading position syncs both ways between the web app and an Android phone (steps 1 and 2), with a build that sent only `position`. The user chose to do this with their own library. Of reading time and status, sent by a later build, the user said that it "seems to be working". Steps 3 to 5 are still open.
 
 1. Read on the web; the phone opens at that page.
 2. Read on the phone; the web offers that page.
@@ -214,15 +214,17 @@ Independent tasks. Do only those that are wanted.
 - [x] **6.1 Statistics.** Days, streaks, goals, yearly books. Compare totals with Android.
   *Result:* the rules of `StatisticsViewModel.kt`, `PeriodStats.kt` and `YearInBooks.kt`, tested with the cases of their Kotlin tests. Totals of a real library have not been compared yet. The page is reached from Home. A daily goal of 0 now means no goal, and Kelvi time counts towards the day only if that is chosen, as on Android. Not included: tags, authors, series, looked-up words, highlights to revisit, the year review to share, and storage. Tested in Chromium only.
 - [x] **6.2 Words.** Review cards using the same schedule as `VocabularySchedule.kt`.
-  *Result:* five words at a time, reached from Home, tested with Android's schedule cases. `WebGoldenLibraryTest.kt` reads a reviewed and a new card. Behind the kind `word`. Not included: "I know this word", deleting, export, and counting look-ups (`wordLookupCounters`).
+  *Result:* five words at a time, reached from Home, tested with Android's schedule cases. `WebGoldenLibraryTest.kt` reads a reviewed and a new card. Behind the kind `word`. Added on 2026-12-27: "I know this word", deleting, export for Anki and as Markdown, and the list of looked-up words with their counts (kind `lookup`).
 - [x] **6.3 Dictionary.** Wiktionary; adds one address to `connect-src`, and is off until enabled, because looked-up words leave the browser.
-  *Result:* select one word, then Define. The first time it explains what is sent and asks; Settings can turn it off. The parser passes Android's cases. The browser tests use made-up answers. Not included: Wikipedia and offline dictionaries.
+  *Result:* select one word, then Define. The first time it explains what is sent and asks; Settings can turn it off. The parser passes Android's cases. The browser tests use made-up answers. Added on 2026-12-27: Wikipedia, also for a phrase of up to six words. It is asked only when its button is pressed. Not included: offline dictionaries.
 - [x] **6.4 Read aloud.** Browser voices with the engine's sentence marking.
   *Result:* from the selected words or the top of the page, on into the next chapters, with voice and speed. Voices that send the text to their maker are marked "online" and never used unless chosen. Pausing repeats the sentence, because some phones have no real pause. Time is also counted as `listenedSeconds`. Tested with stand-in voices only: **listen to it with real ones**, on a phone too.
 - [x] **6.5 Recognised text.** Decrypt synced text for scanned PDFs and serve it at `/ocr/`.
   *Result:* the reader's frame answers `/ocr/` itself, so the decrypted text is only in memory. It is kept encrypted for offline use. Tested with files made by `tests/ocr.ts` in Android's format, **not yet with one that Android wrote**.
 - [x] **6.6 Languages.** Import matching translations from `core/resources`.
-  *Result:* `scripts/import-translations.ts` imports 143 texts in eight languages, paired by hand. All other texts stay in English, so another language has to be chosen in Settings. A unit test fails when a text changes on one side.
+  *Result:* `scripts/import-translations.ts` imports 191 texts in eight languages, paired by hand. All other texts stay in English, so another language has to be chosen in Settings. A unit test fails when a text changes on one side.
+- [x] **6.7 What was left out.** Tags, authors, series and vocabulary growth in the statistics; the year in books; highlight review; reading time entered by hand for books read outside the app, and deleting it (kind `log`); changing the kind of such a book.
+  *Result:* tested with the cases of the Kotlin tests where there are any, in Chromium, and `WebGoldenLibraryTest.kt` reads a look-up and a session entered by hand. **Not yet tried with a phone.** When a highlight comes back is kept in the browser only, as Android does not sync it either.
 
 ---
 

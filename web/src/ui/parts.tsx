@@ -68,7 +68,7 @@ type InputProps = Pick<InputHTMLAttributes<HTMLInputElement>,
   'required' | 'pattern' | 'min' | 'max' | 'accept' | 'multiple' | 'onInput' | 'maxLength' | 'defaultValue' | 'autocomplete' | 'autocapitalize' | 'spellcheck'>
 
 interface FieldProps extends InputProps {
-  type?: 'text' | 'password' | 'file' | 'checkbox' | 'number' | 'date'
+  type?: 'text' | 'password' | 'file' | 'checkbox' | 'number' | 'date' | 'time'
   name: string
   label: string
   hint?: string
@@ -176,3 +176,29 @@ export function DisconnectButton({ onDisconnect, waiting }: { onDisconnect: () =
     </>
   )
 }
+
+/** A button that opens a dialog. The dialog gets a way to close itself. */
+export function Opener({ label, name, title, danger, children }: {
+  label: string; name?: string; title: string; danger?: boolean; children: (close: () => void) => ComponentChildren
+}) {
+  const [open, setOpen] = useState(false)
+  const close = () => setOpen(false)
+  return (
+    <>
+      <button type="button" class={danger ? 'danger' : 'quiet'} aria-label={name} onClick={() => setOpen(true)}>{label}</button>
+      {open && <Sheet title={title} onClose={close}>{children(close)}</Sheet>}
+    </>
+  )
+}
+
+/** Lets the user keep [content] as a file. */
+export function saveFile(name: string, type: string, content: string): void {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([content], { type }))
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+}
+
+/** The name of a day that counts from Sunday. 4 January 2026 was one. */
+export const weekday = (day: number) => new Date(2026, 0, 4 + day).toLocaleDateString([], { weekday: 'long' })

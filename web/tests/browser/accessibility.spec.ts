@@ -18,7 +18,11 @@ test.beforeEach(async () => {
   await publish(fake, 'annotations', { annotations: [{
     syncId: 'a', bookSyncId: 'b', type: 'HIGHLIGHT', colorKey: 'yellow', locator: 'epubcfi(/6/2!/4/2/1:0)', selectedText: 'A quiet morning', createdAt: 1, updatedAt: 1,
   }] })
-  await publish(fake, 'reading-sessions', { readingSessions: [{ syncId: 's', bookSyncId: 'b', startedAt: 1, endedAt: 900_001, durationSeconds: 900 }] })
+  const now = Date.now()
+  await publish(fake, 'reading-sessions', { readingSessions: [
+    { syncId: 's', bookSyncId: 'b', startedAt: 1, endedAt: 900_001, durationSeconds: 900 }, { syncId: 't', bookSyncId: 'p', startedAt: now - 900_000, endedAt: now, durationSeconds: 900 },
+  ] })
+  await publish(fake, 'word-lookup-counters', { wordLookupCounters: [{ word: 'quiet', writerOrigin: 'Phone', count: 2, lastLookedUpAt: 5 }] })
 })
 test.afterEach(() => fake.stop())
 
@@ -91,7 +95,7 @@ for (const scheme of ['light', 'dark'] as const) {
     })
     for (const width of [1000, 320]) {
       await page.setViewportSize({ width, height: 700 })
-      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/statistics', '/words', '/settings', '/deleted', '/add', '/add/offline', '/book/p', '/book/none']) {
+      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/statistics', '/year', '/highlights', '/lookups', '/words', '/settings', '/deleted', '/add', '/add/offline', '/book/p', '/book/none']) {
         await page.evaluate(path => { location.hash = path }, path)
         await expect(page.locator('h1')).toBeFocused()
         expect(await faults(page), `${path} at ${width}`).toEqual([])
@@ -100,8 +104,11 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.evaluate(() => { location.hash = '/words' })
     await page.getByRole('button', { name: 'Show the definition' }).click()
     expect(await faults(page), 'a word').toEqual([])
+    await page.getByRole('button', { name: 'Delete word' }).click()
+    expect(await faults(page), 'deleting a word').toEqual([])
+    await page.keyboard.press('Escape')
     const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
-    for (const [path, ...names] of [['/book/b', 'Shelves', 'Edit details', 'Change cover', 'Delete', 'Edit'], ['/book/p', 'Pages and dates'], ['/shelves', 'New shelf', 'Edit Holiday'], ['/notebook', 'Edit']]) {
+    for (const [path, ...names] of [['/book/b', 'Shelves', 'Edit details', 'Change cover', 'Delete', 'Edit'], ['/book/p', 'Pages and dates', 'Add session manually'], ['/shelves', 'New shelf', 'Edit Holiday'], ['/notebook', 'Edit']]) {
       await page.evaluate(path => { location.hash = path! }, path)
       for (const name of names) {
         await press(name)

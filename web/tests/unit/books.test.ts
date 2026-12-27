@@ -10,7 +10,7 @@ const hour = 60 * 60 * 1000
 const book = (changes: Partial<Book> = {}): Book =>
   ({ ...toBook({ syncId: 'sync-1', title: 'Book', format: 'EPUB', createdAt: 1 }), ...changes })
 const view = (books: Book[], changes: Partial<LibraryView> = {}): LibraryView => ({
-  books, deleted: [], readNextLimit: 10, byId: new Map(books.map(one => [one.id, one])), shelves: [], notes: [], sessions: [], cards: [], finishedFrom: 0.98, goalMinutes: 20,
+  books, deleted: [], readNextLimit: 10, byId: new Map(books.map(one => [one.id, one])), shelves: [], notes: [], sessions: [], cards: [], lookups: [], finishedFrom: 0.98, goalMinutes: 20,
   yearGoal: 12, weekStart: 0, countKelvi: false,
   ...changes,
 })

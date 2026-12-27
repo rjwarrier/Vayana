@@ -3,7 +3,7 @@ import type { TargetedSubmitEvent } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { sends } from '../flags.ts'
 import { Colors, type Book, type Note, type NoteType } from '../library/books.ts'
-import { languageOf, wordIn } from '../library/dictionary.ts'
+import { languageOf, phraseIn, wordIn } from '../library/dictionary.ts'
 import { BookFileError, bookFile } from '../library/files.ts'
 import { joinable, makeNote, markPassage } from '../library/notes.ts'
 import { recognizedText, type PageText } from '../library/recognized.ts'
@@ -377,7 +377,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     bookId === book.id && device && Math.abs(endedAt - book.placeAt) < SameSitting)?.device ?? '' : ''
 
   const close = () => setSheet(null)
-  const selectedWord = passage && wordIn(passage.selectedText)
+  const selectedWord = passage && (wordIn(passage.selectedText) ?? phraseIn(passage.selectedText))
   const shownNote = sheet?.kind === 'note' && notes.find(({ id }) => id === sheet.id)
   const style = { '--page': colors.background, '--ink': colors.ink, colorScheme: colors.dark ? 'dark' : 'light' }
   const tool = (icon: keyof typeof Icons, label: string, onClick: () => void) => (
