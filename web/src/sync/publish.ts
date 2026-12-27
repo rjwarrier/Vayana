@@ -2,7 +2,7 @@
 import { applyChanges, Draft, identity, type Change } from './draft.ts'
 import { GitHubError, type GitHub } from './github.ts'
 import { ManifestPath, pull, type OnStep, type Pulled, type SliceCache } from './pull.ts'
-import { isRecord, parseManifest, SliceKinds, type JsonRecord } from './snapshot.ts'
+import { isRecord, parseManifest, SliceKinds, type JsonRecord, type Manifest } from './snapshot.ts'
 import { MaxSliceBytes } from './zip.ts'
 
 const Attempts = 3
@@ -28,7 +28,11 @@ export class PublishError extends Error {
  * The library with [changes] in it, once the branch has them. When this throws, they may or may not have arrived:
  * keep them and call this again. A change that is there already, or came too late, is not written a second time.
  */
-export async function publish(github: GitHub, cache: SliceCache, changes: readonly Change[], deviceName: string, now = Date.now, onStep: OnStep = () => undefined): Promise<Pulled> {
+export async function publish(
+  github: GitHub, cache: SliceCache, changes: readonly Change[], deviceName: string, now = Date.now, onStep: OnStep = () => undefined,
+  /** Uploads the files of these changes, and gives the changes that name them. */
+  upload?: (missing: readonly Change[]) => Promise<ReadonlyMap<Change, Change>>,
+): Promise<Pulled> {
   let unknown: unknown
   for (let attempt = 0; attempt < Attempts; attempt++) {
     const pulled = (await pull(github, cache, null, onStep))!
@@ -38,9 +42,16 @@ export async function publish(github: GitHub, cache: SliceCache, changes: readon
     applyChanges(draft, changes)
     if (draft.clockIsWrong) throw new PublishError('clock')
     if (draft.touched.size === 0) return pulled
+    if (draft.missing.size) {
+      if (!upload) throw new PublishError('expired')
+      const uploaded = await upload([...draft.missing])
+      changes = changes.map(change => uploaded.get(change) ?? change)
+      attempt-- // That can take many minutes, so the library is read again.
+      continue
+    }
 
     onStep({ stage: 'send', done: 0, total: 2 })
-    const files = write(pulled, draft, deviceName, now())
+    const files = write(pulled.manifest, draft, deviceName, now())
     check(pulled, draft, files)
     const commit = await github.commit(pulled.commit, files, `Sync ${deviceName}`, draft.blobs)
     onStep({ stage: 'send', done: 1, total: 2 })
@@ -66,7 +77,7 @@ export async function publish(github: GitHub, cache: SliceCache, changes: readon
 }
 
 /** The changed slices, in a folder of their own, and the index that points to them. */
-function write({ manifest: { document } }: Pulled, draft: Draft, deviceLabel: string, now: number): Map<string, string> {
+export function write({ document }: Manifest, draft: Draft, deviceLabel: string, now: number): Map<string, string> {
   const slices = { ...document.slices as JsonRecord }
   const newest = Math.max(...Object.values(slices).map(path => Number(/\/(\d+)\//.exec(String(path))?.[1] ?? 0)))
   const exportedAt = Math.max(now, newest + 1)

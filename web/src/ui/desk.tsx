@@ -8,7 +8,7 @@ import { dueHighlights, reviewable, savedReviews } from '../library/highlights.t
 import { dueCards } from '../library/words.ts'
 import { text } from '../text.ts'
 import { Chosen, planText } from './book.tsx'
-import { BookList, Cover, FileState, useLibrary } from './books.tsx'
+import { BookList, Cover, FileState, NoBooks, useLibrary } from './books.tsx'
 import { LogSession } from './log.tsx'
 import { clock, Icon, Opener, Page, Progress, Search, Sheet, useMedia } from './parts.tsx'
 import { bookLink, readLink } from './router.ts'
@@ -288,7 +288,7 @@ export function DeskPage() {
   const close = () => setOpen(null)
   const { current, next, suggestions } = useMemo(() => desk(view), [view])
   const added = useMemo(() => recentlyAdded(view, 12), [view])
-  if (view.books.length === 0) return <Page title={text.nav.desk}><p>{text.home.empty}</p></Page>
+  if (view.books.length === 0) return <Page title={text.nav.desk}><p><NoBooks /></p></Page>
   const today = view.desk.today && <Today />
   const books = <Current books={current} onOpen={(book, sheet) => setOpen({ book, sheet })} />
   const reading = view.desk.next && <Next next={next} suggestions={suggestions} />

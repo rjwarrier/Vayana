@@ -65,17 +65,17 @@ function SaveFile({ book }: { book: Book }) {
 }
 
 function OpenBook({ book }: { book: Book }) {
-  const { kept, keep, unkeep } = useLibrary()
+  const { session, kept, keep, unkeep } = useLibrary()
   const { busy, problem, run } = useWork()
   const here = Boolean(kept?.has(book.file!.id))
   return (
     <>
       <div class="actions">
         <a class="button" href={readLink(book.id)}>{words.read}</a>
-        <button type="button" class="quiet" disabled={busy}
-          onClick={() => void run(() => here ? unkeep([book.file!.id]) : keep(book))}>{here ? words.unkeep : words.keep}</button>
+        {!session.local && <button type="button" class="quiet" disabled={busy}
+          onClick={() => void run(() => here ? unkeep([book.file!.id]) : keep(book))}>{here ? words.unkeep : words.keep}</button>}
       </div>
-      <Status>{busy ? words.keeping : here && words.kept}</Status>
+      <Status>{busy ? words.keeping : here && !session.local && words.kept}</Status>
       <Problem error={problem} />
     </>
   )

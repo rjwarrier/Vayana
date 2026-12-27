@@ -482,7 +482,7 @@ test('page turns slide only while the app is animated, and all choices go with t
   await to(page, '/settings/connection')
   await press(page, 'Disconnect')
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click()
-  await expect(page.getByText('Setup file from Android')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start without sync' })).toBeVisible()
   await expect(page.locator('html')).not.toHaveAttribute('data-theme')
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'full')
 })

@@ -25,7 +25,8 @@ export function Steps({ progress }: { progress: Progress }) {
         {Stages.map((stage, index) => {
           const now = state === 'done' || index < at ? 'done' : index > at ? 'waiting' : state === 'failed' ? 'failed' : 'running'
           const detail = stage === 'send' && now === 'done' ? sent ? text.log.sent(sent) : words.nothing
-            : now === 'running' && stage === 'read' && step.total ? words.part(step.done!, step.total) : words.states[now]
+            : now === 'running' && stage === 'read' && step.total ? words.part(step.done!, step.total)
+            : now === 'running' && step.files ? words.files(step.done! + 1, step.total!) : words.states[now]
           return (
             <li key={stage} class={now}>
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">

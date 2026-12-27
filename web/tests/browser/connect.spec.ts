@@ -23,11 +23,18 @@ const open = async (context: BrowserContext) => {
   await page.goto(address)
   return page
 }
+/** From the first screen to the form. */
+const toForm = async (page: Page) => {
+  await button(page, 'Connect my library').click()
+  await expect(heading(page, 'Connect your library')).toBeFocused()
+}
 async function byFile(page: Page, words = passphrase) {
+  await toForm(page)
   await page.getByLabel('Setup file from Android').setInputFiles(setupFile)
   await page.getByLabel('Sync passphrase').fill(words)
 }
 async function byHand(page: Page, changes: Record<string, string> = {}) {
+  await toForm(page)
   await page.getByLabel('By hand').check()
   const fields = {
     'GitHub owner': 'reader', Repository: 'library', Branch: 'main', 'GitHub token': 'golden-token-not-real',
@@ -63,7 +70,7 @@ const stored = (page: Page) => page.evaluate(async () => {
 
 test('connects with a setup file, locks on reload and unlocks', async ({ context }) => {
   const page = await open(context)
-  await expect(heading(page, 'Connect your library')).toBeFocused()
+  await expect(heading(page, 'Welcome to Vayana')).toBeFocused()
   await connected(page)
   await expect(heading(page, 'Desk')).toBeFocused()
   await settings(page)
@@ -123,7 +130,7 @@ test('disconnecting asks first, then removes everything in every tab', async ({ 
   await button(page, 'Disconnect').click()
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click()
   await expect(page.getByText('delete it on GitHub too')).toBeVisible()
-  await expect(heading(other, 'Connect your library')).toBeVisible()
+  await expect(heading(other, 'Welcome to Vayana')).toBeVisible()
   expect(await stored(page)).toBe('[[],{},{},""]')
 })
 

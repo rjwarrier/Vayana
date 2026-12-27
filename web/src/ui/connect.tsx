@@ -14,7 +14,7 @@ import { Steps } from './syncing.tsx'
 const words = text.connect
 
 /** Such as "Web on Windows": only a suggestion, so a wrong guess does no harm. */
-function suggestedName(): string {
+export function suggestedName(): string {
   const system = /iPhone|iPad|Android|Windows|Mac|Linux/.exec(navigator.userAgent)?.[0]
   return system ? `Web on ${system}` : 'Web'
 }
@@ -43,9 +43,49 @@ const Token = ({ optional }: { optional: boolean }) => (
   </Field>
 )
 
-export function ConnectScreen({ store, api, note, onConnected }: {
-  store: Store; api?: string; note?: string; onConnected: (session: Session, library: Library) => void
-}) {
+type OnConnected = (session: Session, library: Library) => void
+
+const Note = ({ children }: { children?: string }) => children ? (
+  <p class="note" role="status">
+    {children} <NewTabLink href="https://github.com/settings/personal-access-tokens">{text.disconnect.tokens}</NewTabLink>
+  </p>
+) : null
+
+/** The first screen: nobody has to have an account to read a book. */
+export function WelcomeScreen({ note, onStart, onConnect }: { note?: string; onStart: () => Promise<void>; onConnect: () => void }) {
+  const own = text.welcome
+  const { busy, problem, run } = useWork()
+  return (
+    <Screen title={own.title}>
+      <Note>{note}</Note>
+      <p>{own.intro}</p>
+      <div class="ways">
+        <section class="panel">
+          <h2>{own.here}</h2>
+          <p class="hint">{own.hereHint}</p>
+          <button type="button" disabled={busy} onClick={() => void run(onStart)}>{own.start}</button>
+        </section>
+        <section class="panel">
+          <h2>{own.synced}</h2>
+          <p class="hint">{own.syncedHint}</p>
+          <button type="button" class="quiet" onClick={onConnect}>{own.connect}</button>
+        </section>
+      </div>
+      <Problem error={problem} />
+    </Screen>
+  )
+}
+
+export const ConnectScreen = ({ note, onBack, ...form }: { store: Store; api?: string; note?: string; onBack: (() => void) | null; onConnected: OnConnected }) => (
+  <Screen title={words.title}>
+    {onBack && <p><button type="button" class="quiet small" onClick={onBack}>{text.nav.back}</button></p>}
+    <Note>{note}</Note>
+    <p>{words.intro} {sends.size === 0 && words.onlyReads}</p>
+    <ConnectForm {...form} />
+  </Screen>
+)
+
+export function ConnectForm({ store, api, onConnected }: { store: Store; api?: string; onConnected: OnConnected }) {
   const [byFile, setByFile] = useState(true)
   const { busy, problem, form, run } = useWork(fieldFor)
   const progress = useMemo(() => new Progress(), [])
@@ -70,49 +110,41 @@ export function ConnectScreen({ store, api, note, onConnected }: {
   }
 
   return (
-    <Screen title={words.title}>
-      {note && (
-        <p class="note" role="status">
-          {note} <NewTabLink href="https://github.com/settings/personal-access-tokens">{text.disconnect.tokens}</NewTabLink>
-        </p>
-      )}
-      <p>{words.intro} {sends.size === 0 && words.onlyReads}</p>
-      <form ref={form} onSubmit={submit}>
-        <fieldset class="choice" disabled={busy}>
-          <legend>{words.method}</legend>
-          {[true, false].map(option => (
-            <label key={String(option)}>
-              <input type="radio" name="method" checked={byFile === option} onChange={() => setByFile(option)} />
-              {option ? words.byFile : words.byHand}
-            </label>
-          ))}
-        </fieldset>
-        <fieldset disabled={busy}>
-          {byFile ? <Field key="file" name="file" type="file" label={words.file} hint={words.fileHint} required /> : (
-            <>
-              <Field name="owner" label={words.owner} hint={words.ownerHint} pattern="[A-Za-z0-9_\-]{1,100}" required
-                autocomplete="off" autocapitalize="none" spellcheck={false} />
-              <Field name="repository" label={words.repository} hint={words.repositoryHint}
-                pattern="[A-Za-z0-9_.\-]{1,100}" required autocomplete="off" autocapitalize="none" spellcheck={false} />
-              <Field name="branch" label={words.branch} hint={words.branchHint} pattern="[A-Za-z0-9_.\/\-]{1,255}"
-                defaultValue="main" required autocomplete="off" autocapitalize="none" spellcheck={false} />
-              <Token optional={false} />
-            </>
-          )}
-          <Passphrase hint={words.passphraseHint} />
-          {byFile && <Token optional />}
-          <Field name="deviceName" label={words.deviceName} defaultValue={suggestedName()} maxLength={120} required />
-          <KeepUnlocked />
-        </fieldset>
-        <Problem error={problem} />
-        <div class="actions">
-          <button type="submit" disabled={busy}>{words.submit}</button>
-          {isPublic && <button type="submit" class="danger" name="public">{words.publicAnyway}</button>}
-        </div>
-        <Status>{busy && words.busy}</Status>
-        {busy && <Steps progress={progress} />}
-      </form>
-    </Screen>
+    <form ref={form} onSubmit={submit}>
+      <fieldset class="choice" disabled={busy}>
+        <legend>{words.method}</legend>
+        {[true, false].map(option => (
+          <label key={String(option)}>
+            <input type="radio" name="method" checked={byFile === option} onChange={() => setByFile(option)} />
+            {option ? words.byFile : words.byHand}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset disabled={busy}>
+        {byFile ? <Field key="file" name="file" type="file" label={words.file} hint={words.fileHint} required /> : (
+          <>
+            <Field name="owner" label={words.owner} hint={words.ownerHint} pattern="[A-Za-z0-9_\-]{1,100}" required
+              autocomplete="off" autocapitalize="none" spellcheck={false} />
+            <Field name="repository" label={words.repository} hint={words.repositoryHint}
+              pattern="[A-Za-z0-9_.\-]{1,100}" required autocomplete="off" autocapitalize="none" spellcheck={false} />
+            <Field name="branch" label={words.branch} hint={words.branchHint} pattern="[A-Za-z0-9_.\/\-]{1,255}"
+              defaultValue="main" required autocomplete="off" autocapitalize="none" spellcheck={false} />
+            <Token optional={false} />
+          </>
+        )}
+        <Passphrase hint={words.passphraseHint} />
+        {byFile && <Token optional />}
+        <Field name="deviceName" label={words.deviceName} defaultValue={suggestedName()} maxLength={120} required />
+        <KeepUnlocked />
+      </fieldset>
+      <Problem error={problem} />
+      <div class="actions">
+        <button type="submit" disabled={busy}>{words.submit}</button>
+        {isPublic && <button type="submit" class="danger" name="public">{words.publicAnyway}</button>}
+      </div>
+      <Status>{busy && words.busy}</Status>
+      {busy && <Steps progress={progress} />}
+    </form>
   )
 }
 

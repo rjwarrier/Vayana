@@ -45,6 +45,7 @@ async function stop() {
 async function connect(): Promise<Page> {
   const page = await context.newPage()
   await page.goto(address)
+  await page.getByRole('button', { name: 'Connect my library' }).click()
   await page.getByLabel('Setup file from Android').setInputFiles(setupFile)
   await page.getByLabel('Sync passphrase').fill(passphrase)
   await page.getByLabel('Keep this browser unlocked').check()

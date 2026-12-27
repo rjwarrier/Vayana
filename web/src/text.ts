@@ -20,6 +20,23 @@ export const text = {
     unknown: 'Something went wrong.',
     tryAgainAt: (time: string) => `Try again after ${time}.`,
   },
+  welcome: {
+    title: 'Welcome to Vayana',
+    intro: 'Read EPUB and PDF books in your browser, with highlights, notes and reading statistics.',
+    here: 'Just start reading',
+    hereHint: 'No account is needed. Your books stay in this browser. You can set up sync later in Settings and take everything along.',
+    start: 'Start without sync',
+    synced: 'I have a Vayana library',
+    syncedHint: 'Connect the private GitHub repository that your Android app syncs to.',
+    connect: 'Connect my library',
+  },
+  local: {
+    title: 'Sync', only: 'Only in this browser', setUp: 'Set up sync',
+    body: 'Your books, notes and reading time are only in this browser. If you clear its site data, they are gone.',
+    safari: 'Safari can also remove them after a week without a visit, unless Vayana is on your Home Screen or in the Dock.',
+    setUpHint: 'Connect the private GitHub repository that your Android app syncs to. Everything you have here is added to that library. A book that is already there keeps its notes and reading time, and gets the ones from here too.',
+    deletedHint: 'Books in Recently deleted stay behind.',
+  },
   connect: {
     title: 'Connect your library',
     intro: 'Vayana Web reads the library that the Android app syncs to your own private GitHub repository.',
@@ -80,7 +97,7 @@ export const text = {
     minutes: (minutes: number, goal: number) => goal > 0 ? `${minutes} of ${goal} minutes read` : minutes === 1 ? '1 minute read' : `${minutes} minutes read`,
     next: 'Read next',
     added: 'Recently added',
-    empty: 'No books here yet. Add some in the Android app and sync it.',
+    empty: 'No books here yet. Add some in the Android app and sync it.', none: 'No books here yet.',
   },
   desk: {
     minutes: (minutes: number) => `${minutes} min read`,
@@ -496,6 +513,7 @@ export const text = {
     stages: { prepare: 'Prepare', read: 'Read cloud library', send: 'Send your changes', save: 'Keep it in this browser' },
     states: { waiting: 'Waiting', running: 'Running', done: 'Done', failed: 'Failed' },
     part: (done: number, total: number) => `${done.toLocaleString()} of ${total.toLocaleString()}`,
+    files: (at: number, total: number) => `Uploading ${at.toLocaleString()} of ${total.toLocaleString()}`,
     hide: 'Hide', hideHint: 'The sync goes on when you hide this.',
   },
   autoSync: {

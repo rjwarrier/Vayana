@@ -1,5 +1,5 @@
 /** The file of a book: from this browser if it was opened before, else from GitHub. */
-import { assetPath, decryptAsset, EnvelopeOverhead, MaxAssetBytes } from '../crypto/envelope.ts'
+import { assetPath, decryptAsset, EnvelopeOverhead, isEnvelope, MaxAssetBytes } from '../crypto/envelope.ts'
 import { keepPdfCode } from '../offline.ts'
 import type { Store } from '../store/db.ts'
 import type { Session } from '../sync/connection.ts'
@@ -23,7 +23,7 @@ export async function bookFile(
   const path = assetPath(asset)
   const saved = await store.file(asset.id)
   const envelope = saved ?? await github.file(path, commit, asset.sizeBytes + EnvelopeOverhead)
-  const bytes = await decryptAsset(envelope, asset, passphrase)
+  const bytes = isEnvelope(envelope) ? await decryptAsset(envelope, asset, passphrase!) : envelope
   // The engine goes by the content, and would show other kinds of book without making them safe first.
   const type = startsWith(bytes, 'PK\x03\x04') ? 'application/epub+zip' : startsWith(bytes, '%PDF-') ? 'application/pdf' : null
   if (!type) throw new BookFileError()

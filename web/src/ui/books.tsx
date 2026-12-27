@@ -86,6 +86,8 @@ export function StatusLine({ book }: { book: Book }) {
   )
 }
 
+export const NoBooks = () => sends.has('book') ? <>{text.home.none} <a href="#/add">{text.add.title}</a></> : <>{text.home.empty}</>
+
 const Clouds = {
   onDevice: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8 12.5l2.75 2.75L16 9.5',
   inCloud: 'M7 19a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.6 1A4 4 0 0 1 18 19M12 11v7M9 15.25l3 3 3-3',
@@ -93,8 +95,8 @@ const Clouds = {
 
 /** Whether the file is here or has to be downloaded first. Android only marks the latter, as most of its books are there. */
 export function FileState({ book, small }: { book: Book; /** Without its words on the screen. */ small?: boolean }) {
-  const { kept } = useLibrary()
-  if (!kept || !canOpen(book)) return null
+  const { kept, session } = useLibrary()
+  if (!kept || session.local || !canOpen(book)) return null
   const where = kept.has(book.file!.id) ? 'onDevice' : 'inCloud'
   const label = text.bookList[where]
   return <span class={`state file-state ${where}`} title={small ? label : undefined}><Icon path={Clouds[where]} /><span class={small ? 'unseen' : undefined}>{label}</span></span>
@@ -199,7 +201,7 @@ export function BooksPage({ list: { selection, asList, folders, shown }, open, s
         </div>
       </details>
       <div class="section-head count">
-        <p class="hint" role="status">{books.length ? text.books(books.length) : view.books.length ? words.none : text.home.empty}</p>
+        <p class="hint" role="status">{books.length ? text.books(books.length) : view.books.length ? words.none : <NoBooks />}</p>
         {narrowed && (
           <button type="button" class="quiet" onClick={() => select({ ...everything, sort, descending })}>{words.clear}</button>
         )}

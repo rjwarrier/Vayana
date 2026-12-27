@@ -22,7 +22,7 @@ export interface Pulled {
 }
 
 /** What a sync is doing, for who watches it. [done] of [total] files or requests. */
-export interface Step { stage: 'prepare' | 'read' | 'send' | 'save'; done?: number; total?: number }
+export interface Step { stage: 'prepare' | 'read' | 'send' | 'save'; done?: number; total?: number; /** What is counted are books and covers. */ files?: boolean }
 export type OnStep = (step: Step) => void
 
 const decode = (bytes: BufferSource) => new TextDecoder('utf-8', { fatal: true }).decode(bytes)

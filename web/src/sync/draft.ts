@@ -5,7 +5,7 @@
 import { detailIn, finishThreshold, type DetailField } from '../library/books.ts'
 import { lookupGrave } from '../library/lookups.ts'
 import { offlineFields, OfflineFormats, withFormat, type OfflineState } from '../library/offline.ts'
-import type { AssetReference } from '../crypto/envelope.ts'
+import { assetPath, type AssetReference } from '../crypto/envelope.ts'
 import { resetMark, settleBook } from './graves.ts'
 import { overlayProgress, progressStamp, readNextStamp } from './overlay.ts'
 import { SliceKinds, isRecord, type JsonRecord, type Manifest, type Parts } from './snapshot.ts'
@@ -28,7 +28,7 @@ export type Change =
   /** A new shelf, or a new name for one. Null deletes it. */
   | { kind: 'shelf'; at: number; shelf: string; name: string | null }
   | { kind: 'shelfBook'; at: number; shelf: string; book: string; on: boolean }
-  /** A new book. [blobs]: its files, which are on GitHub already, by the path that a commit gives them. */
+  /** A new book. [blobs]: its files, by the path that a commit gives them. Those not named there are not on GitHub yet. */
   | { kind: 'book'; at: number; book: string; record: JsonRecord; blobs: Blobs }
   | { kind: 'cover'; at: number; book: string; asset: AssetReference & { uploadedAt: number }; blobs: Blobs }
   /** Pages, dates and loan of a book that is read outside the app, and what kind of book it is if that changed. */
@@ -57,6 +57,11 @@ export function keyOf(change: Change): string {
   }
 }
 
+/** The files that a change puts in the library. */
+export const filesOf = (change: Change): (AssetReference & { uploadedAt?: number })[] =>
+  change.kind === 'cover' ? [change.asset]
+    : change.kind === 'book' ? [change.record.fileAsset, change.record.coverAsset].filter(isRecord) as unknown as AssetReference[] : []
+
 const StartedSeconds = 300
 /** How far another device's clock may be ahead before nothing is sent any more. */
 const ClockTolerance = 5 * 60_000
@@ -82,6 +87,10 @@ export class Draft {
   readonly touched = new Map<string, Set<string>>()
   /** Uploaded files that the changes put in the library, by path. */
   readonly blobs = new Map<string, string>()
+  /** Changes whose files have to be uploaded before they can be sent. */
+  readonly missing = new Set<Change>()
+  /** New books that turned out to be there already, and which ones they are. */
+  readonly same = new Map<string, string>()
   /** Another device's clock is so far ahead that nothing written here could count as newer. */
   clockIsWrong = false
   private readonly parts: Parts
@@ -136,6 +145,8 @@ export class Draft {
   /** A duplicate import was joined with another book: its id then stands for the one with that file. */
   bookId(id: string): string {
     if (this.find('books', id)) return id
+    const same = this.same.get(id)
+    if (same) return same
     const hash = this.find('bookAliases', id)?.fileHash
     if (!hash) return id
     const target = this.withFile(hash)
@@ -381,26 +392,31 @@ function applyShelfBook(draft: Draft, { at, shelf, book: id, on }: Of<'shelfBook
   }
 }
 
-const setBlobs = (draft: Draft, blobs: Record<string, string>) => {
-  for (const [path, sha] of Object.entries(blobs)) draft.blobs.set(path, sha)
+const setBlobs = (draft: Draft, change: Of<'book' | 'cover'>) => {
+  if (filesOf(change).some(file => !change.blobs[assetPath(file)])) draft.missing.add(change)
+  for (const [path, sha] of Object.entries(change.blobs)) draft.blobs.set(path, sha)
 }
 
-/** Not when it was sent before, or when another device added the same file in the meantime. */
-function applyBook(draft: Draft, { record, blobs }: Of<'book'>): void {
-  if (draft.find('books', String(record.syncId)) || draft.withFile(record.fileHash)) return
+/** Not when it was sent before. If another device added the same file, what was done with this book counts for that one. */
+function applyBook(draft: Draft, change: Of<'book'>): void {
+  const { book: id, record } = change
+  if (draft.find('books', id)) return
+  const same = draft.withFile(record.fileHash)
+  if (same) return void draft.same.set(id, String(same.syncId))
   draft.put('books', record)
-  setBlobs(draft, blobs)
+  setBlobs(draft, change)
 }
 
 /** What updateCover of BookRepositoryImpl.kt does. A phone takes any cover that is not the one it has. */
-function applyCover(draft: Draft, { at, book: id, asset, blobs }: Of<'cover'>): void {
+function applyCover(draft: Draft, change: Of<'cover'>): void {
+  const { at, book: id, asset } = change
   const book = draft.find('books', draft.bookId(id))
   if (!book || book.isDeleted === true) return
   const old = isRecord(book.coverAsset) ? time(book.coverAsset.uploadedAt) : 0
   draft.checkClock(old)
   if (at <= old) return
   draft.put('books', { ...book, coverAsset: asset, coverAvailableLocally: true, updatedAt: Math.max(at, time(book.updatedAt)) })
-  setBlobs(draft, blobs)
+  setBlobs(draft, change)
 }
 
 const isOfflineRecord = (book: JsonRecord) => OfflineFormats.some(format => format === book.format)
@@ -431,7 +447,7 @@ function applyWord(draft: Draft, { at, record, deleted }: Of<'word'>): void {
   // Saved on two devices: the card that is there already keeps its reviews.
   const word = String(record.word).toLowerCase()
   if (!old && draft.list('vocabularyCards').some(card => isRecord(card) && String(card.word).toLowerCase() === word)) return
-  draft.put('vocabularyCards', defined({ ...old, ...record }))
+  draft.put('vocabularyCards', defined({ ...old, ...record, ...record.bookSyncId ? { bookSyncId: draft.bookId(String(record.bookSyncId)) } : {} }))
 }
 
 /** The rules of mergeCloudCounter and removeWord in WordLookupStatRepositoryImpl.kt: a count only ever grows. */

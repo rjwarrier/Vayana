@@ -59,6 +59,7 @@ Not tested yet: Safari on a Mac or iPhone, Chrome on Android, a real private rep
 - Manage the library: search, sort, filter, shelves, tags, metadata, ratings, status, Read next, delete and restore.
 - Add new EPUB and PDF books from the computer.
 - Never lose or damage data written by another client.
+- Be of use without an account: start with books from the computer, and set up sync later (5.1).
 
 ### Not goals
 
@@ -187,7 +188,7 @@ Both forms also ask for a device name, such as "Web on Windows". If `vayana/snap
 
 A setup file proves the passphrase by opening with it. A passphrase typed by hand proves nothing, so before connecting the app decrypts the smallest book or cover in the library, trying up to three in case one is damaged. A library without any files cannot be checked this way.
 
-Connecting is all or nothing: the connection is saved only after every check passes and the library has arrived. After a failure the storage is emptied.
+Connecting is all or nothing: the connection and the library are stored in one transaction, after every check has passed and all of it has arrived. A failure leaves the storage as it was.
 
 A public repository is refused until the user has read that strangers can see its titles, highlights, notes and reading history.
 
@@ -260,7 +261,7 @@ IndexedDB database `vayana`:
 | --- | --- | --- |
 | `meta` | name | Repository identity, device name, encrypted token, the last commit with its ETag and library index, and recent edits to titles and the like |
 | `documents` | repository path | Slice files as unzipped text. Paths are immutable, so a cached one is never stale |
-| `files` | asset id | Downloaded books, **still encrypted**, exactly as fetched |
+| `files` | asset id | Downloaded books, **still encrypted**, exactly as fetched. Books and covers added without sync as they are |
 | `outbox` | repository and what it changes | User actions not yet confirmed in a commit, reading time in progress among them. A newer change to the same thing replaces the older one |
 | `covers` | asset id | Decrypted covers, as JPEGs of at most 480 pixels high |
 | `pageCounts` | file hash and layout | Saved for `bridge.js`, so page numbers appear at once |
@@ -283,6 +284,24 @@ Rules:
 - An outbox entry is removed only after the branch update succeeds, or after the merge finds the cloud already has something newer.
 - Ask for persistent storage when the user first downloads a book for offline use, not on load.
 - Safari can delete site data after about seven days of browser use without a visit, unless the app is added to the home screen or Dock. Books and lists come back from GitHub. **Unsent changes would be lost**, so show a clear "not synced yet" state and suggest installing the app on Safari.
+
+### 5.1 Without sync
+
+The first screen offers to start without a repository. The storage then belongs to `local` in place of a repository, and the library is an index and slices of the same form as on GitHub. Where a synced library publishes its outbox, this one applies it to its own slices (`saveLocally` in `local.ts`), with the same patches at the same pace, so a book is finished, joined or deleted by the same rules. Nothing asks the network for anything.
+
+This is the only copy of these books. So a book and its file are stored in one transaction, a file is only removed in the transaction that saves a library without it, and the browser is asked to keep the storage. The settings say that clearing site data deletes everything, and in Safari that a week without a visit can.
+
+**Setting up sync later** (`connect` in `connection.ts`):
+
+1. All checks of 4.2 and the download happen first, in memory.
+2. The library here is turned into changes to the one there (`carry`), and both are stored with the connection in one transaction. If another tab changed something meanwhile, it is done again.
+3. The next sync publishes those changes. Files that the commit needs are encrypted and uploaded first, one by one, and each is stored as uploaded at once, so an interrupted upload goes on where it was.
+
+A book whose file is there already is not added. Its reading time, notes and shelves go to the book that is there, and its place too if that is further on. Shelves with the same name become one. Books in Recently deleted stay behind, so nothing that was thrown away here is deleted or uploaded there.
+
+A file that a waiting change names is never removed from the browser (`waitingFiles` in `db.ts`).
+
+An empty repository still needs its first full sync from Android (4.2).
 
 ## 6. Sync protocol
 
@@ -530,9 +549,9 @@ Status labels follow `Book.kt` (`hasStartedReading`, `isFinishedNow`, `isBeingRe
 4. Encrypt the file and cover with new asset ids, and upload them with `POST /git/blobs`. No commit names them yet, so no device sees them, and stopping here leaves nothing behind.
 5. Put the new book in the outbox with the names GitHub gave the files. Then in **one commit**: both assets, the new `books` record, and the manifest. Either the book is there with its file, or nothing changed.
 
-GitHub clears away uploaded files that no commit names, and does not say when. A book or cover that has waited more than seven days is therefore given up, and the user is told to add it again. Otherwise it could make every later sync fail.
+GitHub clears away uploaded files that no commit names, and does not say when. A book or cover that was uploaded more than seven days ago is therefore uploaded once more if its files are still in the browser, or else given up, and the user is told to add it again. Otherwise it could make every later sync fail.
 
-If another device added the same file in the meantime, the web app adds nothing. If a phone adds it before it syncs, Android joins the two under the record it has (`mergeCloudBookLocked`).
+If another device added the same file in the meantime, the web app adds nothing, and what was done with the book counts for the one that is there. If a phone adds it before it syncs, Android joins the two under the record it has (`mergeCloudBookLocked`).
 
 The new record needs `fileHash` equal to `fileAsset.sha256`, and positive `createdAt` and `updatedAt`. Fields without a value are left out, which every client reads as null. A test checks that it has no field that Android's own exporter does not write, and `WebGoldenLibraryTest.kt` that Android reads it as meant.
 

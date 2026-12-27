@@ -5,7 +5,7 @@
  */
 import type { Bytes } from '../bytes.ts'
 import type { FontFile } from '../fonts.ts'
-import { keyOf, type Change } from '../sync/draft.ts'
+import { filesOf, keyOf, type Change } from '../sync/draft.ts'
 
 const Version = 4 // 1: meta, documents, files. 2: covers. 3: outbox. 4: fonts
 const OfRepository = ['meta', 'documents', 'files', 'covers', 'outbox'] as const
@@ -50,6 +50,18 @@ async function forget(outbox: IDBObjectStore, gone: readonly Waiting[]): Promise
   }
 }
 
+type Stored = (name: StoreName) => IDBObjectStore
+/** The files that waiting changes are about. For some of them this is the only copy there is. */
+const waitingFiles = async (store: Stored) =>
+  new Set((await result<Waiting[]>(store('outbox').getAll())).flatMap(({ change }) => filesOf(change).map(({ id }) => id)))
+
+async function removeOthers(store: Stored, files: ReadonlySet<string>, covers: ReadonlySet<string>): Promise<void> {
+  const needed = await waitingFiles(store)
+  for (const [name, wanted] of [['files', files], ['covers', covers]] as const) {
+    for (const id of await result(store(name).getAllKeys())) if (!wanted.has(id as string) && !needed.has(id as string)) store(name).delete(id)
+  }
+}
+
 export class Store {
   private readonly db: IDBDatabase
 
@@ -74,6 +86,35 @@ export class Store {
       if (await result(store('meta').get('repository')) === repository) return
       for (const name of OfRepository) store(name).clear()
       store('meta').put(repository, 'repository')
+    })
+  }
+
+  /** Which one that is. Null when nothing is kept yet. */
+  repository(): Promise<string | null> {
+    return this.run(['meta'], 'readonly', async store => await result(store('meta').get('repository')) ?? null)
+  }
+
+  /**
+   * Makes this the storage of [repository], with its library, all in one step. With [moved] the library that was only here
+   * goes with it: its books stay, and its content waits as changes. False, and nothing done, if it changed since it was [seen].
+   */
+  async connect(
+    repository: string, connection: SavedConnection, saved: SavedLibrary, moved: { seen: SavedHead | null; waiting: readonly Waiting[]; changes: readonly Change[] } | null,
+  ): Promise<boolean> {
+    return this.run(OfRepository, 'readwrite', async store => {
+      if (moved) {
+        const [head, waiting]: [SavedHead | undefined, Waiting[]] = await Promise.all([result(store('meta').get('library')), result(store('outbox').getAll())])
+        const ids = (all: readonly Waiting[]) => all.map(({ id }) => id).join()
+        if (head?.commit !== moved.seen?.commit || ids(waiting) !== ids(moved.waiting)) return false
+      }
+      for (const name of moved ? ['meta', 'documents', 'outbox'] as const : OfRepository) store(name).clear()
+      const { documents, ...head } = saved
+      store('meta').put(repository, 'repository')
+      store('meta').put(connection, 'connection')
+      store('meta').put(head, 'library')
+      for (const [path, text] of documents) store('documents').put(text, path)
+      for (const change of moved?.changes ?? []) store('outbox').put({ id: crypto.randomUUID(), change }, keyOf(change))
+      return true
     })
   }
 
@@ -115,9 +156,13 @@ export class Store {
     return this.run(['outbox'], 'readonly', store => result(store('outbox').getAll()))
   }
 
-  /** Keeps changes until they are sent. One about the same thing takes the place of an earlier one. */
-  async putChanges(repository: string, changes: readonly Change[]): Promise<void> {
-    await this.write(repository, ['outbox'], async store => {
+  /**
+   * Keeps changes until they are sent. One about the same thing takes the place of an earlier one. [files] are those of
+   * the changes, by asset id, where this browser is the only place that has them: both are stored, or neither.
+   */
+  async putChanges(repository: string, changes: readonly Change[], files: ReadonlyMap<string, Bytes> = new Map()): Promise<void> {
+    await this.write(repository, ['outbox', 'files'], async store => {
+      for (const [id, bytes] of files) store('files').put(bytes, id)
       for (const change of changes) {
         const old: Waiting | undefined = await result(store('outbox').get(keyOf(change)))
         if (old && old.change.at > change.at) continue
@@ -128,14 +173,25 @@ export class Store {
     })
   }
 
+  /** Puts what became of a change in its place, unless a later one took it meanwhile. */
+  async replaceChange(repository: string, waiting: Waiting): Promise<void> {
+    await this.write(repository, ['outbox'], async store => {
+      const now: Waiting | undefined = await result(store('outbox').get(keyOf(waiting.change)))
+      if (now?.id === waiting.id) store('outbox').put(waiting, keyOf(waiting.change))
+    })
+  }
+
   /**
    * Switches to a new version whose slices are all here, and drops the slices it no longer uses. With it go the changes
-   * that are now [sent], unless a later one took their place meanwhile.
+   * that are now [sent], unless a later one took their place meanwhile. A library that is only in this browser gives its
+   * new slices, and the [assets] that its books still use.
    */
   async saveLibrary(
     repository: string, saved: SavedHead & { manifest: string }, paths: ReadonlySet<string>, sent: readonly Waiting[] = [],
+    own?: { texts: ReadonlyMap<string, string>; assets: ReadonlySet<string> },
   ): Promise<void> {
-    await this.write(repository, ['documents', 'outbox'], async store => {
+    await this.write(repository, ['documents', 'outbox', ...own ? ['files', 'covers'] as const : []], async store => {
+      for (const [path, text] of own?.texts ?? []) store('documents').put(text, path)
       await forget(store('outbox'), sent)
       const edits = sent.map(({ change }) => change).filter(change => change.kind === 'detail')
       if (edits.length) {
@@ -147,6 +203,7 @@ export class Store {
       for (const path of await result(store('documents').getAllKeys())) {
         if (!paths.has(path as string)) store('documents').delete(path)
       }
+      if (own) await removeOthers(store, own.assets, own.assets)
     })
   }
 
@@ -191,18 +248,15 @@ export class Store {
   }
 
   async removeFiles(repository: string, assetIds: Iterable<string>): Promise<void> {
-    await this.write(repository, ['files'], async store => {
-      for (const id of assetIds) store('files').delete(id)
+    await this.write(repository, ['files', 'outbox'], async store => {
+      const needed = await waitingFiles(store)
+      for (const id of assetIds) if (!needed.has(id)) store('files').delete(id)
     })
   }
 
   /** Drops books and covers that the library no longer has. */
-  async keepOnly(repository: string, assetIds: ReadonlySet<string>): Promise<void> {
-    await this.write(repository, ['files', 'covers'], async store => {
-      for (const name of ['files', 'covers'] as const) {
-        for (const id of await result(store(name).getAllKeys())) if (!assetIds.has(id as string)) store(name).delete(id)
-      }
-    })
+  async keepOnly(repository: string, files: ReadonlySet<string>, covers: ReadonlySet<string>): Promise<void> {
+    await this.write(repository, ['files', 'covers', 'outbox'], store => removeOthers(store, files, covers))
   }
 
   /** A cover as a small JPEG, decrypted. */

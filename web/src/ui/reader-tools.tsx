@@ -58,12 +58,13 @@ function duration(minutes: number): string {
 
 export type SyncState = 'busy' | 'failed' | 'waiting' | 'done'
 
-function Clock({ sync, state, onSync }: { sync: SyncState; state: string; onSync: () => void }) {
+function Clock({ sync, state, onSync }: { sync: SyncState | null; state: string; onSync: () => void }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(timer)
   }, [])
+  if (!sync) return <span>{clock(now)}</span>
   return (
     <button type="button" class="sync-link" title={state} aria-label={`${clock(now)}, ${state}`} onClick={onSync}>
       <span><i class={`dot ${sync}`} />{clock(now)}</span>
@@ -73,7 +74,7 @@ function Clock({ sync, state, onSync }: { sync: SyncState; state: string; onSync
 
 /** The small signs in the margins of the page. While they are hidden, the keyboard and screen readers still find them. */
 export function Signs({ place, settings, shown, minutes, sync, state, onSync, onHold, onPage, onTools, onProgress, onLeave }: {
-  place: Place | null; settings: ReaderSettings; shown: boolean; minutes: number; sync: SyncState; state: string
+  place: Place | null; settings: ReaderSettings; shown: boolean; minutes: number; /** Null without a repository. */ sync: SyncState | null; state: string
   onSync: () => void; onHold: (held: boolean) => void; onPage: () => void; onTools: () => void; onProgress: () => void; onLeave: () => void
 }) {
   const [ofBook, setOfBook] = useState(false)

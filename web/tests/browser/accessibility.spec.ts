@@ -88,6 +88,9 @@ for (const scheme of ['light', 'dark'] as const) {
     const page = await openLibrary(context, port, false, async page => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.goto(`/tests/browser/app.html?${port}`)
+      await expect(page.getByRole('heading', { name: 'Welcome to Vayana' })).toBeFocused()
+      expect(await faults(page), 'welcome').toEqual([])
+      await page.getByRole('button', { name: 'Connect my library' }).click()
       await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible()
       expect(await faults(page), 'connect').toEqual([])
       await page.getByLabel('By hand').check()
@@ -205,6 +208,21 @@ test('from the library into a book and back with only the keyboard', async ({ co
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('heading', { level: 1, name: 'A book' })).toBeFocused()
+})
+
+test('a library without sync has no faults either', async ({ context }) => {
+  const page = await context.newPage()
+  await page.goto(`/tests/browser/app.html?${port}`)
+  await page.getByRole('button', { name: 'Start without sync' }).click()
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 700 })
+    for (const path of ['/books', '/', '/settings', '/settings/connection', '/settings/storage']) {
+      await page.evaluate(path => { location.hash = path }, path)
+      await expect(page.locator('h1').first()).toBeVisible()
+      await page.waitForTimeout(300)
+      expect(await faults(page), `${path} at ${width}`).toEqual([])
+    }
+  }
 })
 
 test('nothing moves when the user asks for less motion', async ({ context }) => {

@@ -20,9 +20,9 @@ const damaged = () => new Error('The recognised text is damaged')
 /** Gives the JSON of a page, counted from 0, or null for a page without. */
 export type PageText = (index: number) => Promise<string | null>
 
-export async function openRecognized(envelope: Bytes, pointer: Bytes, fileHash: string, passphrase: CryptoKey): Promise<PageText> {
+export async function openRecognized(envelope: Bytes, pointer: Bytes, fileHash: string, passphrase: CryptoKey | null): Promise<PageText> {
   const asset = assetIn(pointer, fileHash)
-  const archive = await decryptEnvelope(envelope, passphrase, `vayana.ocr.v1:${fileHash}:${asset.id}:${asset.sha256}:${asset.sizeBytes}`, MaxArchive)
+  const archive = await decryptEnvelope(envelope, passphrase!, `vayana.ocr.v1:${fileHash}:${asset.id}:${asset.sha256}:${asset.sizeBytes}`, MaxArchive)
   if (archive.length !== asset.sizeBytes || await sha256Hex(archive) !== asset.sha256) throw damaged()
   const files = openZip(archive, MaxPage)
   const read = async (name: string) => {

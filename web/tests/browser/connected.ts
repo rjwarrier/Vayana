@@ -13,6 +13,7 @@ export async function openLibrary(context: BrowserContext, port: string, keep = 
   const page = await context.newPage()
   await prepare(page)
   await page.goto(`/tests/browser/app.html?${port}`)
+  await page.getByRole('button', { name: 'Connect my library' }).click()
   await page.getByLabel('Setup file from Android').setInputFiles(setupFile)
   await page.getByLabel('Sync passphrase').fill(passphrase)
   if (keep) await page.getByLabel('Keep this browser unlocked').check()

@@ -58,11 +58,14 @@ export async function encryptEnvelope(plaintext: Bytes, passphrase: CryptoKey, a
   return envelope
 }
 
+/** Books that were added before sync was set up are kept as they are. */
+export const isEnvelope = (bytes: Bytes) => Magic.every((byte, index) => bytes[index] === byte)
+
 export async function decryptEnvelope(
   envelope: Bytes, passphrase: CryptoKey, aad: string, maxBytes = MaxAssetBytes,
 ): Promise<Bytes> {
   if (envelope.length <= CiphertextStart + TagBytes || envelope.length > CiphertextStart + TagBytes + maxBytes ||
-    Magic.some((byte, index) => envelope[index] !== byte) || envelope[Magic.length] !== Version) {
+    !isEnvelope(envelope) || envelope[Magic.length] !== Version) {
     throw new EnvelopeError('unsupported', 'This is not a Vayana encrypted file, or it needs a newer version')
   }
   const key = await fileKey(passphrase, envelope.slice(SaltStart, NonceStart), 'decrypt')

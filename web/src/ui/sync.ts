@@ -6,6 +6,7 @@ import type { Change } from '../sync/draft.ts'
 import { GitHubError } from '../sync/github.ts'
 import type { Step } from '../sync/pull.ts'
 import { canSend, loadLibrary, syncLibrary, withChanges, type Library } from '../sync/library.ts'
+import { saveLocally } from '../sync/local.ts'
 import { text } from '../text.ts'
 import { describe } from './parts.tsx'
 
@@ -46,6 +47,8 @@ export class Progress {
 }
 
 export interface Sync {
+  /** The library is only in this browser. */
+  local: boolean
   /** With the changes made here in it. */
   library: Library | null
   busy: boolean
@@ -92,15 +95,16 @@ function log(what: string): void {
 
 /**
  * Shows what is stored, then checks GitHub: now, every five minutes or as chosen while reading, on coming back to the tab and on coming online.
- * Changes are stored first, shown at once, and sent as soon as the pace allows.
+ * Changes are stored first, shown at once, and sent as soon as the pace allows. Without a repository they are made a part
+ * of the library here at that same pace. With [watched], its progress is shown from the start.
  */
-export function useSync(store: Store, session: Session, first: Library | null): Sync {
+export function useSync(store: Store, session: Session, first: Library | null, watched: boolean): Sync {
   const [base, setBase] = useState(first)
   const [changes, setChanges] = useState<Waiting[]>([])
   const [waiting, setWaiting] = useState(0)
   const [state, setState] = useState({ busy: !first, problem: null as unknown, at: first ? Date.now() : Number(localStorage.getItem(SyncedKey)) || 0 })
   const [progress] = useState(() => new Progress())
-  const [shown, setShown] = useState(false)
+  const [shown, setShown] = useState(watched)
   const [minutes, setMinutes] = useState(savedMinutes)
   const [open, setOpen] = useState(false)
   const latest = useRef({
@@ -145,9 +149,16 @@ export function useSync(store: Store, session: Session, first: Library | null): 
     setState(last => ({ ...last, busy: true }))
     progress.start()
     try {
-      const { github, connection } = latest.session
+      if (latest.session.local) {
+        const changed = await saveLocally(store, latest.library)
+        if (changed) show(changed)
+        setState(last => ({ ...last, busy: false, problem: null }))
+        if (await readOutbox()) pace(Minute)
+        return
+      }
+      const { github, connection, passphrase } = latest.session
       const before = (await store.outbox()).filter(canSend(sends))
-      const sending = sends.size > 0 ? { deviceName: connection.deviceName, kinds: sends } : undefined
+      const sending = sends.size > 0 ? { deviceName: connection.deviceName, kinds: sends, passphrase } : undefined
       if (before.length) latest.sentAt = Date.now()
       const changed = await syncLibrary(store, github, latest.library, sending, progress.step)
       if (changed) show(changed)
@@ -160,7 +171,7 @@ export function useSync(store: Store, session: Session, first: Library | null): 
       if (await readOutbox()) pace(Minute)
     } catch (problem) {
       latest.waitUntil = (problem instanceof GitHubError && problem.retryAt) || 0
-      log(describe(problem))
+      if (!latest.session.local) log(describe(problem))
       progress.set({ state: 'failed', problem })
       setState(last => ({ ...last, busy: false, problem }))
     } finally {
@@ -212,7 +223,7 @@ export function useSync(store: Store, session: Session, first: Library | null): 
     }
   }, [])
   return {
-    library, ...state, waiting, check, change, progress, shown, minutes,
+    local: Boolean(session.local), library, ...state, waiting, check, change, progress, shown, minutes,
     show: () => {
       setShown(true)
       void check()

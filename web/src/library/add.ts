@@ -2,7 +2,7 @@
 import type { Bytes } from '../bytes.ts'
 import { assetPath, encryptAsset, MaxAssetBytes, sha256Hex, type AssetReference } from '../crypto/envelope.ts'
 import type { Store } from '../store/db.ts'
-import type { Session } from '../sync/connection.ts'
+import type { Connected, Session } from '../sync/connection.ts'
 import type { Change } from '../sync/draft.ts'
 import type { JsonRecord } from '../sync/snapshot.ts'
 import { Details, normalTags, type DetailField } from './books.ts'
@@ -120,7 +120,7 @@ export interface Uploaded { asset: AssetReference; /** What GitHub calls it. */ 
  * [onProgress] gets a fraction of the whole.
  */
 export async function upload(
-  { github, passphrase }: Session, files: readonly Bytes[], onProgress: (fraction: number) => void, signal: AbortSignal,
+  { github, passphrase }: Connected, files: readonly Bytes[], onProgress: (fraction: number) => void, signal: AbortSignal,
 ): Promise<(Uploaded & { envelope: Bytes })[]> {
   const total = files.reduce((sum, { length }) => sum + length, 0)
   const done: (Uploaded & { envelope: Bytes })[] = []
@@ -135,11 +135,24 @@ export async function upload(
   return done
 }
 
+/** The reference to a file that is only in this browser. It gets a new one when it is encrypted and uploaded. */
+const localAsset = async (file: Bytes): Promise<AssetReference> => ({ id: crypto.randomUUID().replaceAll('-', ''), sha256: await sha256Hex(file), sizeBytes: file.length })
+
 /** The change that adds a book with these files. They are kept in this browser too, as if they had been opened here. */
 export async function addFile(
   store: Store, session: Session, { format, bytes, cover }: ReadFile, details: FileDetails,
   onProgress: (fraction: number) => void, signal: AbortSignal,
 ): Promise<Change> {
+  if (session.local) {
+    const [fileAsset, coverAsset] = [await localAsset(bytes), cover && await localAsset(cover)]
+    signal.throwIfAborted()
+    const change = newBook(details, { format, fileHash: fileAsset.sha256, fileAsset, ...coverAsset && { coverAsset, coverAvailableLocally: true } }, Date.now())
+    await store.putChanges(session.github.id, [change], new Map([[fileAsset.id, bytes], ...coverAsset ? [[coverAsset.id, cover!] as const] : []]))
+    if (coverAsset) await keepThumbnail(store, session.github.id, coverAsset, cover!)
+    // Not waited for: Firefox asks the user, and the book is here whatever the answer is.
+    void navigator.storage.persist?.().catch(() => false)
+    return change
+  }
   const [file, image] = await upload(session, cover ? [bytes, cover] : [bytes], onProgress, signal)
   const { id } = session.github
   // Without room for them they are downloaded when they are needed.
@@ -156,6 +169,14 @@ export async function addFile(
 export async function changeCover(
   store: Store, session: Session, book: string, image: Bytes, onProgress: (fraction: number) => void, signal: AbortSignal, stamp: () => number,
 ): Promise<Change> {
+  if (session.local) {
+    const asset = await localAsset(image)
+    const at = stamp()
+    const change: Change = { kind: 'cover', at, book, asset: { ...asset, uploadedAt: at }, blobs: {} }
+    await store.putChanges(session.github.id, [change], new Map([[asset.id, image]]))
+    await keepThumbnail(store, session.github.id, asset, image)
+    return change
+  }
   const { asset, sha } = (await upload(session, [image], onProgress, signal))[0]!
   await keepThumbnail(store, session.github.id, asset, image)
   signal.throwIfAborted()

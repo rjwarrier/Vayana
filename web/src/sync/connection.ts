@@ -7,8 +7,9 @@ import {
 import type { SavedConnection, Store } from '../store/db.ts'
 import { text } from '../text.ts'
 import { checkRepository, GitHub, GitHubError, type Repository } from './github.ts'
-import { syncLibrary, type Library } from './library.ts'
-import type { OnStep } from './pull.ts'
+import { libraryOf, loadLibrary, withChanges, type Library } from './library.ts'
+import { carry, emptyLibrary, Here, type LocalSession } from './local.ts'
+import { pull, type OnStep } from './pull.ts'
 import { isRecord, type JsonRecord } from './snapshot.ts'
 
 const TokenAad = 'vayana.web.token.v1'
@@ -28,7 +29,8 @@ export class ConnectionError extends Error {
 }
 
 /** What an unlocked browser works with. */
-export interface Session { connection: SavedConnection; github: GitHub; passphrase: CryptoKey }
+export interface Connected { local?: undefined; connection: SavedConnection; github: GitHub; passphrase: CryptoKey }
+export type Session = Connected | LocalSession
 
 /** The repository in a setup file exported by Android. The device name in it is the phone's, so it is left out. */
 export async function readSetupFile(file: Blob, passphrase: CryptoKey): Promise<Repository> {
@@ -91,10 +93,13 @@ export interface ConnectRequest {
   allowPublic: boolean
 }
 
-/** Checks everything, downloads the library and only then remembers the connection. After a failure nothing is kept. */
+/**
+ * Checks everything, downloads the library and only then remembers the connection. A library that was only in this browser
+ * goes along. After a failure everything is as it was before.
+ */
 export async function connect(
   store: Store, request: ConnectRequest, api?: string, onStep?: OnStep,
-): Promise<{ session: Session; library: Library }> {
+): Promise<{ session: Connected; library: Library }> {
   const { repository, passphrase, keepUnlocked } = request
   const deviceName = checkDeviceName(request.deviceName)
   const github = new GitHub(repository, api)
@@ -107,24 +112,36 @@ export async function connect(
   if (file && (await github.names('vayana/snapshots', head!.commit)).includes(file)) {
     throw new ConnectionError('deviceNameTaken')
   }
-  await store.useRepository(github.id)
-  try {
-    const library = (await syncLibrary(store, github, null, undefined, onStep))!
-    await checkPassphrase(github, library, passphrase)
-    const connection: SavedConnection = {
-      owner: repository.owner,
-      repository: repository.repository,
-      branch: repository.branch,
-      deviceName,
-      token: await encryptEnvelope(new TextEncoder().encode(repository.token), passphrase, TokenAad),
-      key: keepUnlocked ? passphrase : null,
-    }
-    await store.saveConnection(github.id, connection)
-    return { session: { connection, github, passphrase }, library }
-  } catch (error) {
-    await store.wipe()
-    throw error
+  const documents = new Map<string, string>()
+  const pulled = (await pull(github, {
+    get: path => Promise.resolve(documents.get(path)),
+    put: (path, content) => Promise.resolve(void documents.set(path, content)),
+  }, null, onStep))!
+  const library = libraryOf(pulled.commit, pulled.manifest, pulled.parts)
+  await checkPassphrase(github, library, passphrase)
+  const connection: SavedConnection = {
+    owner: repository.owner,
+    repository: repository.repository,
+    branch: repository.branch,
+    deviceName,
+    token: await encryptEnvelope(new TextEncoder().encode(repository.token), passphrase, TokenAad),
+    key: keepUnlocked ? passphrase : null,
   }
+  onStep?.({ stage: 'save' })
+  const saved = { commit: pulled.commit, etag: pulled.etag, manifest: pulled.manifestText, documents }
+  await navigator.locks.request('vayana-sync', async () => {
+    let moved
+    do moved = await store.repository() === Here ? await everythingHere(store, library, deviceName) : null
+    while (!await store.connect(github.id, connection, saved, moved))
+  })
+  return { session: { connection, github, passphrase }, library }
+}
+
+/** What is only in this browser, as changes to [library]. */
+async function everythingHere(store: Store, library: Library, deviceName: string) {
+  const [seen, waiting] = [await store.head(Here), await store.outbox()]
+  const local = withChanges(await loadLibrary(store) ?? emptyLibrary(), waiting.map(({ change }) => change))
+  return { seen, waiting, changes: carry(local, library, deviceName) }
 }
 
 /** A typed passphrase is only known to be right once it opens something. Tries the smallest files, in case one is damaged. */
@@ -145,19 +162,19 @@ async function checkPassphrase(github: GitHub, { commit, snapshot }: Library, pa
   if (refused) throw new ConnectionError('booksPassphrase')
 }
 
-async function openSession(connection: SavedConnection, passphrase: CryptoKey, api?: string): Promise<Session> {
+async function openSession(connection: SavedConnection, passphrase: CryptoKey, api?: string): Promise<Connected> {
   const token = new TextDecoder().decode(await decryptEnvelope(connection.token, passphrase, TokenAad, MaxTokenBytes))
   return { connection, github: new GitHub({ ...connection, token }, api), passphrase }
 }
 
 /** The session of a browser that was left unlocked, or null when the passphrase is needed. */
-export async function resume(connection: SavedConnection, api?: string): Promise<Session | null> {
+export async function resume(connection: SavedConnection, api?: string): Promise<Connected | null> {
   return connection.key && openSession(connection, connection.key, api)
 }
 
 export async function unlock(
   store: Store, saved: SavedConnection, passphrase: CryptoKey, keepUnlocked: boolean, api?: string,
-): Promise<Session> {
+): Promise<Connected> {
   const connection = { ...saved, key: keepUnlocked ? passphrase : null }
   try {
     const session = await openSession(connection, passphrase, api)
@@ -169,7 +186,7 @@ export async function unlock(
 }
 
 /** Uses [token] from now on, once GitHub has accepted it. Everything else in this browser stays as it is. */
-export async function replaceToken(store: Store, session: Session, token: string, mustWrite: boolean, api?: string): Promise<Session> {
+export async function replaceToken(store: Store, session: Connected, token: string, mustWrite: boolean, api?: string): Promise<Connected> {
   const github = new GitHub({ ...session.connection, token }, api)
   if (!(await github.access()).canWrite && mustWrite) throw new GitHubError('read-only')
   await github.head()
@@ -181,7 +198,7 @@ export async function replaceToken(store: Store, session: Session, token: string
 }
 
 /** Forgets the kept key. The caller must drop its session too. */
-export async function lock(store: Store, { connection, github }: Session): Promise<SavedConnection> {
+export async function lock(store: Store, { connection, github }: Connected): Promise<SavedConnection> {
   const locked = { ...connection, key: null }
   await store.saveConnection(github.id, locked)
   return locked

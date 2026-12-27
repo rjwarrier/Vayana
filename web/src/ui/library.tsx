@@ -24,6 +24,7 @@ import { About } from './about.tsx'
 import { AddOfflinePage, AddPage } from './add.tsx'
 import { BookPage } from './book.tsx'
 import { BooksPage, LibraryContext, ShelvesPage, SmartShelfPage, useLibrary, type LibraryTools, type ListState } from './books.tsx'
+import { ConnectForm } from './connect.tsx'
 import { DeskPage } from './desk.tsx'
 import { FindPage, findNothing } from './find.tsx'
 import { HighlightsPage } from './highlights.tsx'
@@ -105,8 +106,11 @@ function lastSync({ busy, at }: Sync): string {
   return text.sync.last.replace('%1$s', day(at) === day(Date.now()) ? clock(at) : `${day(at)}, ${clock(at)}`)
 }
 
+const CloudOff = 'M4 4l16 16M8.3 8.4A6 6 0 0 0 6.4 10 4.5 4.5 0 0 0 7 19h11.6M11 6.1A6 6 0 0 1 18 11a4 4 0 0 1 3 6.2'
+
 /** Says when it last synced. */
 function SyncState({ sync }: { sync: Sync }) {
+  if (sync.local) return <div class="sync-state"><p class="last-sync">{text.local.only}</p></div>
   return (
     <div class="sync-state">
       <p class="sync" role="status">{syncState(sync)}</p>
@@ -126,7 +130,7 @@ function Shell({ path, notice, sync, back, full, children }: {
   const place: Place = {
     state: <SyncState sync={sync} />,
     back: back ? parentOf(path, rail) : undefined,
-    tools: (
+    tools: sync.local ? <a class="tool" href="#/settings/connection" aria-label={text.local.setUp} title={text.local.setUp}><Icon path={CloudOff} /></a> : (
       // Also while it is busy: then it shows how far it is.
       <button type="button" class="tool sync-now" aria-label={text.sync.now} title={text.sync.now} aria-busy={sync.busy} onClick={sync.show}><Icon path="M19 12a7 7 0 0 1-12.4 4.4M5 12a7 7 0 0 1 12.4-4.4M17.8 3.5v4.3h-4.3M6.2 20.5v-4.3h4.3" /></button>
     ),
@@ -163,12 +167,12 @@ function Panes({ name, open, id, list, children }: { name: string; open: boolean
   )
 }
 
-export function LibraryScreen({ store, session, api, library: first, onUpdate, onSession, onLock, onDisconnect }: {
-  store: Store; session: Session; api?: string; library: Library | null; onUpdate: (() => void) | null
+export function LibraryScreen({ store, session, api, library: first, watched, onUpdate, onSession, onConnected, onLock, onDisconnect }: {
+  store: Store; session: Session; api?: string; library: Library | null; watched: boolean; onUpdate: (() => void) | null; onConnected: (session: Session, library: Library) => void
   onSession: (session: Session) => void; onLock: () => Promise<void>; onDisconnect: () => Promise<void>
 }) {
   const path = useRoute()
-  const sync = useSync(store, session, first)
+  const sync = useSync(store, session, first, watched)
   const { library, busy, problem } = sync
   const view = useMemo(() => library && viewLibrary(library), [library])
   const covers = useMemo(() => new Covers(store, session), [store, session])
@@ -180,10 +184,11 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
   // Reading a book leaves its file here too.
   useEffect(() => void refresh().catch(() => undefined), [path])
   useEffect(() => {
-    if (!view) return
-    const assets = view.books.flatMap(({ file, cover, format, fileHash }) =>
-      [file?.id, cover?.id, ...file && format === 'PDF' ? recognizedIds(fileHash) : []]).filter(id => id !== undefined)
-    void store.keepOnly(session.github.id, new Set(assets)).then(refresh).catch(() => undefined)
+    // Without a repository this is the only copy: there, what nothing uses any more goes when the library is saved.
+    if (!view || session.local) return
+    const files = view.books.flatMap(({ file, format, fileHash }) => file ? [file.id, ...format === 'PDF' ? recognizedIds(fileHash) : []] : [])
+    const covers = view.books.flatMap(({ cover }) => cover ? [cover.id] : [])
+    void store.keepOnly(session.github.id, new Set(files), new Set(covers)).then(refresh).catch(() => undefined)
   }, [view])
   const [removed, setRemoved] = useState<{ note: Note; deletion: Change } | null>(null)
   useEffect(() => {
@@ -250,8 +255,8 @@ export function LibraryScreen({ store, session, api, library: first, onUpdate, o
   function page() {
     if (path.startsWith('/settings')) return (
       <SettingsPage section={path.split('/')[2]} library={view && library} twoPanes={twoPanes} session={session} sync={sync} onLock={onLock} onDisconnect={onDisconnect} onToken={async token => {
-        onSession(await replaceToken(store, session, token, sends.size > 0, api))
-      }} />
+        if (!session.local) onSession(await replaceToken(store, session, token, sends.size > 0, api))
+      }}>{session.local && <LocalOnly deleted={Boolean(view?.deleted.length)}><ConnectForm store={store} api={api} onConnected={onConnected} /></LocalOnly>}</SettingsPage>
     )
     if (!view) {
       return (
@@ -340,17 +345,20 @@ interface ConnectionProps {
 }
 
 /** The list of settings and one group of them: side by side, or one after the other. */
-function SettingsPage({ section, twoPanes, library, ...connection }: ConnectionProps & { section: string | undefined; twoPanes: boolean; library: Library | null }) {
+function SettingsPage({ section, twoPanes, library, children, ...connection }: ConnectionProps & {
+  section: string | undefined; twoPanes: boolean; library: Library | null; /** In place of the connection, when there is none. */ children?: ComponentChildren
+}) {
+  const { local } = connection.sync
   const [theme, color, , , font] = useTheme()
   const groups: Record<string, [title: string, hint: string, page: ComponentChildren]> = {
-    connection: [text.settings.connection, lastSync(connection.sync), <Connection {...connection} />],
-    sync: [text.autoSync.title, text.autoSync.every(connection.sync.minutes), <AutoSync sync={connection.sync} />],
+    connection: local ? [text.local.title, text.local.only, children] : [text.settings.connection, lastSync(connection.sync), <Connection {...connection} />],
+    ...!local && { sync: [text.autoSync.title, text.autoSync.every(connection.sync.minutes), <AutoSync sync={connection.sync} />] },
     theme: [text.theme.page, `${text.theme.modes[theme]} · ${text.theme.colors[color]} · ${text.theme.fonts[font]}`, <Theme />],
     ...library && { reading: [text.appearance.reading, '', <ReadingSettings synced={library.settings} />] },
     language: [text.language.title, Languages[language()]!, <Language />],
     dictionary: [text.dictionary.setting, '', <Dictionary />],
     storage: [text.storage.title, '', <Storage />],
-    ...syncLog().length > 0 && { log: [text.log.title, '', <Log />] },
+    ...!local && syncLog().length > 0 && { log: [text.log.title, '', <Log />] },
     about: [text.about.title, 'Vayana', <About />],
   }
   const shown = groups[section ?? ''] ? section! : 'connection'
@@ -374,9 +382,23 @@ function SettingsPage({ section, twoPanes, library, ...connection }: ConnectionP
   return twoPanes ? <Panes name="settings-panes" open={Boolean(section)} id={shown} list={list}>{page}</Panes> : list
 }
 
+/** Of a library that is only in this browser. */
+function LocalOnly({ deleted, children }: { deleted: boolean; children: ComponentChildren }) {
+  const words = text.local
+  return (
+    <>
+      <p>{words.body}{'GestureEvent' in window && ` ${words.safari}`}</p>
+      <h2>{words.setUp}</h2>
+      <p class="hint">{words.setUpHint} {deleted && words.deletedHint}</p>
+      {children}
+    </>
+  )
+}
+
 function Connection({ session: { connection }, sync, onLock, onDisconnect, onToken }: ConnectionProps) {
   const words = text.settings
   const { problem, run } = useWork()
+  if (!('owner' in connection)) return null
   return (
     <>
       <dl class="panel">
@@ -528,14 +550,14 @@ function Storage() {
         {used !== null && <><dt>{words.used}</dt><dd>{text.size(used)}</dd></>}
       </dl>
       <Problem error={problem} />
-      {files.length > 0 && (
+      {files.length > 0 && !tools.session.local && (
         <div class="actions">
           <button type="button" class="quiet" disabled={busy} onClick={() => void run(() => tools.unkeep(files.map(({ id }) => id)))}>
             {words.removeAll}
           </button>
         </div>
       )}
-      <p class="hint">{words.hint}</p>
+      <p class="hint">{tools.session.local ? text.local.body : words.hint}</p>
     </>
   )
 }

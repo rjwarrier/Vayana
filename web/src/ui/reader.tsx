@@ -539,7 +539,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   )
   const panel = sheet && Panels.find(name => name === sheet.kind)
   const shown = signs || !settings.autoHide
-  const state = sync.busy ? text.sync.busy : sync.problem ? text.state.failed : sync.waiting ? text.state.waiting : text.sync.now
+  const state = sync.local ? text.local.only : sync.busy ? text.sync.busy : sync.problem ? text.state.failed : sync.waiting ? text.state.waiting : text.sync.now
   return (
     <div class={[beside ? 'reader beside' : 'reader', !(shown && free) && 'bare'].filter(Boolean).join(' ')} ref={root}
       style={{ ...style, '--top': `${settings.top}px`, '--bottom': `${settings.bottom}px` }}>
@@ -619,7 +619,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
       {opened && (
         <>
           <Signs place={place} settings={settings} shown={shown && free} minutes={Math.floor(Number(time.current?.session()?.durationSeconds ?? 0) / 60)}
-            sync={sync.busy ? 'busy' : sync.problem ? 'failed' : sync.waiting ? 'waiting' : 'done'} state={state} onSync={sync.show} onHold={setHeld}
+            sync={sync.local ? null : sync.busy ? 'busy' : sync.problem ? 'failed' : sync.waiting ? 'waiting' : 'done'} state={state} onSync={sync.show} onHold={setHeld}
             onPage={() => setSheet({ kind: 'page' })} onTools={() => openTools()} onProgress={() => openTools('progress')} onLeave={leave} />
           <button type="button" class="tool turn" onClick={() => act('previous')} aria-label={words.previous}><Icon path={Icons.previous} /></button>
           <button type="button" class="tool turn" onClick={() => act('next')} aria-label={words.next}><Icon path={Icons.next} /></button>
@@ -644,10 +644,10 @@ export function ReaderScreen({ book, store, session, library, sync }: {
           more={[
             { icon: 'words', label: words.chapterWords.title, onClick: () => setSheet({ kind: 'words' }) },
             ...canMark && place?.cfi ? [{ icon: 'journal' as const, label: words.recap.journal, onClick: () => setSheet({ kind: 'journal' }) }] : [],
-            { icon: 'sync', label: state, onClick: () => {
+            ...sync.local ? [] : [{ icon: 'sync' as const, label: state, onClick: () => {
               close()
               sync.show()
-            } },
+            } }],
             ...document.fullscreenEnabled ? [{ icon: 'fullScreen' as const, label: words.fullScreen, onClick: () => {
               close()
               void toggleFullScreen()

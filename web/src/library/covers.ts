@@ -1,6 +1,6 @@
 /** Covers, fetched and decrypted only once they are on the screen (DESIGN.md 6.2). */
 import type { Bytes } from '../bytes.ts'
-import { assetPath, decryptAsset, EnvelopeOverhead, type AssetReference } from '../crypto/envelope.ts'
+import { assetPath, decryptAsset, EnvelopeOverhead, isEnvelope, type AssetReference } from '../crypto/envelope.ts'
 import type { Store } from '../store/db.ts'
 import type { Session } from '../sync/connection.ts'
 import { GitHubError } from '../sync/github.ts'
@@ -102,8 +102,8 @@ export class Covers {
       const { github, passphrase } = this.session
       if (Date.now() < this.pausedUntil) throw new GitHubError('rate-limit', this.pausedUntil)
       if (asset.sizeBytes > MaxCoverBytes) throw new GitHubError('too-large')
-      const envelope = await github.file(path, this.commit, asset.sizeBytes + EnvelopeOverhead)
-      small = await thumbnail(await decryptAsset(envelope, asset, passphrase))
+      const envelope = await this.store.file(asset.id) ?? await github.file(path, this.commit, asset.sizeBytes + EnvelopeOverhead)
+      small = await thumbnail(isEnvelope(envelope) ? await decryptAsset(envelope, asset, passphrase!) : envelope)
       await this.store.putCover(github.id, asset.id, small)
     }
     const address = URL.createObjectURL(new Blob([small], { type: 'image/jpeg' }))
