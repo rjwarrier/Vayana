@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import {
-  allNotes, allTags, continueReading, everything, isCurrentlyReading, minutesToday, readNext, selectBooks, selectNotes, shownPercent,
+  allNotes, allTags, continueReading, everything, isCurrentlyReading, readNext, selectBooks, selectNotes, shownPercent,
   statusOf, toBook, viewLibrary, type Book, type LibraryView,
 } from '../../src/library/books.ts'
 
@@ -11,7 +11,7 @@ const book = (changes: Partial<Book> = {}): Book =>
   ({ ...toBook({ syncId: 'sync-1', title: 'Book', format: 'EPUB', createdAt: 1 }), ...changes })
 const view = (books: Book[], changes: Partial<LibraryView> = {}): LibraryView => ({
   books, deleted: [], readNextLimit: 10, byId: new Map(books.map(one => [one.id, one])), shelves: [], notes: [], sessions: [], cards: [], lookups: [], finishedFrom: 0.98, goalMinutes: 20,
-  yearGoal: 12, weekStart: 0, countKelvi: false,
+  yearGoal: 12, weekStart: 0, countKelvi: false, lastRead: undefined, sideBySide: true, desk: { today: true, week: true, next: true, nextCount: 3 },
   ...changes,
 })
 const status = (changes: Partial<Book>, finishedFrom = 0.98) => statusOf(book(changes), finishedFrom)
@@ -98,11 +98,6 @@ test('home lists', () => {
   ])
   assert.deepEqual(continueReading(library).map(({ id }) => id), ['new', 'old'])
   assert.deepEqual(readNext(library).map(({ id }) => id), ['pinned', 'q2', 'q1'])
-  const session = (startedAt: Date, seconds: number) => ({ id: '', bookId: '', device: '', startedAt: startedAt.getTime(), endedAt: startedAt.getTime() + seconds * 1000, seconds, listened: 0 })
-  const sessions = [
-    session(new Date(2026, 11, 26, 23, 59), 6_000), session(new Date(2026, 11, 27, 0, 0), 90), session(new Date(2026, 11, 27, 9, 0), 45),
-  ]
-  assert.equal(minutesToday(view([], { sessions }), new Date(2026, 11, 27, 12, 0)), 2)
 })
 
 test('the sample library from Android', async () => {

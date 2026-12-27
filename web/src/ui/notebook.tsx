@@ -4,16 +4,13 @@ import { sends } from '../flags.ts'
 import { Colors, selectNotes, type Note, type NoteSelection, type NoteType } from '../library/books.ts'
 import { editNote, MaxNote, MaxQuestion, toMarkdown } from '../library/notes.ts'
 import { text } from '../text.ts'
-import { useLibrary } from './books.tsx'
-import { day, Page, Problem, saveFile, Search, Select, Sheet, Status, useWork } from './parts.tsx'
-import { bookLink } from './router.ts'
+import { Cover, useLibrary } from './books.tsx'
+import { Chips, day, Page, Problem, saveFile, Search, Select, Sheet, Status, useWork } from './parts.tsx'
+import { bookLink, notesLink } from './router.ts'
 
 const words = text.notebook
 /** A notebook can hold 100,000 notes, far more than anyone scrolls through. */
 const PageSize = 100
-
-/** [shown] counts pages of notes. */
-export interface NotebookState extends NoteSelection { shown: number }
 
 export const NoteItem = ({ note, children }: { note: Note; children?: ComponentChildren }) => (
   <li class={`mark-${note.color in words.colors ? note.color : 'plain'}`}>
@@ -127,47 +124,81 @@ function Export({ found }: { found: ReturnType<typeof selectNotes> }) {
   )
 }
 
-export function NotebookPage({ state, setState }: { state: NotebookState; setState: (state: NotebookState) => void }) {
-  const { view } = useLibrary()
-  const { query, type, color, book: only, popular, shown } = state
-  const found = useMemo(() => selectNotes(view, state), [view, query, type, color, only, popular])
-  const books = useMemo(() => [...new Set(view.notes.filter(note => note.popular === popular).map(({ bookId }) => bookId))]
-    .map((id): [string, string] => [id, view.byId.get(id)!.title || text.book.untitled]).sort(([, a], [, b]) => a.localeCompare(b)), [view, popular])
-  const total = found.reduce((sum, { notes }) => sum + notes.length, 0)
-  const change = (changes: Partial<NoteSelection>) => setState({ ...state, shown: 1, ...changes })
-  let left = shown * PageSize
+function NoteFilters({ state, setState }: NotebookProps) {
+  const { query, type, color, popular } = state
+  const change = (changes: Partial<NoteSelection>) => setState({ ...state, ...changes })
   return (
-    <Page title={words.title}>
+    <>
       <Search label={words.search} value={query} onChange={to => change({ query: to })} />
+      {!popular && <Chips label={words.kind} value={type} options={Object.entries(words.kinds)} onChange={to => change({ type: to as NoteType | '' })} />}
       <div class="filters">
         <div>
           {!popular && (
-            <>
-              <Select id="kind" label={words.kind} value={type} onChange={to => change({ type: to as NoteType | '' })}
-                options={Object.entries(words.kinds)} />
-              <Select id="color" label={words.color} value={color} onChange={to => change({ color: to })}
-                options={[['', words.any], ...Object.entries(words.colors)]} />
-            </>
+            <Select id="color" label={words.color} value={color} onChange={to => change({ color: to })}
+              options={[['', words.any], ...Object.entries(words.colors)]} />
           )}
-          <Select id="in-book" label={words.book} value={only} onChange={to => change({ book: to })} options={[['', words.any], ...books]} />
           <label>
-            <input type="checkbox" checked={popular} onChange={() => change({ popular: !popular, type: '', color: '', book: '' })} /> {words.popular}
+            <input type="checkbox" checked={popular} onChange={() => change({ popular: !popular, type: '', color: '' })} /> {words.popular}
           </label>
         </div>
       </div>
+    </>
+  )
+}
+
+export interface NotebookProps { state: NoteSelection; setState: (state: NoteSelection) => void }
+
+/** The books with notes, the one with the newest first. [open]: the one whose notes stand beside it. */
+export function NotebookPage({ state, setState, open }: NotebookProps & { open?: string }) {
+  const { view } = useLibrary()
+  const found = useMemo(() => selectNotes(view, state), [view, state])
+  const total = found.reduce((sum, { notes }) => sum + notes.length, 0)
+  const [shown, setShown] = useState(1)
+  return (
+    <Page title={words.title}>
+      <NoteFilters state={state} setState={setState} />
       <p class="hint" role="status">{total ? words.notes(total) : words.none}</p>
-      {found.map(({ book, notes }) => {
-        const now = notes.slice(0, Math.max(left, 0))
-        left -= notes.length
-        return now.length > 0 && (
-          <section key={book.id}>
-            <h2><a href={bookLink(book.id)}>{book.title || text.book.untitled}</a></h2>
-            <ul class="notes">{now.map(note => <EditableNote key={note.id} note={note} />)}</ul>
-          </section>
-        )
-      })}
-      {left < 0 && <button type="button" class="quiet" onClick={() => setState({ ...state, shown: shown + 1 })}>{words.more}</button>}
-      {total > 0 && !popular && <Export found={found} />}
+      <ul class="rows note-books">
+        {found.slice(0, shown * PageSize).map(({ book, notes, newest }) => {
+          const chapters = new Set(notes.map(({ chapter }) => chapter).filter(Boolean)).size
+          return (
+            <li key={book.id}>
+              <a class="panel" href={notesLink(book.id)} aria-current={book.id === open ? 'true' : undefined}>
+                <Cover book={book} />
+                <span class="words">
+                  <b>{book.title || text.book.untitled}</b>
+                  <span>{book.author}</span>
+                  <span class="state"><span class="badge">{words.notes(notes.length)}</span></span>
+                  <span class="state">{[
+                    chapters === 1 ? words.oneChapter : chapters > 1 && words.chapters.replace('%1$d', String(chapters)),
+                    newest > 0 && words.updated.replace('%1$s', day(newest)),
+                  ].filter(Boolean).join(' · ')}</span>
+                </span>
+              </a>
+            </li>
+          )
+        })}
+      </ul>
+      {found.length > shown * PageSize && <button type="button" class="quiet" onClick={() => setShown(shown + 1)}>{words.more}</button>}
+      {total > 0 && !state.popular && <Export found={found} />}
+    </Page>
+  )
+}
+
+/** The notes of one book. [filters]: where the list of books with its filters is not beside it. */
+export function BookNotesPage({ id, state, setState, filters }: NotebookProps & { id: string; filters: boolean }) {
+  const { view } = useLibrary()
+  const book = view.byId.get(id)
+  const found = useMemo(() => selectNotes(view, { ...state, book: id }), [view, state, id])
+  if (!book) return <Page title={words.title}><p>{text.book.missing}</p></Page>
+  const notes = found[0]?.notes ?? []
+  return (
+    <Page title={book.title || text.book.untitled} apart>
+      <p><a href={bookLink(book.id)}>{words.toBook}</a></p>
+      {filters && <NoteFilters state={state} setState={setState} />}
+      <p class="hint" role="status">{notes.length ? words.notes(notes.length) : words.none}</p>
+      <Notes notes={notes} />
+      {notes.length > 0 && !state.popular && <Export found={found} />}
     </Page>
   )
 }

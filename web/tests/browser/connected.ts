@@ -18,7 +18,7 @@ export async function openLibrary(context: BrowserContext, port: string, keep = 
   if (keep) await page.getByLabel('Keep this browser unlocked').check()
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
   // Slow in the first test of a run, which also starts the browser.
-  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Desk' })).toBeVisible({ timeout: 15_000 })
   return page
 }
 
@@ -31,3 +31,8 @@ export async function upload(fake: FakeGitHub, content: Buffer): Promise<AssetRe
   fake.files.set(assetPath(asset), Buffer.from(envelope))
   return asset
 }
+
+/** The file that says which slices are current, and holds the settings of Android. */
+export const manifestOf = async (fake: FakeGitHub, port: string): Promise<any> => JSON.parse(await (await fetch(
+  `http://127.0.0.1:${port}/repos/reader/library/contents/vayana/snapshot-latest.json?ref=${fake.commit}`,
+  { headers: { authorization: `Bearer ${fake.token}` } })).text())

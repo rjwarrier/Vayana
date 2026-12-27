@@ -472,11 +472,23 @@ A session has `startedAt`, `endedAt`, `durationSeconds`, `activeIntervals`, `boo
 
 ### 8.1 Screens
 
-1. **Home:** continue reading, Read next, today's goal, recently added.
+1. **Desk:** like the app's: today's reading with the last seven days, the books being read with one main action each, Read next or suggestions, recently added.
 2. **Books:** cover grid or list; search over title, author, series and tags; filters for status, shelf, tag and format; sorting. Books are added to the page 100 at a time as the user nears the end. `content-visibility` was tried and removed: in WebKit it made scrolling two to four times slower and covers did not load.
 3. **Book:** cover, details, progress, status, rating, shelves, sessions, highlights, Read, Keep offline.
-4. **Shelves**, **Notebook**, **Statistics**, **Words**, **Recently deleted**.
-5. **Settings:** connection, sync state and log, storage used, appearance, about.
+4. **Notes:** the books with notes, and the notes of one of them. **Statistics**, **Shelves**, **Words**, **Recently deleted**.
+5. **Settings:** a list of groups: connection, language, dictionary, storage, sync log.
+
+The layout follows the window as the app's follows the screen (`Sizes` in `library.tsx`):
+
+| Window | Menu | Pages |
+|---|---|---|
+| under 600 px wide | bar at the bottom: Desk, Books, Notes, Stats. Settings is at the top, Shelves and Recently deleted are with the books | one at a time, with Back |
+| from 600 px | rail at the side with all seven | Settings beside its list from 776 px, notes from 840 px, the Desk in two columns from 936 px when wider than high |
+| from 1024 px, wider than high | the same rail | a book beside the list of books, at first the one read last, unless `appearance.landscape_two_column_layout` is off |
+
+The app puts a book beside the list from 840 dp. Here that would leave too little for either. Of two pages side by side, the one in the address has the `h1` and the focus.
+
+At the top of every page are the time of the last sync, which `localStorage` keeps, and a button to sync now.
 
 Selecting several books allows bulk shelf, tag, status and delete. A bulk action is one commit.
 

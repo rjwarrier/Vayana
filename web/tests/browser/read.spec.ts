@@ -171,7 +171,7 @@ test('taps, the wheel and keys pressed inside the page', async ({ context }) => 
   await expect(page.locator('iframe')).toHaveCount(0)
   // Back does not return to the reader.
   await page.goBack()
-  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Desk' })).toBeVisible()
 })
 
 test('starts with the settings from Android, and changes stay in this browser', async ({ context }) => {

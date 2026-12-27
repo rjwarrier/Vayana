@@ -10,7 +10,7 @@ import type { Change } from '../sync/draft.ts'
 import { text } from '../text.ts'
 import { sends } from '../flags.ts'
 import { EditShelf, PickedBooks } from './manage.tsx'
-import { Page, Progress, Search, Select } from './parts.tsx'
+import { Chips, Icon, Page, Progress, Search, Select } from './parts.tsx'
 import { bookLink } from './router.ts'
 
 export interface LibraryTools {
@@ -84,8 +84,8 @@ export function StatusLine({ book }: { book: Book }) {
 }
 
 /** With [onPick], a list to choose from instead of links. */
-export function BookList({ books, asList, picked, onPick }: {
-  books: Book[]; asList?: boolean; picked?: ReadonlySet<string>; onPick?: (id: string) => void
+export function BookList({ books, asList, open, picked, onPick }: {
+  books: Book[]; asList?: boolean; /** The one shown beside the list. */ open?: string; picked?: ReadonlySet<string>; onPick?: (id: string) => void
 }) {
   const inside = (book: Book) => (
     <>
@@ -103,7 +103,7 @@ export function BookList({ books, asList, picked, onPick }: {
         <li key={book.id}>
           {onPick
             ? <label class="pick"><input type="checkbox" checked={picked!.has(book.id)} onChange={() => onPick(book.id)} />{inside(book)}</label>
-            : <a href={bookLink(book.id)}>{inside(book)}</a>}
+            : <a href={bookLink(book.id)} aria-current={book.id === open ? 'true' : undefined}>{inside(book)}</a>}
         </li>
       ))}
     </ul>
@@ -125,10 +125,12 @@ function MoreBooks({ onNear }: { onNear: () => void }) {
   return <div ref={end} class="end" />
 }
 
+const canPick = (['status', 'shelfBook', 'detail', 'deletion'] as const).some(kind => sends.has(kind))
+
 export interface ListState { selection: Selection; asList: boolean; /** Counted in pages. */ shown: number }
 
-export function BooksPage({ list: { selection, asList, shown }, setList, select }: {
-  list: ListState; setList: (changes: Partial<ListState>) => void; select: (changes: Partial<Selection>) => void
+export function BooksPage({ list: { selection, asList, shown }, open, searching, setList, select }: {
+  list: ListState; open?: string; searching?: boolean; setList: (changes: Partial<ListState>) => void; select: (changes: Partial<Selection>) => void
 }) {
   const words = text.bookList
   const { view } = useLibrary()
@@ -138,20 +140,19 @@ export function BooksPage({ list: { selection, asList, shown }, setList, select 
   const { status, shelf, tag, format, sort, descending, query } = selection
   const narrowed = Boolean(query || status || shelf || tag || format)
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null)
-  const [openAtFirst] = useState(() => matchMedia('(min-width: 48rem)').matches || Boolean(status || shelf || tag || format))
+  const [openAtFirst] = useState(() => Boolean(shelf || tag || format))
   const any: [string, string] = ['', words.any]
   // A tag can differ in case between books.
   const tagShown = tags.find(other => other.toLowerCase() === tag.toLowerCase()) ?? ''
 
   return (
-    <Page title={words.title}>
-      {sends.has('book') && <p class="actions"><a class="button quiet" href="#/add">{text.add.title}</a></p>}
-      <Search label={words.search} value={query} onChange={to => select({ query: to })} />
+    <Page title={words.title} tools={sends.has('book') && <a class="tool" href="#/add" aria-label={text.add.title} title={text.add.title}><Icon path="M12 5v14M5 12h14" /></a>}>
+      <Search label={words.search} value={query} focus={searching} onChange={to => select({ query: to })} />
+      <Chips label={words.status} value={status} onChange={to => select({ status: to as Selection['status'] })}
+        options={[['', words.all], ...Statuses.map((one): [string, string] => [one, text.status[one]])]} />
       <details class="filters" open={openAtFirst}>
         <summary>{words.filters}</summary>
         <div>
-          <Select id="status" label={words.status} value={status} onChange={to => select({ status: to as Selection['status'] })}
-            options={[any, ...Statuses.map((one): [string, string] => [one, text.status[one]])]} />
           <Select id="shelf" label={words.shelf} value={shelf} onChange={to => select({ shelf: to })}
             options={[any, ...view.shelves.map((one): [string, string] => [one.id, one.name])]} />
           <Select id="tag" label={words.tag} value={tagShown} onChange={to => select({ tag: to })}
@@ -164,17 +165,20 @@ export function BooksPage({ list: { selection, asList, shown }, setList, select 
           <label><input type="checkbox" checked={asList} onChange={() => setList({ asList: !asList })} /> {words.asList}</label>
         </div>
       </details>
-      <p class="hint" role="status">{books.length ? text.books(books.length) : view.books.length ? words.none : text.home.empty}</p>
-      {narrowed && (
-        <button type="button" class="quiet" onClick={() => select({ ...everything, sort, descending })}>{words.clear}</button>
-      )}
-      {picked
+      <div class="section-head count">
+        <p class="hint" role="status">{books.length ? text.books(books.length) : view.books.length ? words.none : text.home.empty}</p>
+        {narrowed && (
+          <button type="button" class="quiet" onClick={() => select({ ...everything, sort, descending })}>{words.clear}</button>
+        )}
+        <a class="button quiet small no-rail" href="#/shelves">{text.shelves.title}</a>
+        {!picked && canPick && books.length > 0 && <button type="button" class="quiet" onClick={() => setPicked(new Set())}>{words.pick}</button>}
+      </div>
+      {picked && (
         // Only those in the list: what a search hides must not be changed unseen.
-        ? <PickedBooks books={books.filter(({ id }) => picked.has(id))} all={books.length} onAll={() => setPicked(new Set(books.map(({ id }) => id)))}
-            onDone={() => setPicked(null)} />
-        : (['status', 'shelfBook', 'detail', 'deletion'] as const).some(kind => sends.has(kind)) && books.length > 0 &&
-          <p><button type="button" class="quiet" onClick={() => setPicked(new Set())}>{words.pick}</button></p>}
-      <BookList books={books.slice(0, shown * PageSize)} asList={asList} {...picked && {
+        <PickedBooks books={books.filter(({ id }) => picked.has(id))} all={books.length} onAll={() => setPicked(new Set(books.map(({ id }) => id)))}
+          onDone={() => setPicked(null)} />
+      )}
+      <BookList books={books.slice(0, shown * PageSize)} asList={asList} open={open} {...picked && {
         picked,
         onPick: (id: string) => {
           const next = new Set(picked)

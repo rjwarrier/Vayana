@@ -49,7 +49,7 @@ async function connect(): Promise<Page> {
   await page.getByLabel('Sync passphrase').fill(passphrase)
   await page.getByLabel('Keep this browser unlocked').check()
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Desk' })).toBeVisible({ timeout: 15_000 })
   return page
 }
 const go = (page: Page, hash: string) => page.evaluate(hash => { location.hash = hash }, hash)
@@ -70,7 +70,7 @@ test('kept books open with the network off, after a restart', async ({ playwrigh
     await page.getByRole('button', { name: 'Keep offline' }).click()
     await expect(page.getByText('In this browser, also without a network.')).toBeVisible({ timeout: 15_000 })
   }
-  await go(page, '#/settings')
+  await go(page, '#/settings/storage')
   await expect(page.getByText(/^3 \(/)).toBeVisible()
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
 
@@ -96,7 +96,7 @@ test('kept books open with the network off, after a restart', async ({ playwrigh
   await go(later, '#/read/n')
   await expect(later.getByRole('alert')).toContainText('could not be reached')
 
-  await go(later, '#/settings')
+  await go(later, '#/settings/storage')
   await later.getByRole('button', { name: 'Remove kept books' }).click()
   await expect(later.getByText('None')).toBeVisible()
 })
@@ -105,7 +105,7 @@ test('a new version waits until the user agrees', async () => {
   const page = await connect()
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
   await page.reload()
-  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Desk' })).toBeVisible()
   const worker = join(folder, 'site', 'sw.js')
   const script = await readFile(worker, 'utf8')
   await writeFile(worker, script.replace(/const Version = '\w+'/, "const Version = 'next'"))
@@ -116,7 +116,7 @@ test('a new version waits until the user agrees', async () => {
   await page.evaluate(() => { (window as unknown as { old: boolean }).old = true })
   await page.getByRole('button', { name: 'Update now' }).click()
   await expect.poll(() => page.evaluate(() => 'old' in window).catch(() => true)).toBe(false)
-  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Desk' })).toBeVisible()
   await expect(page.getByText('A new version of Vayana is ready.')).toHaveCount(0)
   await expect.poll(caches).toEqual(['vayana-next'])
 })

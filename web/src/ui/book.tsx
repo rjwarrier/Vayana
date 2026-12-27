@@ -79,7 +79,7 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
   const [notes, popular] = own.notes
   const editable = sends.has('log') && isOffline(book)
   return (
-    <Page title={book.title || words.untitled} class="book">
+    <Page title={book.title || words.untitled} class="book" apart>
       <Cover book={book} />
       <div class="about">
         {book.author && <p class="author">{book.author}</p>}
@@ -92,29 +92,31 @@ export function BookPage({ book, only }: { book: Book | undefined; only: (change
           : !isOffline(book) && <p class="hint">{book.file ? words.otherFormat : words.noFile}</p>}
       </div>
       <BookTools book={book} />
-      <dl class="panel">{facts.map(([name, value]) => value && <><dt>{name}</dt><dd>{value}</dd></>)}</dl>
-      {own.description && <section><h2>{words.description}</h2><p class="prose">{own.description}</p></section>}
+      <div class="cards">
+        <dl class="panel">{facts.map(([name, value]) => value && <><dt>{name}</dt><dd>{value}</dd></>)}</dl>
+        {own.description && <section class="panel"><h2>{words.description}</h2><p class="prose">{own.description}</p></section>}
+        {own.sessions.length > 0 && (
+          <section class="panel">
+            <h2>{words.sessions}</h2>
+            {own.sessions.length > SessionsShown && <p class="hint">{words.lastSessions(SessionsShown, own.sessions.length)}</p>}
+            <table>
+              <thead><tr><th scope="col">{words.when}</th><th scope="col">{words.length}</th><th scope="col">{words.device}</th>{editable && <th scope="col"><span class="unseen">{words.unlog}</span></th>}</tr></thead>
+              <tbody>
+                {own.sessions.slice(0, SessionsShown).map(session => (
+                  <tr key={session.id}>
+                    <td>{day(session.startedAt)}</td>
+                    <td>{text.duration(session.seconds)}</td>
+                    <td>{session.device || words.unknownDevice}</td>
+                    {editable && <td><DeleteSession book={book} session={session} /></td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+      </div>
       {notes!.length > 0 && <section><h2>{text.notebook.title}</h2><Notes notes={notes!} /></section>}
       {popular!.length > 0 && <section><h2>{text.notebook.popularTitle}</h2><Notes notes={popular!} /></section>}
-      {own.sessions.length > 0 && (
-        <section>
-          <h2>{words.sessions}</h2>
-          {own.sessions.length > SessionsShown && <p class="hint">{words.lastSessions(SessionsShown, own.sessions.length)}</p>}
-          <table>
-            <thead><tr><th scope="col">{words.when}</th><th scope="col">{words.length}</th><th scope="col">{words.device}</th>{editable && <th scope="col"><span class="unseen">{words.unlog}</span></th>}</tr></thead>
-            <tbody>
-              {own.sessions.slice(0, SessionsShown).map(session => (
-                <tr key={session.id}>
-                  <td>{day(session.startedAt)}</td>
-                  <td>{text.duration(session.seconds)}</td>
-                  <td>{session.device || words.unknownDevice}</td>
-                  {editable && <td><DeleteSession book={book} session={session} /></td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
     </Page>
   )
 }

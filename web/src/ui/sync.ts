@@ -14,6 +14,7 @@ const Pause = 30_000
 /** Between two commits that nobody asked for (DESIGN.md 6.4), and how long a page turn may wait for its. */
 const Minute = 60_000
 const LogKey = 'vayana.log'
+const SyncedKey = 'vayana.synced'
 const LogLines = 50
 
 /** [soon]: send it now, unless something was sent just before. [later]: within a minute, without drawing the library again. */
@@ -24,7 +25,7 @@ export interface Sync {
   library: Library | null
   busy: boolean
   problem: unknown
-  /** When GitHub last answered. */
+  /** When GitHub last answered, also before the app was opened. 0: never. */
   at: number
   /** How many changes are not known to be on GitHub. */
   waiting: number
@@ -56,7 +57,7 @@ export function useSync(store: Store, session: Session, first: Library | null): 
   const [base, setBase] = useState(first)
   const [changes, setChanges] = useState<Waiting[]>([])
   const [waiting, setWaiting] = useState(0)
-  const [state, setState] = useState({ busy: !first, problem: null as unknown, at: first ? Date.now() : 0 })
+  const [state, setState] = useState({ busy: !first, problem: null as unknown, at: first ? Date.now() : Number(localStorage.getItem(SyncedKey)) || 0 })
   const latest = useRef({
     session, library: first, running: false, checkedAt: first ? Date.now() : 0, waitUntil: 0, sentAt: 0, due: 0, timer: 0,
   }).current
@@ -99,7 +100,9 @@ export function useSync(store: Store, session: Session, first: Library | null): 
       if (changed) show(changed)
       if (before.length) log(text.log.sent(before.length))
       else if (changed) log(text.log.received)
-      setState({ busy: false, problem: null, at: Date.now() })
+      const at = Date.now()
+      localStorage.setItem(SyncedKey, String(at))
+      setState({ busy: false, problem: null, at })
       if (await readOutbox()) plan(Minute)
     } catch (problem) {
       latest.waitUntil = (problem instanceof GitHubError && problem.retryAt) || 0

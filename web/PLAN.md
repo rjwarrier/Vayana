@@ -212,9 +212,9 @@ One task per kind of write, in this order. **Switched off by default**, with the
 Independent tasks. Do only those that are wanted.
 
 - [x] **6.1 Statistics.** Days, streaks, goals, yearly books. Compare totals with Android.
-  *Result:* the rules of `StatisticsViewModel.kt`, `PeriodStats.kt` and `YearInBooks.kt`, tested with the cases of their Kotlin tests. Totals of a real library have not been compared yet. The page is reached from Home. A daily goal of 0 now means no goal, and Kelvi time counts towards the day only if that is chosen, as on Android. Not included: tags, authors, series, looked-up words, highlights to revisit, the year review to share, and storage. Tested in Chromium only.
+  *Result:* the rules of `StatisticsViewModel.kt`, `PeriodStats.kt` and `YearInBooks.kt`, tested with the cases of their Kotlin tests. Totals of a real library have not been compared yet. The page has its own place in the menu. A daily goal of 0 now means no goal, and Kelvi time counts towards the day only if that is chosen, as on Android. Not included: tags, authors, series, looked-up words, highlights to revisit, the year review to share, and storage. Tested in Chromium only.
 - [x] **6.2 Words.** Review cards using the same schedule as `VocabularySchedule.kt`.
-  *Result:* five words at a time, reached from Home, tested with Android's schedule cases. `WebGoldenLibraryTest.kt` reads a reviewed and a new card. Behind the kind `word`. Added on 2026-12-27: "I know this word", deleting, export for Anki and as Markdown, and the list of looked-up words with their counts (kind `lookup`).
+  *Result:* five words at a time, reached from the Desk, tested with Android's schedule cases. `WebGoldenLibraryTest.kt` reads a reviewed and a new card. Behind the kind `word`. Added on 2026-12-27: "I know this word", deleting, export for Anki and as Markdown, and the list of looked-up words with their counts (kind `lookup`).
 - [x] **6.3 Dictionary.** Wiktionary; adds one address to `connect-src`, and is off until enabled, because looked-up words leave the browser.
   *Result:* select one word, then Define. The first time it explains what is sent and asks; Settings can turn it off. The parser passes Android's cases. The browser tests use made-up answers. Added on 2026-12-27: Wikipedia, also for a phrase of up to six words. It is asked only when its button is pressed. Not included: offline dictionaries.
 - [x] **6.4 Read aloud.** Browser voices with the engine's sentence marking.
@@ -222,9 +222,11 @@ Independent tasks. Do only those that are wanted.
 - [x] **6.5 Recognised text.** Decrypt synced text for scanned PDFs and serve it at `/ocr/`.
   *Result:* the reader's frame answers `/ocr/` itself, so the decrypted text is only in memory. It is kept encrypted for offline use. Tested with files made by `tests/ocr.ts` in Android's format, **not yet with one that Android wrote**.
 - [x] **6.6 Languages.** Import matching translations from `core/resources`.
-  *Result:* `scripts/import-translations.ts` imports 191 texts in eight languages, paired by hand. All other texts stay in English, so another language has to be chosen in Settings. A unit test fails when a text changes on one side.
+  *Result:* `scripts/import-translations.ts` imports 205 texts in eight languages, paired by hand. All other texts stay in English, so another language has to be chosen in Settings. A unit test fails when a text changes on one side.
 - [x] **6.7 What was left out.** Tags, authors, series and vocabulary growth in the statistics; the year in books; highlight review; reading time entered by hand for books read outside the app, and deleting it (kind `log`); changing the kind of such a book.
   *Result:* tested with the cases of the Kotlin tests where there are any, in Chromium, and `WebGoldenLibraryTest.kt` reads a look-up and a session entered by hand. **Not yet tried with a phone.** When a highlight comes back is kept in the browser only, as Android does not sync it either.
+- [x] **6.8 Desk and layout.** The phone's Desk, the app's tablet layout on wide windows and its phone layout on narrow ones (DESIGN.md 8.1), a button to sync now and the time of the last sync.
+  *Result:* 100 browser tests pass in Chromium, with every screen checked for names, contrast and overflow at 1280, 1000 and 320 px. **Not yet tried on a real tablet or phone, or in Firefox and WebKit.** Not included: changing the daily goal or the Desk's cards from the web, a reading timer for printed books, finish-by dates, the floating bar.
 
 ---
 

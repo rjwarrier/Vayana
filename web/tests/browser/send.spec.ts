@@ -52,7 +52,7 @@ const comeOnline = (page: Page) => page.evaluate(() => { dispatchEvent(new Event
 const again = async (context: BrowserContext) => {
   const page = await context.newPage()
   await page.goto(`/tests/browser/app.html?${port}`)
-  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Desk' })).toBeVisible()
   return page
 }
 
@@ -103,8 +103,7 @@ test('what was read without a network survives a restart and is sent once', asyn
   await comeOnline(later)
   await later.waitForTimeout(800)
   expect(fake.pushed).toHaveLength(1)
-  await later.evaluate(() => { location.hash = '/settings' })
-  await later.getByText('What was synced').click()
+  await later.evaluate(() => { location.hash = '/settings/log' })
   await expect(later.locator('.log')).toContainText('Sent 2 changes.')
   await expect(later.locator('.log')).not.toContainText('golden-token')
 })
@@ -169,7 +168,7 @@ test('an expired token is replaced without losing what waits', async ({ context 
   await expect(page.getByText('The new token is in use.')).toBeVisible()
   await expect.poll(() => sent('reading-progress')?.readingDisposition, { timeout: 15_000 }).toBe('PAUSED')
   await page.reload()
-  await expect(page.getByText(/Up to date at/)).toBeVisible()
+  await expect(page.locator('.last-sync')).toHaveText(/^Last synced \d/)
 })
 
 test('a token that may only read is explained, and disconnecting warns first', async ({ context }) => {

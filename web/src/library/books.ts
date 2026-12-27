@@ -65,7 +65,7 @@ export interface Note {
   /** Imported from Goodreads, not made by the user. */
   popular: boolean
 }
-export interface ReadingSession { id: string; bookId: string; startedAt: number; endedAt: number; seconds: number; listened: number; device: string }
+export interface ReadingSession { id: string; bookId: string; startedAt: number; endedAt: number; seconds: number; listened: number; device: string; /** When it was not paused, if that is known: `start:end,…` */ intervals?: string }
 
 export interface LibraryView {
   books: Book[]
@@ -89,6 +89,11 @@ export interface LibraryView {
   weekStart: number
   /** Whether reading in Kelvi counts towards the daily goal. */
   countKelvi: boolean
+  /** The book beside the list before another is chosen, and whether the user wants one there. */
+  lastRead: Book | undefined
+  sideBySide: boolean
+  /** What the user chose to see on the Desk. */
+  desk: { today: boolean; week: boolean; next: boolean; nextCount: number }
 }
 
 const words = (value: unknown) => typeof value === 'string' ? value.trim() : ''
@@ -222,6 +227,7 @@ export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | '
       seconds: count(record.durationSeconds),
       listened: count(record.listenedSeconds),
       device: words(record.deviceName),
+      ...typeof record.activeIntervals === 'string' && { intervals: record.activeIntervals },
     })),
     cards: toCards(snapshot.vocabularyCards),
     lookups: toLookups(snapshot.wordLookupCounters, snapshot.tombstones),
@@ -236,6 +242,14 @@ export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | '
     yearGoal: setting(settings, 'goals.yearly_books', 12, 100),
     weekStart: settings['goals.week_start'] === 'MONDAY' ? 1 : 0,
     countKelvi: String(settings['reading.include_kelvi_in_daily_time']) === 'true',
+    lastRead: books.reduce<Book | undefined>((last, book) => book.lastReadAt > (last?.lastReadAt ?? 0) ? book : last, undefined),
+    sideBySide: String(settings['appearance.landscape_two_column_layout']) !== 'false',
+    desk: {
+      today: String(settings['library.today_card']) !== 'false',
+      week: String(settings['library.today_card_show_week']) !== 'false',
+      next: String(settings['library.read_next_enabled']) !== 'false',
+      nextCount: Math.max(setting(settings, 'library.read_next_recommendation_count', 3, 5), 1),
+    },
   }
 }
 
@@ -303,7 +317,7 @@ export const everything: Selection = {
   query: '', status: '', shelf: '', tag: '', format: '', sort: 'added', descending: true,
 }
 
-const compare = <T extends string | number>(a: T, b: T) => a < b ? -1 : a > b ? 1 : 0
+export const compare = <T extends string | number>(a: T, b: T) => a < b ? -1 : a > b ? 1 : 0
 const sameTag = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 export function matches(query: string, ...fields: string[]): boolean {
@@ -356,15 +370,6 @@ export const recentlyAdded = ({ books }: LibraryView, limit: number) =>
 /** Time in Kelvi counts towards the day only if the user chose that. It always counts in the totals. */
 export const countsToday = ({ id }: ReadingSession, { countKelvi }: LibraryView) => countKelvi || !id.startsWith('kelvi-')
 
-/** Whole minutes of the sessions that began on the day of [now], here in this time zone. */
-export function minutesToday(view: LibraryView, now: Date): number {
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
-  return Math.floor(view.sessions.filter(session => session.startedAt >= start && session.startedAt < end &&
-    countsToday(session, view))
-    .reduce((total, session) => total + session.seconds, 0) / 60)
-}
-
 // ---- Notebook ----
 
 export const Colors = ['yellow', 'green', 'blue', 'pink'] as const
@@ -372,7 +377,7 @@ export interface NoteSelection { query: string; type: NoteType | ''; color: stri
 export const allNotes: NoteSelection = { query: '', type: '', color: '', book: '', popular: false }
 
 /** Notes by book, the book with the newest note first, each in the order they were made. */
-export function selectNotes({ notes, byId }: LibraryView, { query, type, color, book: only, popular }: NoteSelection): { book: Book; notes: Note[] }[] {
+export function selectNotes({ notes, byId }: LibraryView, { query, type, color, book: only, popular }: NoteSelection): { book: Book; notes: Note[]; newest: number }[] {
   const wanted = notes.filter(note => {
     const book = byId.get(note.bookId)!
     return note.popular === popular && (!type || note.type === type) && (!only || note.bookId === only) &&

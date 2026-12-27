@@ -1,5 +1,5 @@
-import type { ComponentChildren, InputHTMLAttributes } from 'preact'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { createContext, type ComponentChildren, type InputHTMLAttributes } from 'preact'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { EnvelopeError } from '../crypto/envelope.ts'
 import { AddError } from '../library/add.ts'
 import { ConnectionError } from '../sync/connection.ts'
@@ -7,6 +7,7 @@ import { GitHubError } from '../sync/github.ts'
 import { PublishError } from '../sync/publish.ts'
 import { SnapshotError } from '../sync/snapshot.ts'
 import { text } from '../text.ts'
+import { goBack } from './router.ts'
 
 export const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 export const day = (at: number) => new Date(at).toLocaleDateString([], { dateStyle: 'medium' })
@@ -32,15 +33,57 @@ export const Mark = () => (
   </svg>
 )
 
-/** One page of the app. Its title takes the focus, so that a screen reader says where the user has arrived. */
-export function Page({ title, class: name, children }: { title: string; class?: string; children: ComponentChildren }) {
+export function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches)
+  useEffect(() => {
+    const media = matchMedia(query)
+    const changed = () => setMatches(media.matches)
+    media.addEventListener('change', changed)
+    return () => media.removeEventListener('change', changed)
+  }, [query])
+  return matches
+}
+
+/** Where a page is drawn: what the app shows at its top, and whether it only stands beside the page the user is on. */
+export interface Place { state?: ComponentChildren; tools?: ComponentChildren; settings?: ComponentChildren; back?: string; beside?: boolean }
+export const PlaceContext = createContext<Place>({})
+
+/**
+ * One page of the app. Its title takes the focus, so that a screen reader says where the user has arrived.
+ * [apart]: the title is not in the bar at the top but in the page itself, for a long one.
+ */
+export function Page({ title, class: name = '', tools, apart, children }: {
+  title: string; class?: string; tools?: ComponentChildren; apart?: boolean; children: ComponentChildren
+}) {
+  const place = useContext(PlaceContext)
+  const Title = place.beside ? 'h2' : 'h1'
   const heading = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
+    if (place.beside) return
     document.title = title === 'Vayana' ? title : `${title} · Vayana`
     heading.current?.focus({ preventScroll: true })
-  }, [title])
-  return <div class={name}><h1 ref={heading} tabIndex={-1}>{title}</h1>{children}</div>
+  }, [title, place.beside])
+  const shown = <Title ref={heading} class="title" tabIndex={-1}>{title}</Title>
+  return (
+    <div class={`page ${name}`}>
+      <div class="top">
+        {place.back && (
+          <a class="tool" href={place.back} aria-label={text.nav.back} title={text.nav.back} onClick={event => {
+            event.preventDefault()
+            goBack(place.back!)
+          }}><Icon path="M19 12H5M11 6l-6 6 6 6" /></a>
+        )}
+        {!apart && shown}
+        {place.state}
+        {(tools || place.tools) && <div class="capsule">{place.tools}{tools}{place.settings}</div>}
+      </div>
+      {apart && shown}
+      {children}
+    </div>
+  )
 }
+
+export const Icon = ({ path }: { path: string }) => <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg>
 
 /** A page before the library is open. */
 export const Screen = ({ title, children }: { title: string; children: ComponentChildren }) =>
@@ -50,8 +93,23 @@ export const Screen = ({ title, children }: { title: string; children: Component
 export const Progress = ({ fraction }: { fraction: number }) =>
   <span class="progress" aria-hidden="true"><span style={{ width: `${fraction * 100}%` }} /></span>
 
-export const Search = ({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) =>
-  <input class="search" type="search" aria-label={label} placeholder={label} value={value} onInput={event => onChange(event.currentTarget.value)} />
+/** With [focus], ready to type in. */
+export function Search({ label, value, focus, onChange }: { label: string; value: string; focus?: boolean; onChange: (value: string) => void }) {
+  const field = useRef<HTMLInputElement>(null)
+  // After the title of the page has taken it.
+  useEffect(() => { if (focus) field.current!.focus() }, [focus])
+  return <input ref={field} class="search" type="search" aria-label={label} placeholder={label} value={value} onInput={event => onChange(event.currentTarget.value)} />
+}
+
+/** One choice of a few, all of them in sight. */
+export const Chips = ({ label, value, options, onChange }: {
+  label: string; value: string; options: [value: string, label: string][]; onChange: (value: string) => void
+}) => (
+  <div class="tabs chips" role="group" aria-label={label}>
+    {options.map(([option, name]) =>
+      <button key={option} type="button" class="quiet small" aria-pressed={value === option} onClick={() => onChange(option)}>{name}</button>)}
+  </div>
+)
 
 export const Select = ({ id, label, value, options, onChange }: {
   id: string; label: string; value: string; options: [value: string, label: string][]; onChange: (value: string) => void

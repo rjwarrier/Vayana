@@ -23,17 +23,19 @@ const publish = (file: string, records: object) => publishTo(fake, file, records
 const titles = (page: Page) => page.locator('main li .words > b').allTextContents()
 const assets = () => fake.requests.filter(request => request.includes('/vayana/assets/'))
 
-test('home shows what is being read, what is next and what is new', async ({ context }) => {
+test('the desk shows what is being read, what is next and what is new', async ({ context }) => {
   const now = Date.now()
   await publish('reading-sessions', { readingSessions: [
     { syncId: 's', bookSyncId: 'reading', startedAt: new Date().setHours(0, 0, 0, 0), endedAt: now, durationSeconds: 660, deviceName: 'Pixel' },
   ] })
   const page = await open(context)
   const row = (name: string) => page.locator('section', { has: page.getByRole('heading', { name }) })
-  await expect(row('Continue reading').getByRole('link')).toHaveText([/Title of finished.*Reading/])
-  await expect(row('Read next')).toHaveCount(0) // the Kindle took the only one off the list
+  await expect(row('Currently reading').locator('h3')).toHaveText(['Title of finished'])
+  // The Kindle took the only one off the list.
+  await expect(row('Read next').getByText('Suggestions from your library')).toBeVisible()
   await expect(row('Recently added').getByRole('link')).toHaveCount(8)
-  await expect(page.getByText('11 of 20 minutes read')).toBeVisible()
+  await expect(page.getByText('11 min read')).toBeVisible()
+  await expect(page.getByText('Goal: 11 / 20 min')).toBeVisible()
   await expect(page.getByText('Title of deleted')).toHaveCount(0)
 })
 
@@ -44,9 +46,10 @@ test('searches, filters and comes back to the same book', async ({ context }) =>
   await page.getByLabel('Search books').fill('NARAYAN')
   expect(await titles(page)).toEqual(['Title of reading'])
   await page.getByRole('button', { name: 'Clear search and filters' }).click()
-  await page.getByLabel('Status').selectOption('Paused')
+  await page.getByRole('button', { name: 'Paused' }).click()
   expect(await titles(page)).toEqual(['Title of paused'])
-  await page.getByLabel('Status').selectOption('Any')
+  await page.getByRole('button', { name: 'All', exact: true }).click()
+  await page.getByText('Filter and sort').click()
   await page.getByLabel('Sort by').selectOption('Title')
   await page.getByLabel('Descending').uncheck()
   await page.getByLabel('Show as list').check()
@@ -110,14 +113,17 @@ test('the notebook shows own notes first and popular quotes on request', async (
     selectedText: index ? `Passage ${index}` : '', chapterTitle: 'One', createdAt: 1_000 + index, updatedAt: 1_000 + index,
   })) })
   const page = await open(context)
-  await go(page, 'Notebook')
-  await expect(page.getByText('150 notes')).toBeVisible()
+  await go(page, 'Notes')
+  await expect(page.getByRole('status').filter({ hasText: '150 notes' })).toBeVisible()
+  await expect(page.getByText('Select a book to review its notes')).toBeVisible()
+  await page.getByRole('link', { name: /Title of reading.*150 notes.*1 chapter/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Title of reading' })).toBeFocused()
   await expect(page.getByText('Bookmark without text')).toBeVisible()
   await expect(page.locator('.notes li')).toHaveCount(100)
   await page.getByRole('button', { name: 'Show more' }).click()
   await expect(page.locator('.notes li')).toHaveCount(150)
   await page.getByLabel('Search notes').fill('passage 14')
-  await expect(page.getByText('11 notes')).toBeVisible()
+  await expect(page.locator('.notes li')).toHaveCount(11)
   await expect(page.getByText('Highlight, blue · One').first()).toBeVisible()
   await page.getByLabel('Search notes').fill('')
   await page.getByLabel('Popular quotes instead').check()

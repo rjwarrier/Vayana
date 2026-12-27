@@ -84,7 +84,7 @@ const faults = (page: Page) => page.evaluate(() => {
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`every screen has names, order, size and contrast, ${scheme}`, async ({ context }) => {
-    test.setTimeout(60_000)
+    test.setTimeout(90_000)
     const page = await openLibrary(context, port, false, async page => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.goto(`/tests/browser/app.html?${port}`)
@@ -93,9 +93,9 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByLabel('By hand').check()
       expect(await faults(page), 'connect by hand').toEqual([])
     })
-    for (const width of [1000, 320]) {
+    for (const width of [1280, 1000, 320]) {
       await page.setViewportSize({ width, height: 700 })
-      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/statistics', '/year', '/highlights', '/lookups', '/words', '/settings', '/deleted', '/add', '/add/offline', '/book/p', '/book/none']) {
+      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/statistics', '/year', '/highlights', '/lookups', '/words', '/settings', '/settings/connection', '/settings/storage', '/notebook/b', '/deleted', '/add', '/add/offline', '/book/p', '/book/none']) {
         await page.evaluate(path => { location.hash = path }, path)
         await expect(page.locator('h1')).toBeFocused()
         expect(await faults(page), `${path} at ${width}`).toEqual([])
@@ -108,7 +108,7 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(await faults(page), 'deleting a word').toEqual([])
     await page.keyboard.press('Escape')
     const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
-    for (const [path, ...names] of [['/book/b', 'Shelves', 'Edit details', 'Change cover', 'Delete', 'Edit'], ['/book/p', 'Pages and dates', 'Add session manually'], ['/shelves', 'New shelf', 'Edit Holiday'], ['/notebook', 'Edit']]) {
+    for (const [path, ...names] of [['/book/b', 'Shelves', 'Edit details', 'Change cover', 'Delete', 'Edit'], ['/book/p', 'Pages and dates', 'Add session manually'], ['/shelves', 'New shelf', 'Edit Holiday'], ['/notebook/b', 'Edit']]) {
       await page.evaluate(path => { location.hash = path! }, path)
       for (const name of names) {
         await press(name)
@@ -117,6 +117,17 @@ for (const scheme of ['light', 'dark'] as const) {
         await page.keyboard.press('Escape')
         await expect(page.getByRole('dialog')).toHaveCount(0)
       }
+    }
+    await page.evaluate(() => { location.hash = '/' })
+    for (const name of ['Add book', 'Today\'s sessions', 'More options for A book']) {
+      await press(name)
+      expect(await faults(page), name).toEqual([])
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
+    for (const chart of ['Bars', 'Heatmap']) {
+      await page.getByRole('button', { name: /Switch chart view/ }).click()
+      expect(await faults(page), chart).toEqual([])
     }
     await page.evaluate(() => { location.hash = '/add' })
     await page.getByLabel('EPUB or PDF files').setInputFiles({ name: 'New.epub', mimeType: '', buffer: epub(['one.xhtml'], { 'one.xhtml': '<p/>' }) })
@@ -131,7 +142,7 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await faults(page), name).toEqual([])
       await page.keyboard.press('Escape')
     }
-    await page.evaluate(() => { location.hash = '/settings' })
+    await page.evaluate(() => { location.hash = '/settings/connection' })
     await page.getByRole('button', { name: 'Disconnect' }).click()
     expect(await faults(page), 'disconnect').toEqual([])
     await page.keyboard.press('Escape')

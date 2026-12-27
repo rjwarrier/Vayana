@@ -217,7 +217,6 @@ export function DeletedPage() {
   const own = text.deleted
   return (
     <Page title={own.title}>
-      <p><a href="#/books">{own.back}</a></p>
       <Status>{view.deleted.length === 0 && own.none}</Status>
       <ul class="rows">
         {view.deleted.map(({ book, at, until }) => (

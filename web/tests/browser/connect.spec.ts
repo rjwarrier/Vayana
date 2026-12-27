@@ -65,7 +65,7 @@ test('connects with a setup file, locks on reload and unlocks', async ({ context
   const page = await open(context)
   await expect(heading(page, 'Connect your library')).toBeFocused()
   await connected(page)
-  await expect(heading(page, 'Home')).toBeFocused()
+  await expect(heading(page, 'Desk')).toBeFocused()
   await settings(page)
   await expect(page.getByText('reader/library (main)')).toBeVisible()
   await page.goBack()
@@ -86,7 +86,7 @@ test('connects with a setup file, locks on reload and unlocks', async ({ context
   await button(page, 'Unlock').click()
   await inLibrary(page)
   await settings(page)
-  await expect(page.getByText('Up to date')).toBeVisible()
+  await expect(page.getByRole('main').getByText(/Last synced/).first()).toBeVisible()
   expect(fake.requests).toEqual(['GET /repos/reader/library/git/ref/heads/main'])
 })
 
@@ -210,7 +210,7 @@ test('a token that expires later is reported beside the library', async ({ conte
     return true
   }
   await settings(page)
-  await button(page, 'Check for changes').click()
+  await page.getByRole('main').getByRole('button', { name: 'Sync now' }).first().click()
   await expect(page.getByRole('alert').first()).toContainText('did not accept the token')
   await page.goBack()
   await inLibrary(page)

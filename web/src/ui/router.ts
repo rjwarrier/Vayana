@@ -9,12 +9,13 @@ function current(): string {
 }
 export const readLink = (id: string) => `#/read/${encodeURIComponent(id)}`
 export const bookLink = (id: string) => `#/book/${encodeURIComponent(id)}`
+export const notesLink = (id: string) => `#/notebook/${encodeURIComponent(id)}`
 
 let moves = 0
-/** Leaves the reader. Back when there is a page to go back to, so that Back does not then return to the reader. */
-export function leaveReader(id: string): void {
+/** Back when there is a page to go back to, so that Back does not then return here. Otherwise to [parent]. */
+export function goBack(parent: string): void {
   if (moves) history.back()
-  else location.replace(bookLink(id))
+  else location.replace(parent)
 }
 
 /**

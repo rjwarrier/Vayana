@@ -21,8 +21,8 @@ import { text } from '../text.ts'
 import { useLibrary } from './books.tsx'
 import { Lookup } from './lookup.tsx'
 import { NoteEditor, NoteItem, NoteText } from './notebook.tsx'
-import { clock, describe, NewTabLink, Select, Sheet as SheetView } from './parts.tsx'
-import { leaveReader } from './router.ts'
+import { clock, describe, NewTabLink, Select, Sheet as SheetView, useMedia } from './parts.tsx'
+import { bookLink, goBack } from './router.ts'
 import type { Sync } from './sync.ts'
 
 const words = text.reader
@@ -69,17 +69,6 @@ const toMark = ({ id, type, color, locator, note, text: marked }: Note): EngineA
   note: note || null,
   text: marked,
 })
-
-function useMedia(query: string): boolean {
-  const [matches, setMatches] = useState(() => matchMedia(query).matches)
-  useEffect(() => {
-    const media = matchMedia(query)
-    const changed = () => setMatches(media.matches)
-    media.addEventListener('change', changed)
-    return () => media.removeEventListener('change', changed)
-  }, [query])
-  return matches
-}
 
 export function ReaderScreen({ book, store, session, library, sync }: {
   book: Book; store: Store; session: Session; library: Library; sync: Sync
@@ -212,7 +201,7 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   }
   const actNow = useRef(act)
   actNow.current = act
-  const leave = () => leaveReader(book.id)
+  const leave = () => goBack(bookLink(book.id))
   const toggleFullScreen = () =>
     (document.fullscreenElement ? document.exitFullscreen() : root.current!.requestFullscreen()).catch(() => undefined)
 
