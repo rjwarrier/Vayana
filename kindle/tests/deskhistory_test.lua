@@ -29,4 +29,22 @@ assert(DeskHistory.total(reset.days[today],{old={seconds=600,startedAt=midnight-
 local empty=DeskHistory.collect({readingSessions={}},tombstones,"Paperwhite",noon)
 assert(DeskHistory.total(empty.days[today],nil,empty)==0)
 local count=0;for _ in pairs(h.days)do count=count+1 end;assert(count==14)
+-- Other devices: phone and other Kindles by day, split at midnight; not this Kindle, Kelvi, deleted or reset sessions.
+records[#records+1]=session("session-late",midnight-60000,midnight+180000,240,"Pixel")
+records[#records+1]=session("session-late",midnight-60000,midnight+60000,120,"Pixel") -- an older checkpoint of the same session
+records[#records+1]=session("session-old",midnight,midnight+60000,60,nil)
+records[#records].deviceName=nil
+records[#records+1]=session("kelvi-a",midnight,midnight+600000,600,"Pixel")
+records[#records+1]=session("session-deleted",midnight,midnight+600000,600,"Pixel")
+local both=DeskHistory.collect({readingSessions=records},{tombstones={{entityType="reading_session",syncId="kindle-deleted"},
+ {entityType="reading_session",syncId="session-deleted"}}},"Paperwhite",noon)
+assert(DeskHistory.other(both.others[yesterday])==60)
+assert(DeskHistory.other(both.others[today])==180+60+60+60,DeskHistory.other(both.others[today]))
+assert(DeskHistory.total(both.days[today],nil,both)==120,"Other devices changed this Kindle's own total")
+-- Uploaded by this Kindle under an earlier name: already in its own sessions.
+assert(DeskHistory.other(both.others[today],{["kindle-other"]={seconds=60}})==300)
+assert(DeskHistory.other(nil)==nil,"A day no sync covered became zero")
+local after_reset=DeskHistory.collect({readingSessions=records},{tombstones={{entityType="reading_progress_reset",syncId="reset:book",deletedAt=midnight+1}}},"Paperwhite",noon)
+assert(DeskHistory.other(after_reset.others[today])==0,"Reset reading still counted on other devices")
+print("PASS: other devices' reading is totalled by day without Kelvi, deleted, reset or repeated sessions")
 print("PASS: synced Desk history splits at midnight, deduplicates IDs, scopes devices and honors deletes/resets")

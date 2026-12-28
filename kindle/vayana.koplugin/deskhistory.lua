@@ -1,4 +1,5 @@
--- Reading-session history for the current Kindle. Never replay old Git commits.
+-- Reading-session history for Desk: this Kindle's sessions one by one, and the daily totals of every
+-- other device. Never replay old Git commits.
 local H={}
 function H.window(now)
     local date=os.date("*t",now)
@@ -16,7 +17,7 @@ end
 function H.collect(document,tombstones,device,now)
     assert(type(document)=="table" and type(document.readingSessions)=="table","Invalid reading history")
     assert(#document.readingSessions<=200000,"Reading history exceeds Vayana's session limit")
-    local result={days={},deleted={},resets={},device=device}
+    local result={days={},others={},deleted={},resets={},device=device}
     for _,t in ipairs(tombstones and tombstones.tombstones or {})do
         if t.entityType=="reading_session" and type(t.syncId)=="string" then result.deleted[t.syncId]=true end
         if t.entityType=="reading_progress_reset" then
@@ -25,10 +26,11 @@ function H.collect(document,tombstones,device,now)
         end
     end
     local window=H.window(now)
-    for _,day in ipairs(window)do result.days[day.key]={}end
+    for _,day in ipairs(window)do result.days[day.key]={};result.others[day.key]={seconds=0,kindles={}}end
     local latest={}
     for _,s in ipairs(document.readingSessions)do
-        if type(s.syncId)=="string" and s.syncId:sub(1,7)=="kindle-" and s.deviceName==device
+        -- Kelvi (audiobook) time stays out of the day's reading, as on the phone's Desk by default.
+        if type(s.syncId)=="string" and s.syncId:sub(1,6)~="kelvi-"
             and type(s.startedAt)=="number" and type(s.endedAt)=="number" and type(s.durationSeconds)=="number"
             and s.startedAt>0 and s.endedAt>s.startedAt and s.endedAt<=now*1000+300000 and s.durationSeconds>0
             and s.endedAt>window[1].start and s.startedAt<window[#window].finish then
@@ -61,11 +63,28 @@ function H.collect(document,tombstones,device,now)
                         credit=credit+math.max(0,math.min(range[2],day.finish,now*1000)-math.max(range[1],day.start))*factor/1000
                     end
                 end
-                if credit>0 then result.days[day.key][id]={seconds=credit,bookSyncId=s.bookSyncId,startedAt=s.startedAt}end
+                if credit>0 then
+                    local kindle=id:sub(1,7)=="kindle-"
+                    local other=result.others[day.key]
+                    if kindle and s.deviceName==device then
+                        result.days[day.key][id]={seconds=credit,bookSyncId=s.bookSyncId,startedAt=s.startedAt}
+                    elseif kindle then other.kindles[id]=math.floor(credit)
+                    else other.seconds=other.seconds+credit end
+                end
             end
         end
     end
     return result
+end
+-- Seconds read on the other devices that day; nil when no sync covered it. A session this Kindle
+-- uploaded under an earlier device name is still its own, and is not counted a second time.
+function H.other(entry,local_sessions)
+    if type(entry)~="table" then return end
+    local total=tonumber(entry.seconds) or 0
+    for id,seconds in pairs(entry.kindles or {})do
+        if not (local_sessions and local_sessions[id])then total=total+seconds end
+    end
+    return math.floor(total)
 end
 function H.total(remote,local_sessions,policy)
     local total=0

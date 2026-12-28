@@ -460,13 +460,17 @@ local function deskHero(ctx, hero, inner, compact)
     return tap(ctx, "desk-current", row, hero.on_open)
 end
 
-local function deskStats(stats, inner)
+-- stats.today_scope ("kindle" or "all") names whose minutes TODAY counts; tapping it switches.
+local function deskStats(ctx, stats, inner)
     local col = math.floor(inner / 3)
-    local function column(title, seconds, w, pad, fraction)
+    local function column(title, seconds, w, pad, fraction, swap)
         local value = HorizontalGroup:new{ align = "bottom", label(minutesText(seconds), "bold", 58),
             seconds ~= nil and label(" min", "sans", 28) or hspan(0) }
-        local content = VerticalGroup:new{ align = "left", vspan(px(20)), label(title, "bold", 22, MUTED, w - pad),
-            vspan(px(4)), value }
+        local heading = label(title, "bold", 22, MUTED, w - pad - (swap and px(44) or 0))
+        if swap then
+            heading = HorizontalGroup:new{ align = "center", heading, hspan(px(8)), icon("sort", 24) }
+        end
+        local content = VerticalGroup:new{ align = "left", vspan(px(20)), heading, vspan(px(4)), value }
         -- Today's goal, as a bar under the minutes.
         if fraction then
             content[#content + 1] = vspan(px(10))
@@ -476,7 +480,10 @@ local function deskStats(stats, inner)
         return HorizontalGroup:new{ align = "top", hspan(pad), LeftContainer:new{
             dimen = Geom:new{ w = w - pad, h = size(content).h }, content } }
     end
-    local a = column("TODAY", stats.today, col, 0, stats.goal_fraction)
+    local scope = stats.today_scope
+    local a = column(scope == "all" and "TODAY · ALL DEVICES" or scope and "TODAY · KINDLE" or "TODAY", stats.today, col, 0,
+        stats.goal_fraction, stats.on_today_scope)
+    a = tap(ctx, "desk-today-scope", a, stats.on_today_scope)
     local b = column("THIS SESSION", stats.session, col - 1, px(36))
     local c = column("THIS WEEK", stats.week, inner - 2 * col - 1, px(36))
     local h = math.max(size(a).h, size(b).h, size(c).h)
@@ -491,9 +498,12 @@ local function deskStats(stats, inner)
 end
 
 -- Bars or a line, switched from the chart itself: the two buttons in its title row, or a tap on
--- the chart, which flips to the other style.
-local function deskChart(ctx, days, average, inner, style, on_style)
+-- the chart, which flips to the other style. split: each day's bar has two sides, this Kindle
+-- (black, left) and the other devices (grey, right), each with its own minutes.
+-- as_of: when the other devices' minutes were last brought in, under the chart.
+local function deskChart(ctx, days, average, inner, style, on_style, split, as_of)
     local line = style == "line"
+    split = split and not line
     local title = label("Last 7 days", "bold", 30)
     local avg = average and label("Avg " .. math.floor(average / 60 + 0.5) .. " min/day", "sans", 24, MUTED) or hspan(0)
     local switch = HorizontalGroup:new{ align = "center",
@@ -509,7 +519,19 @@ local function deskChart(ctx, days, average, inner, style, on_style)
     local area, maxbar = px(196), px(150)
     local radius, thickness = px(9), math.max(2, px(4))
     local maximum = 1
-    for _, day in ipairs(days) do maximum = math.max(maximum, math.floor((day.seconds or 0) / 60)) end
+    for _, day in ipairs(days) do
+        local longest = split and math.max(day.kindle or 0, day.other or 0) or day.seconds or 0
+        maximum = math.max(maximum, math.floor(longest / 60))
+    end
+    -- One side of a split bar. A side without a whole minute stays empty: no "0" beside a real bar.
+    local side_gap = px(6)
+    local side_w = math.floor((colw - side_gap) / 2)
+    local function side(seconds, color, today)
+        local minutes = math.floor((seconds or 0) / 60)
+        if minutes < 1 then return hspan(side_w) end
+        return VerticalGroup:new{ align = "center", label(tostring(minutes), today and "bold" or "sans", 22, BLACK, side_w), vspan(px(8)),
+            rect(side_w, math.max(px(3), math.floor(minutes / maximum * maxbar + 0.5)), color, px(6)) }
+    end
     local bars, names = HorizontalGroup:new{ align = "bottom" }, HorizontalGroup:new{ align = "top" }
     local points = {}
     for i, day in ipairs(days) do
@@ -526,6 +548,10 @@ local function deskChart(ctx, days, average, inner, style, on_style)
                 vspan(area - size(value).h - lift - barh - radius), value, vspan(lift + barh + radius) }
             local x = (i - 1) * (colw + gap) + math.floor(colw / 2)
             points[i] = minutes and { x, area - radius - barh } or false
+        elseif split and ((day.kindle or 0) >= 60 or (day.other or 0) >= 60) then
+            local pair = HorizontalGroup:new{ align = "bottom", side(day.kindle, BLACK, today), hspan(side_gap),
+                side(day.other, BAR, today) }
+            stack = VerticalGroup:new{ align = "center", vspan(area - size(pair).h), pair }
         else
             stack = VerticalGroup:new{ align = "center",
                 vspan(area - size(value).h - px(8) - barh), value, vspan(px(8)),
@@ -541,7 +567,17 @@ local function deskChart(ctx, days, average, inner, style, on_style)
             radius = radius, thickness = thickness } }
     end
     plot = tap(ctx, "chart-flip", plot, on_style and function() on_style(line and "bars" or "line") end or nil)
-    return VerticalGroup:new{ align = "left", head, vspan(px(22)), plot, rect(inner, px(2)), vspan(px(12)), names }
+    local chart = VerticalGroup:new{ align = "left", head, vspan(px(22)), plot, rect(inner, px(2)), vspan(px(12)), names }
+    if split then
+        chart[#chart + 1] = vspan(px(12))
+        chart[#chart + 1] = HorizontalGroup:new{ align = "center", rect(px(22), px(22), BLACK, px(4)), hspan(px(10)),
+            label("This Kindle", "sans", 22, MUTED), hspan(px(32)), rect(px(22), px(22), BAR, px(4)), hspan(px(10)),
+            label("Other devices" .. (as_of and " " .. as_of or ""), "sans", 22, MUTED) }
+    elseif as_of then
+        chart[#chart + 1] = vspan(px(12))
+        chart[#chart + 1] = label("Other devices " .. as_of, "sans", 22, MUTED, inner)
+    end
+    return chart
 end
 
 local function deskQueue(ctx, queue, inner)
@@ -620,9 +656,10 @@ function R.desk(model)
     local function build(c, compact, keep)
         local list, shown = {}, {}
         list[#list + 1] = inset(deskHero(c, model.hero, inner, compact), margin)
-        if keep.stats then list[#list + 1] = inset(deskStats(model, inner), margin); shown.stats = true end
+        if keep.stats then list[#list + 1] = inset(deskStats(c, model, inner), margin); shown.stats = true end
         if keep.chart then
-            list[#list + 1] = inset(deskChart(c, model.days, model.average, inner, model.chart_style, model.on_chart_style), margin)
+            list[#list + 1] = inset(deskChart(c, model.days, model.average, inner, model.chart_style, model.on_chart_style,
+                model.split, model.others_as_of), margin)
             shown.chart = true
         end
         if keep.queue then list[#list + 1] = inset(deskQueue(c, model.queue, inner), margin); shown.queue = true end
@@ -1217,14 +1254,20 @@ function R.Dialog:init()
     local W, H = Screen:getWidth(), Screen:getHeight()
     self.dimen = Geom:new{ x = 0, y = 0, w = W, h = H }
     local s = self.card:getSize()
-    self.card_rect = Geom:new{ x = math.floor((W - s.w) / 2), y = math.floor((H - s.h) / 2), w = s.w, h = s.h }
+    -- card_y places a card away from what it is about; without it the card is centred.
+    self.card_rect = Geom:new{ x = math.floor((W - s.w) / 2), y = self.card_y or math.floor((H - s.h) / 2), w = s.w, h = s.h }
     self.key_events = self.key_events or {}
     self.ges_events = self.ges_events or {}
     if Device:hasKeys() then self.key_events.Close = { { Device.input.group.Back } } end
     if Device:isTouchDevice() then
         self.ges_events.TapOutside = { GestureRange:new{ ges = "tap", range = self.dimen } }
     end
-    self[1] = CenterContainer:new{ dimen = Geom:new{ w = W, h = H }, self.card }
+    if self.card_y then
+        self[1] = VerticalGroup:new{ align = "left", vspan(self.card_y),
+            CenterContainer:new{ dimen = Geom:new{ w = W, h = s.h }, self.card } }
+    else
+        self[1] = CenterContainer:new{ dimen = Geom:new{ w = W, h = H }, self.card }
+    end
 end
 function R.Dialog:onShow() UIManager:setDirty(self, function() return "ui", self.card_rect end); return true end
 function R.Dialog:onCloseWidget()
@@ -1297,6 +1340,93 @@ function R.settingPicker(model)
     local page=1
     for i,value in ipairs(model.choices)do if value==model.current then page=math.ceil(i/per_page);break end end
     return build(page)
+end
+
+-- The meaning of a word held on the page. model: pages ({word, kind, dict, text, missing} per dictionary),
+-- boxes (where the word is on screen), on_highlight, on_wikipedia, on_full, close_callback.
+function R.wordCard(model)
+    setup()
+    local margin = px(40)
+    local card_w = math.min(S.w - 2 * margin, px(992))
+    local border, pad = px(3), px(34)
+    local inner = card_w - 2 * (border + pad)
+    -- The larger free side of the page, so the word and its line stay readable.
+    local top, bottom
+    for _, b in ipairs(model.boxes or {}) do
+        if b and b.y and b.h then
+            top, bottom = math.min(top or b.y, b.y), math.max(bottom or 0, b.y + b.h)
+        end
+    end
+    local below = not top or S.h - bottom >= top
+    local room = math.max(top and (below and S.h - bottom or top) or 0, math.floor(S.h * 0.5)) - 2 * margin
+    local build
+    build = function(index)
+        local page = model.pages[index]
+        local ctx, dialog = { taps = {} }, nil
+        -- Closes the card only; the reader's own clean-up belongs to the action that follows.
+        local function leave(run) return function() UIManager:close(dialog); if run then run() end end end
+        local close = button(ctx, "word-close", "", { icon = "close", icon_size = 34, height = 64, border = 0, pad = 14 },
+            function() dialog:onClose() end)
+        local head_w = inner - size(close).w - px(12)
+        local titles = VerticalGroup:new{ align = "left", label(page.word, "serif", 42, BLACK, head_w) }
+        local about = {}
+        if page.kind and page.kind ~= "" then about[#about + 1] = page.kind end
+        if page.dict and page.dict ~= "" then about[#about + 1] = page.dict end
+        if #about > 0 then titles[#titles + 1] = label(table.concat(about, " · "), "sans", 22, MUTED, head_w) end
+        titles = screenshotTitle(titles)
+        -- Measured on its own: a group keeps its first size, so nothing may be added to it afterwards.
+        local head = VerticalGroup:new{ align = "left", HorizontalGroup:new{ align = "center", titles,
+            hspan(inner - size(titles).w - size(close).w), close }, vspan(px(14)), rect(inner, px(2)), vspan(px(20)) }
+
+        local foot = VerticalGroup:new{ align = "left", vspan(px(24)) }
+        if #model.pages > 1 then
+            local count = label(index .. " of " .. #model.pages, "bold", 24)
+            local side = math.floor((inner - size(count).w - 2 * px(20)) / 2)
+            local function turn(n) return leave(function() UIManager:show(build(n)) end) end
+            foot[#foot + 1] = HorizontalGroup:new{ align = "center",
+                button(ctx, "word-previous", "Previous", { icon = "previous", width = side, height = 64, radius = px(16), font = 24,
+                    disabled = index == 1 }, turn(index - 1)), hspan(px(20)), count, hspan(px(20)),
+                button(ctx, "word-next", "Next", { icon = "next", icon_after = true, width = side, height = 64, radius = px(16),
+                    font = 24, disabled = index == #model.pages }, turn(index + 1)) }
+            foot[#foot + 1] = vspan(px(14))
+        end
+        local actions = {}
+        if model.on_highlight then actions[#actions + 1] = { "word-highlight", "Highlight", leave(model.on_highlight) } end
+        if model.on_wikipedia then actions[#actions + 1] = { "word-wikipedia", "Wikipedia", model.on_wikipedia } end
+        actions[#actions + 1] = { "word-full", page.missing and "More options" or "Full entry", leave(model.on_full) }
+        local w = math.floor((inner - (#actions - 1) * px(14)) / #actions)
+        local row = HorizontalGroup:new{ align = "center" }
+        for i, action in ipairs(actions) do
+            if i > 1 then row[#row + 1] = hspan(px(14)) end
+            row[#row + 1] = button(ctx, action[1], action[2], { width = w, height = 72, radius = px(16), font = 26,
+                max_text = w - px(30) }, action[3])
+        end
+        foot[#foot + 1] = row
+
+        local limit = math.min(px(620), room - 2 * (border + pad) - size(head).h - size(foot).h)
+        local text = para(page.text, "sans", 30, inner, nil, { line_height = 0.3 })
+        local scroll
+        if size(text).h > limit then
+            local line = text.line_height_px or px(40)
+            if text.free then text:free() end
+            scroll = require("ui/widget/scrolltextwidget"):new{ text = page.text, face = face("sans", 30), width = inner,
+                height = math.max(3, math.floor(limit / line)) * line }
+            text = scroll
+        end
+        local parts = VerticalGroup:new{ align = "left", head, text, foot }
+        local content = VerticalGroup:new{ align = "left", vspan(pad), HorizontalGroup:new{ hspan(pad), parts, hspan(pad) }, vspan(pad) }
+        local card = FrameContainer:new{ bordersize = border, color = BLACK, radius = px(24), background = WHITE,
+            padding = 0, margin = 0, content }
+        local card_y = below and math.max(0, S.h - size(card).h - margin) or margin
+        dialog = R.Dialog:new{ card = card, card_y = card_y, close_callback = model.close_callback }
+        if scroll then
+            scroll.dialog = dialog
+            if scroll.text_widget then scroll.text_widget.dialog = dialog end
+        end
+        dialog.taps, dialog.index, dialog.scroll = ctx.taps, index, scroll
+        return dialog
+    end
+    return build(1)
 end
 
 -- model: title, subtitle, stats ({label, value} × up to 3) or nil, note, primary {id, text, icon, callback},

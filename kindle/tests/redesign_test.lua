@@ -241,6 +241,35 @@ local chart=find(page,0);assert(chart and #chart.points==7 and chart.points[3]==
 local painted=0
 chart:paintTo({paintRect=function()painted=painted+1 end},0,0);assert(painted>50,"The line was not drawn")
 page.taps["chart-bars"]();assert(styles[3]=="bars")
+-- Split bars: two sides a day, each with its minutes; a side under a minute is left out. A line is never split.
+do
+ local function texts(widget,out)
+  if type(widget)~="table" then return out end
+  if rawget(widget,"text") then out[#out+1]=widget.text end
+  for _,child in ipairs(widget)do texts(child,out)end
+  return out
+ end
+ local flips=0
+ local split={split=true,others_as_of="as of 28 Dec 14:38",today_scope="all",on_today_scope=function()flips=flips+1 end,days={{label="Sun"},{label="Mon",seconds=0,kindle=0,other=0},
+  {label="Tue",seconds=1,kindle=59,other=59},{label="Wed",seconds=1,kindle=0,other=2220},{label="Thu",seconds=1,kindle=2460,other=0},
+  {label="Fri",seconds=1,kindle=86340,other=60},{label="Sat",seconds=1,kindle=2580,other=2820}}}
+ for _,dims in ipairs({{1072,1448},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  local p,s=R.desk(model(split));p[1]:getSize();checkPaintable(p)
+  assert(p[1][1]:getSize().w<=W and p[1][1]:getSize().h==H,"Split chart does not fit "..W.."x"..H)
+  if s.stats then p.taps["desk-today-scope"]();assert(flips>0)end
+ end
+ W,H=1072,1448
+ local all=" "..table.concat(texts(R.desk(model(split)),{})," | ").." "
+ for _,text in ipairs({"TODAY · ALL DEVICES","This Kindle","Other devices as of 28 Dec 14:38"," 37 "," 41 "," 1439 "," 1 "," 43 "," 47 "})do
+  assert(all:find(text,1,true),"Missing on Desk: "..text.." in "..all)end
+ split.chart_style="line"
+ assert(table.concat(texts(R.desk(model(split)),{})," | "):find("Other devices as of 28 Dec 14:38",1,true),"The line hid how old the time is")
+ split.today_scope="kindle";split.others_as_of=nil
+ all=table.concat(texts(R.desk(model(split)),{})," | ")
+ assert(all:find("TODAY · KINDLE",1,true) and not all:find("Other devices",1,true),"The line chart was split")
+end
+print("PASS: Desk switches Today between this Kindle and all devices, and splits each day's bar in two")
 print("PASS: redesigned Desk fits portrait and landscape, keeps Read next over the chart, and routes every tap")
 print("PASS: Desk chart switches between bars and a line in place; Details sits beside Resume")
 
@@ -278,6 +307,30 @@ controller.setDeskChartStyle=function(_,v)style=v end
 desk.show(controller,books,Library);page=shown[#shown];local n=#shown
 page.taps["chart-line"]();assert(style=="line" and #shown==n+1 and shown[#shown].taps["chart-bars"],"Desk did not redraw with the line")
 controller.deskChartStyle,controller.setDeskChartStyle=nil,nil
+-- Today: this Kindle or every device, switched in place; bars keep both sides either way.
+do
+ local original,scope,told=controller.deskReadingStats,"kindle",nil
+ local others=true
+ controller.deskReadingStats=function()return {today=1200,session=60,others_known=others,goal=30,goal_fraction=.66,goal_text="20 of 30 min today",
+  goal_text_kindle="20 of 30 min today on this Kindle",days={{label="Mon"},{label="Tue",seconds=600,other=0},{label="Wed",seconds=0,other=1800},
+  {label="Thu",seconds=60,other=30},{label="Fri",seconds=0,other=0},{label="Sat",seconds=3600,other=600},{label="Sun",seconds=1200,other=others and 1500 or nil}}}end
+ controller.deskTimeScope=function()return scope end
+ controller.setDeskTimeScope=function(_,v)scope=v end
+ controller.message=function(_,t)told=t end
+ local original_desk,seen=R.desk,nil
+ R.desk=function(m)seen=m;return original_desk(m)end
+ desk.show(controller,books,Library);page=shown[#shown]
+ assert(seen.today==1200 and seen.week==5460 and seen.today_scope=="kindle" and seen.goal_fraction==.66 and seen.split)
+ page.taps["desk-today-scope"]();page=shown[#shown]
+ assert(scope=="all" and seen.today==2700 and seen.week==5460+3930 and seen.average==(5460+3930)/6 and not told,seen.week)
+ assert(seen.goal_fraction==nil and seen.goal_text:find("on this Kindle",1,true),"The Kindle goal was shown as every device's")
+ assert(seen.days[1].seconds==nil and seen.days[3].seconds==1800 and seen.days[3].kindle==0,"All-device days are wrong")
+ page.taps["desk-today-scope"]();assert(scope=="kindle" and seen.today==1200)
+ others=false;desk.show(controller,books,Library);shown[#shown].taps["desk-today-scope"]()
+ assert(seen.today_scope=="kindle" and seen.today==1200 and told:find("Tap Sync",1,true),"No hint that a sync is needed")
+ R.desk=original_desk
+ controller.deskReadingStats,controller.deskTimeScope,controller.setDeskTimeScope,controller.message=original,nil,nil,nil
+end
 desk.show(controller,books,Library);page=shown[#shown]
 before=#closed;page.taps["tab-sync"]();assert(calls.refresh and #closed==before,"Sync hid Desk before the refresh")
 ticks[#ticks]();assert(calls.covers==2,"Desk asked covers for hidden or missing cards")
@@ -569,6 +622,39 @@ do
  menu=R.inBookMenu(m);assert(menu.card_rect.h<H and menu.card_rect.y>=0 and menu.taps["menu-Reading settings"],"Full in-book menu overflows in landscape: "..menu.card_rect.h)
  W,H=1072,1448
  print("PASS: in-book menu card fits portrait and landscape, routes every button, and closes on a tap outside")
+end
+
+-- Word card: clear of the word on the page, one dictionary at a time, long meanings scroll.
+do
+ stub("ui/widget/scrolltextwidget",{new=function(_,o)o.text_widget={};o.getSize=function(s)return {w=s.width,h=s.height}end;return o end})
+ local hits
+ local function hit(n)return function()hits[#hits+1]=n end end
+ local function m(text,boxes)return {pages={{word="solemn",kind="adjective",dict="GNU Collaborative International Dictionary of English",text=text},
+  {word="solemn",dict="Second",text="Grave."}},boxes=boxes,on_highlight=hit("highlight"),on_wikipedia=hit("wikipedia"),on_full=hit("full"),close_callback=hit("close")}end
+ for _,dims in ipairs({{1072,1448},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  for _,text in ipairs({"Serious.",("A long meaning. "):rep(300)})do
+   for _,y in ipairs({math.floor(H*0.1),math.floor(H*0.85)})do
+    hits={}
+    local card=R.wordCard(m(text,{{x=100,y=y,w=80,h=30}}))
+    checkPaintable(card);card.card:getSize()
+    local r=card.card_rect
+    assert(r.x>=0 and r.y>=0 and r.x+r.w<=W and r.y+r.h<=H,"Word card leaves the screen at "..W.."x"..H..": "..r.y.."+"..r.h)
+    assert(r.y>=y+30 or r.y+r.h<=y,"Word card covers the word at "..W.."x"..H)
+    assert((card.scroll~=nil)==(#text>100),"Only long meanings scroll")
+    assert(not card.scroll or card.scroll.dialog==card)
+    assert(not card.taps["word-previous"]);card.taps["word-next"]()
+    local second=shown[#shown];assert(second.index==2 and closed[#closed]==card and #hits==0,"Turning to the next dictionary ended the lookup")
+    second.taps["word-wikipedia"]();assert(closed[#closed]==card,"Wikipedia closed the card")
+    second.taps["word-full"]();assert(closed[#closed]==second and table.concat(hits,",")=="wikipedia,full")
+    second:onCloseWidget();assert(#hits==2,"Leaving the card for another window ran the reader's clean-up")
+    hits={};R.wordCard(m(text)).taps["word-highlight"]();R.wordCard(m(text)).taps["word-close"]()
+    assert(table.concat(hits,",")=="highlight,close",table.concat(hits,","))
+   end
+  end
+ end
+ W,H=1072,1448
+ print("PASS: word card stays on screen and clear of the word, pages dictionaries, scrolls long meanings and routes every button")
 end
 
 -- Battery page: level, estimate, three rates, the 7-day chart and notes; fits portrait and landscape.

@@ -25,6 +25,8 @@ local AutoSync = dofile(directory .. "/autosync.lua")
 local ReadingTime = dofile(directory .. "/readingtime.lua")
 local Goal = dofile(directory .. "/goal.lua")
 local ReadingStyle = dofile(directory .. "/readingstyle.lua")
+local Dictionaries = dofile(directory .. "/dictionaries.lua")
+local WordLookup = dofile(directory .. "/wordlookup.lua")
 local HighlightList = dofile(directory .. "/highlightlist.lua")
 local DeskHistory = dofile(directory .. "/deskhistory.lua")
 local Battery = dofile(directory .. "/battery.lua")
@@ -916,6 +918,68 @@ function Vayana:chooseReadingStyle(key,title)
     end,function(value)self:setReadingStyle(key,value)end,key=="font_face")
 end
 
+-- Word lookup --------------------------------------------------------------------------------------
+-- KOReader searches the dictionaries. In any book its result opens on a plain Vayana card, with
+-- KOReader's own window one tap away (Full entry). Anything unusual goes straight to that window.
+
+function Vayana:wordCardOn() return self.settings:readSetting("simple_word_lookup",true)~=false end
+
+function Vayana:toggleWordCard()
+    self.settings:saveSetting("simple_word_lookup",not self:wordCardOn())
+    self.settings:flush()
+end
+
+-- Only this book's dictionary module: Wikipedia results share its class and keep KOReader's window.
+function Vayana:installWordCard()
+    local dictionary=self.ui and self.ui.dictionary
+    if not dictionary or dictionary.vayana_word_card or type(dictionary.showDict)~="function" then return end
+    local original=dictionary.showDict
+    dictionary.vayana_word_card=true
+    dictionary.showDict=function(module,word,results,boxes,link,after)
+        -- Lookups from other windows (the vocabulary builder, a definition) have no selection on the page.
+        if module.highlight and self:wordCardOn() and type(results)=="table"
+            and results[1] and not results.lookup_cancelled then
+            local ok,shown=pcall(self.showWordCard,self,module,original,word,results,boxes,link,after)
+            if ok and shown then return end
+            if not ok then self:logError("Word card: "..tostring(shown)) end
+        end
+        return original(module,word,results,boxes,link,after)
+    end
+end
+
+function Vayana:showWordCard(module,original,word,results,boxes,link,after)
+    local Redesign=self:redesignModule()
+    if not Redesign or not Redesign.wordCard then return false end
+    local decode=require("util").htmlEntitiesToUtf8
+    local pages={}
+    for i,result in ipairs(results)do pages[i]=WordLookup.page(result,decode) end
+    local highlight=module.highlight
+    -- As KOReader's window does on closing: the selection stays a moment, so the place is easy to find.
+    local function done(save)
+        if save then highlight:saveHighlight();highlight:clear()
+        else
+            local id=highlight:getClearId()
+            local delay=G_defaults and G_defaults:readSetting("DELAY_CLEAR_HIGHLIGHT_S") or 0.5
+            UIManager:scheduleIn(delay,function()highlight:clear(id)end)
+        end
+        if after then after() end
+    end
+    local card=Redesign.wordCard{pages=pages,boxes=boxes,
+        on_highlight=function()done(true)end,
+        on_wikipedia=function()self.ui:handleEvent(Event:new("LookupWikipedia",word,true,boxes,false))end,
+        on_full=function()original(module,word,results,boxes,link,after)end,
+        close_callback=function()done(false)end}
+    if module.dismissLookupInfo then module:dismissLookupInfo() end
+    UIManager:show(card)
+    -- As KOReader does after a slow search: taps made while waiting must not close the result.
+    pcall(function()
+        if require("ui/time").now()-module._lookup_start_time>module.quick_dismiss_before_delay then
+            require("device").input:inhibitInputUntil(true)
+        end
+    end)
+    return true
+end
+
 function Vayana:chooseAutoMinutes()
     self:settingPicker("Upload interval",AUTO_MINUTES,self:autoMinutes(),
         function(m)return m..(m==1 and " minute" or " minutes")end,
@@ -1006,6 +1070,10 @@ function Vayana:settingsRows(section)
                 return value=="book" and "Book setting" or (tostring(value)..(key=="line_spacing" and "%" or ""))
             end,action=function()self:chooseReadingStyle(key,title)end}
         end
+        rows[#rows+1]={label="Dictionaries",detail="Add openly licensed dictionaries, or install your own StarDict archive.",
+            value=function()return Dictionaries.count(self)end,action=function()Dictionaries.open(self)end}
+        rows[#rows+1]={label="Simple word lookup",detail="Short meanings on a Vayana card. Off uses KOReader's own window.",
+            kind="toggle",value=onOff(function()return self:wordCardOn()end),action=function()self:toggleWordCard()end}
         rows[#rows+1]={label="Applies to Vayana books",detail="Saved on this Kindle. Applies now and when a book opens. PDF layout stays unchanged. Keep book setting stops overriding that option."}
         return rows
     elseif section == "display" then
@@ -1023,6 +1091,13 @@ function Vayana:settingsRows(section)
             { label = "Daily reading goal", detail = "Minutes a day, shown on Desk with your streak. Tap to change.",
                 value = function() local m = self:dailyGoal(); return m > 0 and (m .. " min") or "Off" end,
                 action = function() self:chooseDailyGoal() end },
+            { label = "Reading time on Desk", detail = "Today, this week and the average: this Kindle, or all your synced devices.",
+                value = function() return self:deskTimeScope() == "all" and "All devices" or "This Kindle" end,
+                action = function()
+                    self:settingPicker("Reading time on Desk", { "kindle", "all" }, self:deskTimeScope(),
+                        function(v) return v == "all" and "All devices" or "This Kindle only" end,
+                        function(v) self:setDeskTimeScope(v) end)
+                end },
             { label = "Battery usage", detail = "Battery left, drain while reading and asleep, the last 7 days.",
                 value = function()
                     local now = self:batteryNow()
@@ -1373,6 +1448,16 @@ function Vayana:deskChartStyle()
 end
 function Vayana:setDeskChartStyle(style)
     self.settings:saveSetting("desk_chart_style",style=="line" and "line" or "bars")
+    self.settings:flush()
+end
+
+-- Whose minutes Desk's totals count: "kindle" (this Kindle only) or "all" (every synced device).
+-- The goal, the streak and the status bars always count this Kindle.
+function Vayana:deskTimeScope()
+    return self.settings and self.settings:readSetting("desk_time_scope")=="all" and "all" or "kindle"
+end
+function Vayana:setDeskTimeScope(scope)
+    self.settings:saveSetting("desk_time_scope",scope=="all" and "all" or "kindle")
     self.settings:flush()
 end
 
@@ -2195,7 +2280,7 @@ function Vayana:libraryTask(device,repository,stage)
         local records,tombstones=client:readingHistory(state)
         if records then return DeskHistory.collect(records,tombstones,device,os.time())end
     end)
-    if ok and history then history.repository=repository;state.desk_history=history
+    if ok and history then history.repository=repository;history.synced_at=os.time();state.desk_history=history
     elseif not ok then state.desk_history_error=true end
     if stage then stage(90) end
     return state
@@ -2909,12 +2994,21 @@ function Vayana:deskReadingStats(now)
             seconds=DeskHistory.total(remote.days[day],(own.days or {})[day],remote)
             if offset==0 then result.today=seconds end
         end
-        result.days[#result.days+1]={label=os.date("%a",stamp),seconds=seconds,day=day}
+        -- Other devices' time is as of the last library sync; nil until one has brought it in.
+        local other=remote and remote.others and DeskHistory.other(remote.others[day],(own.days or {})[day])
+        result.days[#result.days+1]={label=os.date("%a",stamp),seconds=seconds,other=other,day=day}
+    end
+    result.others_known=remote~=nil and remote.others~=nil
+    -- Only a library sync brings the other devices' time in, so it can be older than "Synced" says.
+    local at=result.others_known and tonumber(remote.synced_at)
+    if at then
+        result.others_as_of="as of "..os.date(os.date("%Y%m%d",at)==os.date("%Y%m%d",now) and "%H:%M" or "%d %b %H:%M",at)
     end
     result.goal=self:dailyGoal()
     result.streak=self:readingStreak(now)
     result.goal_fraction=Goal.fraction(result.goal,result.today)
     result.goal_text=Goal.summary(result.goal,result.today,result.streak)
+    result.goal_text_kindle=Goal.summary(result.goal,result.today,result.streak," on this Kindle")
     return result
 end
 
@@ -3839,6 +3933,7 @@ function Vayana:onReaderReady()
     self.reader_ready=true
     local style_ok,style_error=pcall(ReadingStyle.apply,self)
     if not style_ok then self:logError("Reading style: "..tostring(style_error)) end
+    pcall(self.installWordCard,self)
     self.reading_paused=false
     self.last_observed_page=nil
     self:startReadingTimer()

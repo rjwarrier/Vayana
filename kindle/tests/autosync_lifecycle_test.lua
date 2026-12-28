@@ -16,6 +16,8 @@ dofile=function(path)
  if path:match("/battery.lua$")then return Battery end
  if path:match("/goal.lua$")then return Goal end
  if path:match("/readingstyle.lua$")then return ReadingStyle end
+ if path:match("/dictionaries.lua$")then return Dictionaries end
+ if path:match("/wordlookup.lua$")then return WordLookup end
  if path:match("/highlightlist.lua$")then return HighlightList end
  if path:match("/highlights.lua$")then return Highlights end
  if path:match("/placement.lua$")then return Placement end

@@ -34,7 +34,25 @@ assert(c:deskReadingStats(now).today==900)
 values.desk_synced_history.days["2026-12-18"]={}
 values.desk_synced_history.deleted={new=true}
 assert(c:deskReadingStats(now).today==0,"A deleted cloud session was resurrected by the local aggregate")
+-- Other devices: unknown before a sync that brought them in, and apart from this Kindle's own total and goal.
+local own_only=c:deskReadingStats(now)
+assert(own_only.others_known==false and own_only.days[7].other==nil)
+values.desk_synced_history.others={["2026-12-18"]={seconds=1500.5,kindles={["kindle-x"]=300}},["2026-12-17"]={seconds=0,kindles={}}}
+local with_others=c:deskReadingStats(now)
+assert(with_others.others_known and with_others.today==0 and with_others.days[7].seconds==0 and with_others.days[7].other==1800)
+assert(with_others.others_as_of==nil)
+values.desk_synced_history.synced_at=now-3600;assert(c:deskReadingStats(now).others_as_of=="as of 11:00")
+values.desk_synced_history.synced_at=now-86400;assert(c:deskReadingStats(now).others_as_of:find("^as of 17 %a+ 12:00$"))
+assert(with_others.days[6].other==0 and with_others.days[5].other==nil)
+values.desk_local_history.days["2026-12-18"]={["kindle-x"]={seconds=300,startedAt=1}}
+local renamed=c:deskReadingStats(now)
+assert(renamed.today==300 and renamed.days[7].other==1500,"A renamed Kindle's session was counted twice")
+values.desk_local_history.days["2026-12-18"]=nil
+c.settings.flush=function()end
+assert(c:deskTimeScope()=="kindle");c:setDeskTimeScope("all");assert(c:deskTimeScope()=="all" and values.desk_time_scope=="all")
+c:setDeskTimeScope("anything");assert(c:deskTimeScope()=="kindle")
 values.desk_synced_history.device="Other Kindle"
+assert(c:deskReadingStats(now).others_known==false,"Another device's history was split")
 assert(c:deskReadingStats(now).today==120,"History from another device was used")
 -- Goal and streak: the streak follows rememberReadingDay, outlives the 14 kept days and shows on Desk.
 values={daily_goal_minutes=20}

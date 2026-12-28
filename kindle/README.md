@@ -18,6 +18,24 @@ For custom fonts, create **`koreader/fonts/vayana/`** on the Kindle and copy `.t
 
 Upload interval and daily goal also use pickers. Pickers use Vayana's rounded cards and buttons, with the current choice filled black. Classic layout uses a check mark. Close, Cancel or a tap outside leaves the value unchanged. Settings values refresh after changes.
 
+## Reading time from other devices on Desk, 0.96 preview
+
+- **TODAY: this Kindle or all devices.** Tap **TODAY** on Desk to switch between **TODAY · KINDLE** and **TODAY · ALL DEVICES** (this Kindle plus your phone, tablet and other Kindles). **This week**, the average and the line chart follow the same choice. Also at **Settings → Display → Reading time on Desk**. It starts on this Kindle only.
+- **Bars with two sides.** On a week with reading on another device, each day in **Last 7 days** has two bars side by side: black for this Kindle, grey for the other devices, each with its own minutes. A side with less than a minute is left empty. The line chart is not split.
+- Other devices' time comes from the last **Sync** of the library, so reading since then is not in it yet; *Other devices as of 14:38* under the chart shows how recent it is. Sync once after updating to bring it in.
+- Kelvi (audiobook) time is left out, as on the phone's Desk by default. The daily goal, the streak, **This session** and the status bars still count this Kindle only.
+- The classic Desk uses the same choice for its totals and chart, without the two sides.
+
+## Dictionaries and word lookup, 0.96 preview
+
+**Settings → Reading → Dictionaries** adds dictionaries for holding a word in a book:
+
+- **Browse open dictionaries** lists KOReader's catalogue by the language of the words. Only entries with a clearly open licence (GPL, GFDL, Creative Commons BY or BY-SA, public domain, ODbL, MIT, CeCILL) and a secure (https) download are shown, each with its licence. KOReader does the download: it shows the size and asks first, and the dictionary works at once.
+- **Install from a file** takes a StarDict dictionary in a `.zip`, `.tar.gz`, `.tar.zst` or similar archive that you copied to the Kindle. It needs `.ifo`, `.idx` and `.dict` (or `.dict.dz`) files. Only dictionary data, style sheets and pictures are unpacked; scripts in the archive are left out, because KOReader would run them. Restart KOReader afterwards. Please install only dictionaries you are allowed to use. Amazon's Kindle dictionaries do not work in KOReader.
+- **Remove** deletes an installed dictionary after asking.
+
+**Simple word lookup** (on by default) shows the result of holding a word in any book, from Vayana or not, on a plain card, away from the word: the word, what kind of word it is, and its meanings. For KOReader's GNU English dictionary (GCIDE) it leaves out pronunciation keys, word origins and old quotations. **Previous** and **Next** switch dictionaries, **Highlight** saves the word as a highlight, and **Wikipedia** searches there. **Full entry** opens KOReader's own window with everything else: links inside the entry, selecting text in it, translation and the vocabulary builder. Turn the setting off to always use that window.
+
 ## Time left, reading goal, Highlights page and tags, 0.96 preview
 
 - **Time left.** A new status bar item, **Time left in chapter and book** (Settings → Display → Status bar; off by default, on in the **Reading stats** preset), shows `Ch 8m · Book 3h10m`. It follows the text labels setting (`Chapter 8m left · Book 3h10m left`, or `8m · 3h10m`). The pace is your own: the typical time per page in this book. Until you have turned a few pages in a book it shows nothing rather than a guess. The chapter part needs KOReader's table of contents; without one only the book time shows.

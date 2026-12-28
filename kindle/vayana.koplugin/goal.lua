@@ -58,14 +58,15 @@ function G.current(record, today)
     return 0
 end
 
--- Desk's line under the totals, or nil when there is nothing to say.
-function G.summary(goal_minutes, today_seconds, streak)
+-- Desk's line under the totals, or nil when there is nothing to say. where: added after "today", for
+-- when the total above it counts more than the goal does.
+function G.summary(goal_minutes, today_seconds, streak, where)
     local parts = {}
     goal_minutes = tonumber(goal_minutes) or 0
     if goal_minutes > 0 then
         local done = math.floor((tonumber(today_seconds) or 0) / 60)
-        if done >= goal_minutes then parts[#parts + 1] = "Goal reached · " .. goal_minutes .. " min today"
-        else parts[#parts + 1] = done .. " of " .. goal_minutes .. " min today" end
+        if done >= goal_minutes then parts[#parts + 1] = "Goal reached · " .. goal_minutes .. " min today" .. (where or "")
+        else parts[#parts + 1] = done .. " of " .. goal_minutes .. " min today" .. (where or "") end
     end
     if (streak or 0) > 0 then parts[#parts + 1] = streak .. "-day streak" end
     if #parts == 0 then return nil end
