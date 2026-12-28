@@ -182,6 +182,27 @@ paused=0;book.reading_paused=false
 book:showPinPage{title="A",submit=function()return true end};book:showPinPage{title="B",submit=function()return true end}
 assert(#stack==1 and paused==1);top().model.on_submit("1");assert(paused==0)
 
+-- The keypad is lit at 10. Afterwards the light goes back, unless it was changed or the Kindle woke.
+do
+ local on,level=false,4
+ local powerd={fl_min=0,fl_max=24,isFrontlightOn=function()return on end,frontlightIntensity=function()return on and level or 0 end,
+  setIntensity=function(_,n)level=n;on=true end,turnOffFrontlight=function()on=false end}
+ package.loaded.device.hasFrontlight=function()return true end;package.loaded.device.getPowerDevice=function()return powerd end
+ local yes=function()return true end
+ c:showPinPage{title="A",submit=yes,done=function()c:showPinPage{title="B",submit=yes}end};assert(on and level==10)
+ top().model.on_submit("1");assert(top().model.title=="B" and on and level==10,"Dark between two keypads")
+ top().model.on_submit("1");assert(#stack==0 and not on,"The light did not go off again")
+ on,level=true,4;c:showPinPage{title="A",submit=yes};assert(level==10);top().back();assert(on and level==4)
+ c:showPinPage{title="A",submit=yes};level=15;top().back();assert(level==15,"A change made at the keypad was lost")
+ -- A book opened behind the keypad gets its own light after it.
+ on,level=true,4;book:showPinPage{title="A",submit=yes};book.ui.document=book.ui.document or {file="b"}
+ book:applyReadingLight(6);assert(level==10,"The keypad lost its light");top().model.on_submit("1");assert(level==6)
+ -- Asleep with the keypad open: after waking the light stays at 10.
+ on,level=false,4;c:showPinPage{title="A",submit=yes};on=false;c:wakeLight();assert(on and level==10)
+ top().model.on_submit("1");assert(on and level==10,"The light went off after waking")
+ package.loaded.device.hasFrontlight,package.loaded.device.getPowerDevice=nil,nil
+end
+
 -- Settings rows, with the PIN on and off.
 for name,value in pairs({deviceName="K",selfTestPassed=true,connectionStatus="connected"})do c[name]=function()return value end end
 local function row(section,label)for _,x in ipairs(c:settingsRows(section))do

@@ -75,7 +75,7 @@ local suspended = false
 -- Vayana's PIN, shared by the file manager and reader instances. unlocked lasts until KOReader closes or a
 -- sleep ends it; page is the keypad on screen, and unlocks whether it is the one that opens Vayana.
 local pin = { loaded = false, record = nil, unlocked = false, page = nil, unlocks = false, run = nil, slept_at = nil,
-    paused = false, cover = nil }
+    paused = false, cover = nil, light = nil }
 local position_prompt = false
 local crypto, unzip, GitHub
 local function modules()
@@ -1155,6 +1155,8 @@ function Vayana:showPinPage(o)
     local function finish()
         if pin.page==page then pin.page=nil;pin.unlocks=false end
         if pin.paused then pin.paused=false;self:onReadingResumed() end
+        -- Later, so that a keypad which follows this one keeps the light.
+        UIManager:nextTick(function()self:endPinLight()end)
     end
     local function submit(digits)
         local ran,ok,reason=pcall(o.submit,digits)
@@ -1181,15 +1183,19 @@ function Vayana:showPinPage(o)
             end}}}}
     end
     pin.page,pin.unlocks=page,o.unlocks==true
+    self:beginPinLight()
     UIManager:show(page)
 end
 
--- Whether the keypad that opens Vayana is really on screen, not only remembered.
-local function pinAsked()
-    if not pin.page or not pin.unlocks then return false end
+-- Whether a keypad is really on screen, not only remembered.
+local function pinShown()
+    if not pin.page then return false end
     for _,window in ipairs(UIManager._window_stack or {})do if window.widget==pin.page then return true end end
     return false
 end
+
+-- Whether that is the one that opens Vayana.
+local function pinAsked()return pin.unlocks and pinShown()end
 
 -- Ask for the PIN, then run. A second request while the keypad is open only changes what runs after it.
 function Vayana:askPin(o)
@@ -4333,10 +4339,12 @@ end
 Vayana.onSetViewMode=Vayana.onSetStatusLine
 
 -- Reading light ---------------------------------------------------------------------------------
--- On opening a book and on waking with a book open, the front light is set to one level
--- (KOReader's own 0-24 scale, as in its frontlight panel). Changes while reading are left alone.
+-- On opening a book, the front light is set to one level (KOReader's own 0-24 scale, as in its
+-- frontlight panel). Changes while reading are left alone.
 -- In the daytime (9:00 to 18:00 unless changed; on by default) the light is turned off instead.
+-- Waking the Kindle always turns the light on at WAKE_LIGHT, and so does Vayana's PIN while it is entered.
 
+local WAKE_LIGHT=10
 local LIGHT_LEVELS={2,4,6,8,10,12,16,20,24}
 local DAY_START,DAY_END=9,18
 
@@ -4394,7 +4402,7 @@ local function frontlight()
 end
 
 -- A level picked from the menu is shown at once, even in the daytime: the daytime rule acts only on
--- opening a book and on waking. "Don't change" leaves the light as it is.
+-- opening a book. "Don't change" leaves the light as it is.
 function Vayana:setReadingLight(level)
     self.settings:saveSetting("reading_light",level or 0)
     self.settings:flush()
@@ -4417,8 +4425,9 @@ function Vayana:readingLightMenu()
     end
     items[#items].separator=true
     items[#items+1]={text_func=function()return "Light off from "..self:daytimeText()end,keep_menu_open=true,
-        help_text="When you open a book or wake the Kindle in these hours, the light is turned off. "
-            .."At other times it is set to the reading light level above.",
+        help_text="When you open a book in these hours, the light is turned off. "
+            .."At other times it is set to the reading light level above. "
+            .."Waking the Kindle always sets the light to "..WAKE_LIGHT..".",
         checked_func=function()return self:daytimeLightOff()end,
         callback=function()
             self.settings:saveSetting("light_off_daytime",not self:daytimeLightOff())
@@ -4467,7 +4476,42 @@ function Vayana:applyReadingLight(level)
     if not level or suspended or not self.ui or not self.ui.document then return end
     local powerd=frontlight()
     if not powerd then return end
+    -- A book opened behind the keypad gets its light once the PIN is entered.
+    if pinShown() then pin.light=level;return end
     self:setLight(powerd,level)
+end
+
+-- On waking, at any hour and on any screen. KOReader then restores what it finds set here; the Kindle's own
+-- software may still put back an older level, so it is sent once more, unless it was changed meanwhile.
+function Vayana:wakeLight()
+    pin.light=nil
+    self:cancelReadingLight()
+    local powerd=frontlight()
+    if not powerd then return end
+    self:setLight(powerd,WAKE_LIGHT)
+    self.light_task=function()
+        self.light_task=nil
+        if not suspended and powerd.setIntensityHW and powerd:isFrontlightOn() and powerd:frontlightIntensity()==WAKE_LIGHT then
+            pcall(powerd.setIntensityHW,powerd,WAKE_LIGHT)
+        end
+    end
+    UIManager:scheduleIn(2,self.light_task)
+end
+
+-- The keypad is lit; the light from before comes back after it, unless it was changed meanwhile.
+function Vayana:beginPinLight()
+    local powerd=frontlight()
+    if not powerd then return end
+    if pin.light==nil then pin.light=powerd:isFrontlightOn() and powerd:frontlightIntensity() or "off" end
+    self:setLight(powerd,WAKE_LIGHT)
+end
+
+function Vayana:endPinLight()
+    if not pin.light or suspended or pinShown() then return end
+    local before=pin.light
+    pin.light=nil
+    local powerd=frontlight()
+    if powerd and powerd:isFrontlightOn() and powerd:frontlightIntensity()==WAKE_LIGHT then self:setLight(powerd,before) end
 end
 
 -- level: a number on KOReader's scale, or "off".
@@ -4491,7 +4535,6 @@ function Vayana:setLight(powerd,level)
     end)
 end
 
--- After waking, KOReader restores the previous light on a later tick: apply ours after that.
 function Vayana:scheduleReadingLight(delay)
     if self.light_task then UIManager:unschedule(self.light_task) end
     if not self:lightTarget() then self.light_task=nil;return end
@@ -5190,6 +5233,7 @@ end
 function Vayana:onNetworkConnected()self:scheduleAutoSync(true);self:runBulk()end
 function Vayana:onResume()
     suspended=false
+    pcall(self.wakeLight,self)
     pcall(self.lockAfterSleep,self,os.time())
     pcall(self.recordBattery,self)
     pcall(self.scheduleBattery,self)
@@ -5204,7 +5248,6 @@ function Vayana:onResume()
     self.status_epoch=(self.status_epoch or 0)+1
     -- An interrupted "download all" continues once Wi-Fi is back (or here, if it already is).
     if self:bulkKind() then UIManager:scheduleIn(15,function()self:runBulk()end) end
-    if self.reader_ready then self:scheduleReadingLight(2) end
     -- Waking is not reading: the timer starts now and counts from the next page turn.
     if self.reader_ready and not self.reading_paused and not self.awaiting_resume then self:startReadingTimer() end
     self:scheduleAutoSync(false)

@@ -13,7 +13,9 @@ from pathlib import Path
 VERSION = "2026.12"
 CC = "CC BY-SA 4.0"
 DICTIONARIES = {
-    "ml": dict(to="Malayalam", source="Olam", licence="ODbL 1.0", site="https://olam.in/open/enml/", file="enml.tar.gz", script="\u0d00-\u0d7f", font="Malayalam"),
+    "ml": dict(to="Malayalam", source="Olam", licence="ODbL 1.0", site="https://olam.in/open/enml/", file="enml.tar.gz", script="\u0d00-\u0d7f", font="Malayalam", most=60),
+    "ml-kurup": dict(to="Malayalam", source="E.K. Kurup", licence=CC, site="https://olam.in/p/open/ekkurup", file="ekkurup.tar.gz", script="\u0d00-\u0d7f", font="Malayalam", most=60, stem="english-malayalam-kurup", lang="en-ml", ranked=True,
+                     changes="at most ten Malayalam words of each sense are kept, with two of its English words, grouped by kind of word and written as a StarDict dictionary."),
     "ta": dict(to="Tamil", source="Wiktionary", licence=CC, site="https://ta.wiktionary.org", file="tawiktionary-latest-pages-articles.xml.bz2", script="\u0b80-\u0bff", font="Tamil"),
     "te": dict(to="Telugu", source="Wiktionary", licence=CC, site="https://te.wiktionary.org", file="tewiktionary-latest-pages-articles.xml.bz2", script="\u0c00-\u0c7f", font="Telugu"),
     "kn": dict(to="Kannada", source="Wiktionary", licence=CC, site="https://kn.wiktionary.org", file="knwiktionary-latest-pages-articles.xml.bz2", script="\u0c80-\u0cff", font="Kannada"),
@@ -21,8 +23,9 @@ DICTIONARIES = {
     "bn": dict(to="Bengali", source="Wiktionary", licence=CC, site="https://bn.wiktionary.org", file="bnwiktionary-latest-pages-articles.xml.bz2", script="\u0980-\u09ff", font=None),
     "ur": dict(to="Urdu", source="Wiktionary", licence=CC, site="https://ur.wiktionary.org", file="urwiktionary-latest-pages-articles.xml.bz2", script="\u0600-\u06ff", font=None),
 }
-MOST_MEANINGS = 12   # of one kind (noun, verb …) for one word
+MOST_MEANINGS = 12   # of one kind (noun, verb …) for one word. Olam gives them in no order, the usual one often late, so all of its are kept.
 LONGEST = 400        # characters in one meaning
+MOST_WORDS = 10      # of the often hundreds in one sense of a thesaurus
 TITLE = re.compile(r"[A-Za-z0-9À-ɏ][A-Za-z0-9À-ɏ'’ ./()-]*")
 
 # ------------------------------------------------------------------------------------ Wiktionary pages
@@ -186,6 +189,50 @@ def olam(path, code):
     return entries, {}
 
 
+FLOW = re.compile(r"""'((?:[^']|'')*)'|"((?:[^"\\]|\\.)*)"|([\[\],])|([^\[\],'"\s][^\[\],]*)|\s+""")
+
+
+def scalar(text):
+    if text[:1] == "'": return text[1:-1].replace("''", "'")
+    return json.loads(text) if text[:1] == '"' else text
+
+
+def lists(text):
+    """The lists in one line of YAML, which is all of it that E.K. Kurup's file uses."""
+    stack, at = [[]], 0
+    while at < len(text):
+        found = FLOW.match(text, at)
+        if not found: raise ValueError(text[at:at + 80])
+        at = found.end()
+        if found[1] is not None: stack[-1].append(found[1].replace("''", "'"))
+        elif found[2] is not None: stack[-1].append(json.loads(f'"{found[2]}"'))
+        elif found[3] == "[": stack.append([])
+        elif found[3] == "]": stack[-2].append(stack.pop())
+        elif found[4]: stack[-1].append(found[4].strip())
+    return stack[0][0]
+
+
+def kurup(path, code):
+    """A thesaurus: each sense, the usual one first, is a list of English words and a list of Malayalam ones. Two of the former say which sense it is."""
+    kinds = {"phrasal verb": "verb", "idiom": "phrase", "collocation": "phrase", "exclamation": "interjection"}
+    entries, word, kind, english = OrderedDict(), None, None, None
+    with tarfile.open(path) as archive:
+        rows = archive.extractfile("ekkurup.yml").read().decode("utf-8")
+    for row in rows.split("\n"):
+        if row.startswith("- head: "): word = re.sub(r"-\d+$", "", scalar(row[8:]).strip())  # bank-1, bank-2
+        elif row.startswith("    - pos: "):
+            kind = scalar(row[11:]).split(",")[0]
+            kind = kinds.get(kind, kind)
+        elif row.startswith("      en: "): english = lists(row[10:])
+        elif row.startswith("      ml: "):
+            for number, group in enumerate(lists(row[10:])):
+                meant = list(OrderedDict.fromkeys(m for m in map(tidy, group) if len(m) > 1 and re.search("[\u0d00-\u0d7f]", m)))[:MOST_WORDS]
+                hint = [m for m in map(tidy, english[number] if number < len(english) else []) if m and m.lower() != word.lower() and "(" not in m][:2]
+                if meant: entries.setdefault(word, []).append((kind, (f"({', '.join(hint)}) " if hint else "") + ", ".join(meant)))
+        elif row.strip() not in ("", "senses:"): raise ValueError(row[:80])
+    return entries, {}
+
+
 def freedict(path, code):
     with tarfile.open(path) as archive:
         read = lambda suffix: gzip.decompress(archive.extractfile(next(m for m in archive.getmembers() if m.name.endswith(suffix))).read())
@@ -223,19 +270,20 @@ IRREGULAR = [(base, form) for line in IRREGULAR.replace("\n", "|").split("|") fo
 ORDER = ["noun", "verb", "adjective", "adverb"]
 
 
-def entry_text(found, script):
+def entry_text(found, script, most=MOST_MEANINGS, ranked=False):
+    """[ranked]: the source has the usual kind of word first."""
     groups = OrderedDict()
     for kind, meaning in found:
         if not re.search(f"[{script}]", meaning): continue
         if len(meaning) > LONGEST: meaning = meaning[:LONGEST].rsplit(" ", 1)[0] + " …"
         group = groups.setdefault(kind, [])
-        if meaning not in group and len(group) < MOST_MEANINGS: group.append(meaning)
+        if meaning not in group and len(group) < most: group.append(meaning)
     if not groups: return None
     known = {m for kind, group in groups.items() if kind for m in group}
     if None in groups:
         groups[None] = [m for m in groups[None] if m not in known]
         if not groups[None]: del groups[None]
-    kinds = sorted(groups, key=lambda k: (k is None, k == "name", ORDER.index(k) if k in ORDER else 9))
+    kinds = list(groups) if ranked else sorted(groups, key=lambda k: (k is None, k == "name", ORDER.index(k) if k in ORDER else 9))
     blocks = []
     for kind in kinds:
         heading = kind.upper() if kind else "ALSO" if len(kinds) > 1 else None
@@ -252,7 +300,7 @@ def write(target, code, info, entries, forms, sources):
     texts = {}
     for word, found in entries.items():
         word = re.sub(r"\s+", " ", word).strip()
-        text = entry_text(found, info["script"])
+        text = entry_text(found, info["script"], info.get("most", MOST_MEANINGS), info.get("ranked", False))
         if text and 0 < len(word.encode("utf-8")) < 200: texts[word] = texts[word] + "\n\n" + text if word in texts else text
     texts = {re.sub(r" (?:n|v|a)\.$", "", word) if re.sub(r" (?:n|v|a)\.$", "", word) not in texts else word: text for word, text in texts.items()}
     for word, base in [*forms.items(), *((form, base) for base, form in IRREGULAR)]:  # "mice" shows the meanings of "mouse"
@@ -264,11 +312,11 @@ def write(target, code, info, entries, forms, sources):
         if raw not in seen: seen[raw] = len(data); data += raw
         index += word.encode("utf-8") + b"\0" + struct.pack(">II", seen[raw], len(raw))
     name = f"English-{info['to']} ({info['source']})"
-    stem = f"english-{info['to'].lower()}"
+    stem = info.get("stem") or f"english-{info['to'].lower()}"
     ifo = (f"StarDict's dict ifo file\nversion=2.4.2\nbookname={name}\nwordcount={len(words)}\nidxfilesize={len(index)}\nsametypesequence=m\n"
-           f"website={info['site']}\ndate={VERSION}\ndescription=From {info['source']}, {info['licence']}. Rearranged for Vayana.\n")
+           f"website={info['site']}\ndate={VERSION}\ndescription=From {info['source']}, {info['licence']}. Rearranged for Vayana.\n" + (f"lang={info['lang']}\n" if "lang" in info else ""))
     notice = (f"{name}, {VERSION}\n\nMeanings: {info['source']}, {info['site']}\nLicence: {info['licence']}. This copy is under the same licence.\n"
-              "Changes: only English words are kept, their meanings are cleaned of page markup, grouped by kind of word and written as a StarDict dictionary.\n"
+              "Changes: " + info.get("changes", "only English words are kept, their meanings are cleaned of page markup, grouped by kind of word and written as a StarDict dictionary.") + "\n"
               "Made by kindle/tools/build-dictionaries.py in https://github.com/rjwarrier/Vayana\n")
     if info["font"]: notice += f"\nNoto Sans {info['font']}: Copyright The Noto Project Authors, SIL Open Font License 1.1 (OFL.txt).\n"
     files = [(f"{stem}.ifo", ifo.encode()), (f"{stem}.idx", bytes(index)), (f"{stem}.dict", bytes(data)), ("NOTICE.txt", notice.encode())]
@@ -288,7 +336,7 @@ def write(target, code, info, entries, forms, sources):
 def main():
     sources, target = Path(sys.argv[1]), Path(sys.argv[2])
     target.mkdir(parents=True, exist_ok=True)
-    readers = {"ml": olam, "hi": freedict}
+    readers = {"ml": olam, "ml-kurup": kurup, "hi": freedict}
     for code in sys.argv[3:] or DICTIONARIES:
         info = DICTIONARIES[code]
         entries, forms = readers.get(code, wiktionary)(sources / info["file"], code)

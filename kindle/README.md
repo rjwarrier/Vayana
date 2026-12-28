@@ -20,11 +20,13 @@ Upload interval and daily goal also use pickers. Pickers use Vayana's rounded ca
 
 ## Reading time from other devices on Desk, 0.96 preview
 
+- **Light on waking.** Waking the Kindle turns the front light on at 10 (KOReader's 0–24 scale), at any hour and on any screen. The **Reading light** level and **Light off from 9:00 to 18:00** now act only when you open a book.
 - **Book cover while asleep.** **Settings → Display → Book cover while asleep** shows the cover of the book you last opened as the sleep screen, without a message over it. It uses KOReader's own sleep screen, so it works while KOReader is running, and a book without a cover shows KOReader's fallback picture. Turning it off puts your earlier sleep screen back. Off by default. Not available while Amazon's Special Offers screen is on.
 - **On the sleep screen.** **Settings → Display → On the sleep screen** adds a card at the foot of that cover: **Progress** (title, percent and time left), **Reading streak**, both, or **One of my highlights**, a different one from that book each time the Kindle sleeps. **Cover only** is the default. Anyone who picks up the Kindle can read the card, also with a Vayana PIN set.
 - **Vayana PIN.** **Settings → Connection → Vayana PIN** sets a PIN of 4 to 8 digits, separate from the Kindle's own passcode.
   - Desk, Library, Settings and the other Vayana pages ask for it. After sleep it also covers an open Vayana book or page; **Close book** or **Close Vayana** leaves without unlocking. Sync goes on behind it.
   - With **Book cover while asleep** on, the keypad stands on that cover after waking. **Cancel** (or Back, or a swipe down) leaves only the cover on the screen, still locked; tap it to enter the PIN. The cover is kept in memory only, about 1.5 MB. A page turned sideways, or a PIN asked for at any other time, shows the plain keypad.
+  - The light is on at 10 while a PIN is entered, and goes back to what it was afterwards. After waking it stays at 10.
   - **Ask for the PIN** chooses when Vayana locks again: after every sleep (default), after 15 minutes asleep, or only when KOReader starts.
   - Five wrong tries start a wait of 30 seconds, which doubles up to 15 minutes. Changing the PIN or turning it off needs the current one.
   - It keeps people out of Vayana's pages. It does not encrypt anything: books can still be opened over USB, and KOReader's file browser still lists them, though opening a Vayana book there asks for the PIN.
@@ -214,7 +216,7 @@ The tile writes `koreader/settings/vayana-open-library` with the time it was tap
 - **Next in series.** A book's page shows **Next in series: Title (#n)** when the library has the next numbered book in its series (fractional numbers such as 1.5 count). It opens that book's page.
 - **End of a book.** Reaching the end of a Vayana book shows Vayana's prompt in place of KOReader's pop-up: **Mark finished** (KOReader's own status; the finish date uploads with your position), **Next in series**, which marks the book finished first, **Vayana library**, and **More options** for KOReader's own end-of-book pop-up. It appears only when KOReader is set to ask (Settings → Document → End of document action → Ask with popup dialog), as by default.
 - **Light switch in the quick panel.** **Light off** / **Light on** turns the light off, or on at your Reading light level (10 with Don't change).
-- **Daytime hours.** **Reading light → Daytime hours** sets when the light goes off on opening a book or waking, in whole hours; a start after the end spans midnight.
+- **Daytime hours.** **Reading light → Daytime hours** sets when the light goes off on opening a book, in whole hours; a start after the end spans midnight.
 - **Library tabs and sorting.** New **Read next** (your queue from the Android app, pinned first, unfinished only) and **Finished** tabs. The sort button cycles **Recent first**, **Title A-Z**, **Top rated** (Goodreads rating) and **By series** (each series in reading order, then the rest by title).
 - **Remove finished downloads.** In Vayana settings and Connection: removes the downloaded files of finished books after showing how many and how much space they free. The open book is skipped; reading progress and highlights are kept.
 - **Sharper covers on a book's page.** Opening a book's page fetches a 360 × 540 cover for it in the background and redraws the page. The 40 most recent are kept.
@@ -304,6 +306,8 @@ In Vayana books, the companion adds three short items to KOReader's status bars:
 Tick an item under Vayana → Status bar → Top status bar or Bottom status bar to show it there; untick it to turn it off. Top items use KOReader's top status bar (the Alt status bar), which exists only for EPUBs in page mode; when it is off, or in PDFs, they show at the bottom. Bottom items appear as the status bar's External content item, which you can move with the status bar's Arrange items setting. Times follow the page-turn rules above, and they update when the bars redraw on page turns, so they add no screen refreshes. While a page is being read, the shown time grows by at most one typical page.
 
 ## Reading light, 0.5.1
+
+Since 0.96, waking always sets the light to 10; the rest of this section now applies to opening a book.
 
 Opening a book, or waking the Kindle with a book open, sets the front light to one level: 6 by default, on KOReader's own 0–24 scale as shown in its frontlight panel. Choose another level, your current brightness, or "Don't change" under Vayana → Reading light. Brightness changes made while reading stay until the next wake. The light is set a moment after waking, after KOReader's own restore, and only while a book is open.
 
