@@ -591,6 +591,15 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
 .senses { margin: 0; padding-inline-start: 1.5rem; overflow-wrap: anywhere; }
 .senses li { margin-top: .75rem; }
 .senses p { margin: 0; }
+.explained { margin-top: 1.5rem; }
+.explained:first-child { margin-top: 0; }
+.explained h3 { margin-bottom: 0; }
+.dictionaries { margin: 1rem 0 0; padding: 0; list-style: none; }
+.dictionaries li { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; padding: .75rem 0; border-bottom: 1px solid var(--panel); }
+.dictionaries .words { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.dictionaries .words > * { display: block; }
+.dictionaries .order { display: flex; gap: .25rem; align-items: center; margin-inline-start: auto; }
+.dictionaries button { flex: none; margin: 0; }
 
 /* Reading. The bars and sheets take the colours of the page. */
 .button {

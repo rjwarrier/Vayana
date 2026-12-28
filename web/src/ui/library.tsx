@@ -26,7 +26,7 @@ import { BookPage } from './book.tsx'
 import { BooksPage, LibraryContext, ShelvesPage, SmartShelfPage, useLibrary, type LibraryTools, type ListState } from './books.tsx'
 import { ConnectForm } from './connect.tsx'
 import { DeskPage } from './desk.tsx'
-import { OfflineDictionary, useOfflineDictionary } from './dictionary.tsx'
+import { OfflineDictionaries, useDictionaries } from './dictionary.tsx'
 import { FindPage, findNothing } from './find.tsx'
 import { HighlightsPage } from './highlights.tsx'
 import { DeletedPage, UndoneEdits } from './manage.tsx'
@@ -457,17 +457,16 @@ function ReplaceToken({ onToken }: { onToken: (token: string) => Promise<void> }
 function Dictionary({ store }: { store: Store }) {
   const words = text.dictionary
   const [allowed, setAllowed] = useState(lookupAllowed)
-  const installed = useOfflineDictionary(store)
+  const installed = useDictionaries(store)
   return (
     <>
-      <h2>{words.offline.title}</h2>
-      <OfflineDictionary store={store} />
+      <OfflineDictionaries store={store} />
       <h2>{words.wiktionary}</h2>
       <label class="tick"><input type="checkbox" role="switch" checked={allowed} onChange={() => {
         allowLookup(!allowed)
         setAllowed(!allowed)
       }} /> {words.allow}</label>
-      <p class="hint">{installed ? words.settingHintOffline : words.settingHint}</p>
+      <p class="hint">{installed?.length ? words.settingHintOffline : words.settingHint}</p>
     </>
   )
 }

@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Bytes } from '../../src/bytes.ts'
-import { DictionaryError, lookupForms, lookUpOffline, readWordNet, stems, type ReadPart, type WordNet } from '../../src/library/wordnet.ts'
+import { readDictionaries } from '../../src/library/dictionaries.ts'
+import { DictionaryError, lookupForms, lookUpOffline, stems, type Pack } from '../../src/library/pack.ts'
 import { zip } from '../browser/books.ts'
+import { reader } from '../packs.ts'
 import { wordNet } from '../wordnet.ts'
 
 const zipped = (files: Record<string, string>) => new Uint8Array(zip(files)) as Bytes
-/** As IndexedDB finds it: the last key that is not after the word. */
-const reader = ({ parts }: WordNet): ReadPart => async word => {
-  const first = [...parts.keys()].filter(key => key <= word).sort().at(-1)
-  return first === undefined ? null : { first, packed: parts.get(first)! }
-}
+const readWordNet = async (bytes: Bytes): Promise<Pack> => (await readDictionaries(new Map([['x.zip', bytes]])))[0]!
 const open = async (...made: Parameters<typeof wordNet>) => {
   const dictionary = await readWordNet(zipped(wordNet(...made)))
   return { dictionary, look: (word: string) => lookUpOffline(word, reader(dictionary)) }
@@ -24,7 +22,7 @@ test('a word has its meanings, with examples, by part of speech', async () => {
     ['noun', ['police'], 'the force of policemen and officers'], ['noun', ['cafe'], 'a small café'],
   ])
   assert.deepEqual(await look('Policeman'), {
-    word: 'policeman', address: 'https://en-word.net',
+    word: 'policeman',
     senses: [{ part: 'noun', definition: 'a member of a police force', examples: ['the policeman arrived', 'ask a policeman'] }],
   })
   assert.deepEqual((await look('police'))!.senses.map(({ part }) => part), ['noun', 'verb'])
@@ -59,7 +57,7 @@ test('the spellings that are tried', () => {
 test('every word is found in a large dictionary, and names of several words are left out', async () => {
   const words = Array.from({ length: 5000 }, (_, index) => `w${index.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[Number(digit)]!)}`)
   const { dictionary, look } = await open([...words.map((word): ['noun', string[], string] => ['noun', [word], `the word ${word}, ${'which is long '.repeat(5)}`]), ['noun', ['hot_dog'], 'x']])
-  assert.equal(dictionary.words, new Set(words).size)
+  assert.equal(dictionary.about.words, new Set(words).size)
   assert.ok(dictionary.parts.size > 5 && dictionary.parts.size < 50, String(dictionary.parts.size))
   for (const word of words.filter((_, index) => index % 97 === 0)) assert.match((await look(word))!.senses[0]!.definition, new RegExp(`^the word ${word},`))
 })
@@ -70,5 +68,5 @@ test('another file is refused', async () => {
   const damaged = zipped(files)
   damaged[60]! ^= 0x55
   for (const bytes of [zipped(missing), zipped({ 'book.txt': 'x' }), new Uint8Array(3), zipped(wordNet([])), damaged]) await assert.rejects(readWordNet(bytes), DictionaryError)
-  assert.equal((await readWordNet(zipped(Object.fromEntries(Object.entries(files).map(([name, text]) => [`oewn2025/${name}`, text]))))).words, 1, 'in a folder')
+  assert.equal((await readWordNet(zipped(Object.fromEntries(Object.entries(files).map(([name, text]) => [`oewn2025/${name}`, text]))))).about.words, 1, 'in a folder')
 })

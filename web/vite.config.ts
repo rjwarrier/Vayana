@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { defineConfig, type Plugin } from 'vite'
 import { securityHeaders } from './csp.ts'
-import { WordNetFile } from './src/library/wordnet.ts'
+import { Folder, Offers } from './src/library/dictionaries.ts'
 
 /** What hosts read, not browsers. */
 const HostFiles = ['_headers', '.htaccess']
@@ -103,8 +103,8 @@ function commit(): string {
 export default defineConfig(({ mode }) => ({
   appType: 'mpa', // unknown paths must be 404: the engine probes /page-cache/ and /ocr/
   plugins: [headersFile, serviceWorker, mode === 'test' && fakeGitHub],
-  // The tests answer for the dictionary themselves.
-  define: { __COMMIT__: JSON.stringify(commit()), __DICTIONARY__: mode === 'test' || existsSync(`public/${WordNetFile}`) },
+  // The tests answer for the dictionaries themselves.
+  define: { __COMMIT__: JSON.stringify(commit()), __DICTIONARIES__: JSON.stringify(Offers.map(({ file }) => file).filter(file => mode === 'test' || existsSync(`public/${Folder}${file}`))) },
   build: {
     target: 'es2023',
     // The first with light-dark(). For older ones it is rewritten in a way that ignores the theme of the reader.

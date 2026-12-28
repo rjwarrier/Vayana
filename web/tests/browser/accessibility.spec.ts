@@ -98,7 +98,7 @@ for (const scheme of ['light', 'dark'] as const) {
     })
     for (const width of [1280, 1000, 320]) {
       await page.setViewportSize({ width, height: 700 })
-      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/statistics', '/year', '/highlights', '/lookups', '/words', '/settings', '/settings/connection', '/settings/storage', '/settings/about', '/settings/sync', '/notebook/b', '/deleted', '/add', '/add/offline', '/book/p', '/book/none', '/find', '/settings/theme']) {
+      for (const path of ['/', '/books', '/book/b', '/shelves', '/notebook', '/statistics', '/year', '/highlights', '/lookups', '/words', '/settings', '/settings/connection', '/settings/storage', '/settings/about', '/settings/sync', '/notebook/b', '/deleted', '/add', '/add/offline', '/book/p', '/book/none', '/find', '/settings/theme', '/settings/dictionary']) {
         await page.evaluate(path => { location.hash = path }, path)
         await expect(page.locator(path === '/find' ? 'input[type=search]' : 'h1')).toBeFocused()
         expect(await faults(page), `${path} at ${width}`).toEqual([])

@@ -87,7 +87,7 @@ Not tested yet: Safari on a Mac or iPhone, Chrome on Android, a real private rep
 | Statistics, vocabulary review | Full | | 6 |
 | In-book search | Full | Already in the engine | 1 |
 | Read aloud | Partial | Browser voices only; stops when the tab sleeps on phones | 6 |
-| Dictionary | Partial | Open English WordNet, kept in the browser, for English; Wiktionary and Wikipedia allow browser access | 6 |
+| Dictionary | Partial | Several at once, kept in the browser: Open English WordNet, English to seven Indian languages, StarDict files; Wiktionary and Wikipedia allow browser access | 6 |
 | Text recognised from scanned PDFs | Read only | Uses text Android already recognised and synced | 6 |
 | Project Gutenberg | Link out | Its downloads do not allow browser access; the user saves the file, then adds it | 5 |
 | OPDS catalogues | Not planned | Depends on each server allowing browser access | – |
@@ -231,7 +231,7 @@ Three layers, all required:
 
    The hash allows one inline script: the one in the engine's `pdf-page.html` that sets the size of a PDF page. A book could repeat that script but not change it. `csp.ts` computes the hash from the file.
 
-   With the offline dictionary installed, English words never leave the browser, even with Wiktionary allowed; it is asked for one word when its button is pressed. The dictionary's own site and GitHub's release files do not let web pages read them, so Vayana's site serves the file (`npm run dictionary` puts it in `public/dictionary/`) or the user picks it from the computer. The browser keeps it as compressed parts of about 40,000 characters and opens only the parts a word needs. Without it, or for other languages, Wiktionary is only asked after the user has allowed it, and only gets the word. Wikipedia is only asked when its button is pressed.
+   With an offline dictionary for the language of the book, its words never leave the browser, even with Wiktionary allowed; it is asked for one word when its button is pressed, which is offered while no dictionary explains the word in English. Every installed dictionary for that language is asked, and one that does not name its language always is. The meanings come in the user's order, and a word saved for review gets the first. The publishers' sites and GitHub's release files do not let web pages read them, so Vayana's site serves the files (`npm run dictionary` puts them in `public/dictionary/`) or the user picks one from the computer: StarDict as .zip, .tar.gz, .tar or loose files, or WordNet's ZIP. Browsers cannot open .tar.xz and .tar.bz2. Articles are only ever shown as text. The browser keeps each dictionary as compressed parts of about 40,000 characters and opens only the parts a word needs. The largest, Tamil with 276,232 words, took 4 seconds to install in Chromium on a desktop PC, and all seven of the first ones take 15 MB. Malayalam has two: E.K. Kurup, with the usual meaning first, and Olam, with more words. Without one, Wiktionary is only asked after the user has allowed it, and only gets the word. Wikipedia is only asked when its button is pressed.
 
    Inline styles are needed because books rely on them. Remote images, fonts and requests from a book are blocked, which also stops tracking pixels.
 2. **Section policy.** The shim's `registerResource` adds `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">` as the first child of `<head>` in every HTML and XHTML section. An XHTML section without `<head>` does not get one: it would become the first child of `<html>`, and every CFI in the section would point one element off.
@@ -264,10 +264,12 @@ IndexedDB database `vayana`:
 | `files` | asset id | Downloaded books, **still encrypted**, exactly as fetched. Books and covers added without sync as they are |
 | `outbox` | repository and what it changes | User actions not yet confirmed in a commit, reading time in progress among them. A newer change to the same thing replaces the older one |
 | `covers` | asset id | Decrypted covers, as JPEGs of at most 480 pixels high |
+| `dictionaries` | `list` | The offline dictionaries, in the user's order. They belong to no repository |
+| `dictionaryParts` | name and first word | Their words, in compressed parts |
 | `pageCounts` | file hash and layout | Saved for `bridge.js`, so page numbers appear at once |
 | `prefs` | key | Settings for this browser only |
 
-Built so far: `meta`, `documents`, `files`, `covers` and `outbox`. Each other store is added, with a new database version, by the task that first needs it.
+Built so far: `meta`, `documents`, `files`, `covers`, `outbox`, `dictionaries` and `dictionaryParts`. Each other store is added, with a new database version, by the task that first needs it.
 
 Opening a downloaded book costs one key derivation and one decryption, and leaves no readable copy on disk.
 

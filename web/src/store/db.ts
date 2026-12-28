@@ -1,19 +1,20 @@
 /**
- * Everything this browser keeps (DESIGN.md 5). All but the outbox, the user's own fonts and the dictionary is a copy of what is on GitHub:
- * wiping it loses nothing. All but the fonts and the dictionary belongs to one repository, and every write names the one it is for. A sync that was still running when the
+ * Everything this browser keeps (DESIGN.md 5). All but the outbox, the user's own fonts and the dictionaries is a copy of what is on GitHub:
+ * wiping it loses nothing. All but the fonts and the dictionaries belongs to one repository, and every write names the one it is for. A sync that was still running when the
  * user disconnected or changed repository is then refused, instead of bringing the old data back.
  */
 import type { Bytes } from '../bytes.ts'
 import type { FontFile } from '../fonts.ts'
-import type { WordNet } from '../library/wordnet.ts'
+import type { About, Pack } from '../library/pack.ts'
 import { filesOf, keyOf, type Change } from '../sync/draft.ts'
 
-const Version = 5 // 1: meta, documents, files. 2: covers. 3: outbox. 4: fonts. 5: dictionary
+const Version = 6 // 1: meta, documents, files. 2: covers. 3: outbox. 4: fonts. 5: dictionary, for one. 6: dictionaries
 const OfRepository = ['meta', 'documents', 'files', 'covers', 'outbox'] as const
-const Stores = [...OfRepository, 'fonts', 'dictionary'] as const
+const Stores = [...OfRepository, 'fonts', 'dictionaries', 'dictionaryParts'] as const
 type StoreName = typeof Stores[number]
-/** Comes before every word. */
-const DictionaryWords = ''
+/** Under which the dictionaries are listed, in the user's order. Their parts are under their name and first word. */
+const DictionaryList = 'list'
+const partsOf = (name: string) => IDBKeyRange.bound([name], [name, []])
 
 /** The version of the library that is on this device. */
 export interface SavedHead { commit: string; etag: string | null }
@@ -78,6 +79,7 @@ export class Store {
     const request = indexedDB.open('vayana', Version)
     request.onupgradeneeded = () => {
       const db = request.result
+      if (db.objectStoreNames.contains('dictionary')) db.deleteObjectStore('dictionary')
       for (const name of Stores) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name)
     }
     return new Store(await result(request))
@@ -290,30 +292,50 @@ export class Store {
     })
   }
 
-  /** How many words the offline dictionary has. Null when there is none. */
-  dictionary(): Promise<number | null> {
-    return this.run(['dictionary'], 'readonly', async store => await result(store('dictionary').get(DictionaryWords)) ?? null)
+  /** The dictionaries that are here, in the order in which they are asked. */
+  dictionaries(): Promise<About[]> {
+    return this.run(['dictionaries'], 'readonly', async store => await result(store('dictionaries').get(DictionaryList)) ?? [])
   }
 
-  /** The part of the dictionary that [word] is in, if it is in any. */
-  dictionaryPart(word: string): Promise<{ first: string; packed: Bytes } | null> {
-    return this.run(['dictionary'], 'readonly', async store => {
-      const cursor = await result(store('dictionary').openCursor(IDBKeyRange.bound(DictionaryWords, word, true), 'prev'))
-      return cursor && { first: cursor.key as string, packed: cursor.value }
+  /** The part of the dictionary [name] that [word] is in, if it is in any. */
+  dictionaryPart(name: string, word: string): Promise<{ first: string; packed: Bytes } | null> {
+    return this.run(['dictionaryParts'], 'readonly', async store => {
+      const cursor = await result(store('dictionaryParts').openCursor(IDBKeyRange.bound([name], [name, word]), 'prev'))
+      return cursor && { first: (cursor.key as string[])[1]!, packed: cursor.value }
     })
   }
 
-  /** Takes the place of the one before, or leaves it if there is no room. */
-  async putDictionary({ words, parts }: WordNet): Promise<void> {
-    await this.run(['dictionary'], 'readwrite', async store => {
-      store('dictionary').clear()
-      for (const [first, packed] of parts) store('dictionary').put(packed, first)
-      store('dictionary').put(words, DictionaryWords)
+  /** Each comes last, or takes the place of the one with its name. All are stored, or none if there is no room. */
+  async putDictionaries(packs: readonly Pack[]): Promise<void> {
+    await this.run(['dictionaries', 'dictionaryParts'], 'readwrite', async store => {
+      const list: About[] = await result(store('dictionaries').get(DictionaryList)) ?? []
+      for (const { about, parts } of packs) {
+        store('dictionaryParts').delete(partsOf(about.name))
+        for (const [first, packed] of parts) store('dictionaryParts').put(packed, [about.name, first])
+        const at = list.findIndex(({ name }) => name === about.name)
+        list.splice(at < 0 ? list.length : at, at < 0 ? 0 : 1, about)
+      }
+      store('dictionaries').put(list, DictionaryList)
     })
   }
 
-  async removeDictionary(): Promise<void> {
-    await this.run(['dictionary'], 'readwrite', async store => void store('dictionary').clear())
+  async removeDictionary(name: string): Promise<void> {
+    await this.run(['dictionaries', 'dictionaryParts'], 'readwrite', async store => {
+      store('dictionaryParts').delete(partsOf(name))
+      const list: About[] = await result(store('dictionaries').get(DictionaryList)) ?? []
+      store('dictionaries').put(list.filter(one => one.name !== name), DictionaryList)
+    })
+  }
+
+  /** Moves it [by] so many places in the list. */
+  async moveDictionary(name: string, by: number): Promise<void> {
+    await this.run(['dictionaries'], 'readwrite', async store => {
+      const list: About[] = await result(store('dictionaries').get(DictionaryList)) ?? []
+      const at = list.findIndex(one => one.name === name)
+      if (at < 0 || !list[at + by]) return
+      list.splice(at + by, 0, ...list.splice(at, 1))
+      store('dictionaries').put(list, DictionaryList)
+    })
   }
 
   private write(repository: string, names: StoreName[], work: (store: (name: StoreName) => IDBObjectStore) => Promise<void>) {
