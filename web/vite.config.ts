@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { defineConfig, type Plugin } from 'vite'
 import { securityHeaders } from './csp.ts'
+import { WordNetFile } from './src/library/wordnet.ts'
 
 /** What hosts read, not browsers. */
 const HostFiles = ['_headers', '.htaccess']
@@ -48,7 +49,9 @@ const serviceWorker: Plugin = {
     order: 'post',
     handler(_, bundle) {
       const isFile = (path: string) => /\.\w+$/.test(path) && !/\.md$|LICENSE/.test(path)
-      const shared = readdirSync('public', { recursive: true }).map(path => String(path).replaceAll('\\', '/')).filter(isFile).sort()
+      const shared = readdirSync('public', { recursive: true }).map(path => String(path).replaceAll('\\', '/')).filter(isFile)
+        // Large, and kept in IndexedDB by those who want it.
+        .filter(path => !path.startsWith('dictionary/')).sort()
       const built = Object.keys(bundle).filter(path => !HostFiles.includes(path)).sort()
       const script = readFileSync('src/sw.js', 'utf8')
       const hash = createHash('sha256').update(script)
@@ -100,7 +103,8 @@ function commit(): string {
 export default defineConfig(({ mode }) => ({
   appType: 'mpa', // unknown paths must be 404: the engine probes /page-cache/ and /ocr/
   plugins: [headersFile, serviceWorker, mode === 'test' && fakeGitHub],
-  define: { __COMMIT__: JSON.stringify(commit()) },
+  // The tests answer for the dictionary themselves.
+  define: { __COMMIT__: JSON.stringify(commit()), __DICTIONARY__: mode === 'test' || existsSync(`public/${WordNetFile}`) },
   build: {
     target: 'es2023',
     // The first with light-dark(). For older ones it is rewritten in a way that ignores the theme of the reader.

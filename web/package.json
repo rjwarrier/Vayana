@@ -8,6 +8,7 @@
   },
   "scripts": {
     "engine": "node scripts/copy-reader.mjs",
+    "dictionary": "node scripts/dictionary.mjs",
     "dev": "npm run engine && vite",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && npm run engine && vite build",

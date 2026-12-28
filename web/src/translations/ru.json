@@ -53,6 +53,8 @@
   "dictionary.parts.adverb": "нареч.",
   "dictionary.save": "Добавить в повторение слов",
   "dictionary.saved": "Сохранено в словарь",
+  "dictionary.offline.failed": "Не удалось скачать словарь. Проверьте подключение и попробуйте снова.",
+  "dictionary.offline.refused": "Vayana не может прочитать этот файл как словарь",
   "dictionary.known": "Знаю",
   "dictionary.open": "Открыть в браузере",
   "aloud.title": "Читать вслух",

@@ -1,6 +1,6 @@
 # Vayana Web
 
-A reader for the library that Vayana syncs to your own private GitHub repository. You can also start without one, with books from your computer, and set up sync later. In progress: you can connect to a repository, look through your books, shelves and notes, and read EPUB and PDF books, also without a network. It shows reading statistics, reads aloud, and looks words up in Wiktionary if you allow it, and in Wikipedia when you ask. A build that may send changes can also highlight, take notes, manage the library and add books. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
+A reader for the library that Vayana syncs to your own private GitHub repository. You can also start without one, with books from your computer, and set up sync later. In progress: you can connect to a repository, look through your books, shelves and notes, and read EPUB and PDF books, also without a network. It shows reading statistics, reads aloud, and looks English words up in an offline dictionary, or any word in Wiktionary if you allow it, and in Wikipedia when you ask. A build that may send changes can also highlight, take notes, manage the library and add books. See [PLAN.md](PLAN.md) for what is done. The design is in [DESIGN.md](DESIGN.md).
 
 Needs Node 24 or newer.
 
@@ -9,6 +9,7 @@ Needs Node 24 or newer.
 | `npm ci` | Installs the tools |
 | `npm test` | Type check and unit tests |
 | `npm run test:browser` | Reader, PDF, hostile-book, storage, connection and library tests in Chromium, Firefox and WebKit. First run `npx playwright install` |
+| `npm run dictionary` | Downloads the offline English dictionary (Open English WordNet, 9.6 MB) from GitHub into `public/dictionary/` and checks it. The next build includes it and offers it in Settings. Without it, a reader can still pick the file from the computer |
 | `npm run build` | Builds the site into `dist/`, with the security headers in `dist/_headers` and `dist/.htaccess`. Upload all of it to the root of its own domain or subdomain, with HTTPS |
 
 The browser tests finish sooner with one run per browser at the same time: after `npx vite build --mode test`, start `npx playwright test --project=<browser> --workers=1 --output=<own folder>` for each, with a different `PORT`.

@@ -37,14 +37,14 @@ export function zip(files: Files): Buffer {
 const types: Record<string, string> = { svg: 'image/svg+xml', js: 'text/javascript', html: 'text/html', bin: 'application/octet-stream' }
 
 /** [files] sit next to content.opf; those named in [spine] are its chapters. */
-export function epub(spine: string[], files: Files): Buffer {
+export function epub(spine: string[], files: Files, language = 'en'): Buffer {
   const id = (name: string) => name.replace(/\W/g, '_')
   const items = Object.keys(files).map(name =>
     `<item id="${id(name)}" href="${name}" media-type="${types[name.split('.').pop()!] ?? 'application/xhtml+xml'}"${name === 'nav.xhtml' ? ' properties="nav"' : ''}/>`)
   return zip({
     mimetype: 'application/epub+zip',
     'META-INF/container.xml': '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
-    'content.opf': `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">test</dc:identifier><dc:title>Test book</dc:title><dc:language>en</dc:language></metadata><manifest>${items.join('')}</manifest><spine>${spine.map(name => `<itemref idref="${id(name)}"/>`).join('')}</spine></package>`,
+    'content.opf': `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">test</dc:identifier><dc:title>Test book</dc:title><dc:language>${language}</dc:language></metadata><manifest>${items.join('')}</manifest><spine>${spine.map(name => `<itemref idref="${id(name)}"/>`).join('')}</spine></package>`,
     ...files,
   })
 }

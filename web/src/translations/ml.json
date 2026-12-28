@@ -53,6 +53,8 @@
   "dictionary.parts.adverb": "ക്രിയാവിശേഷണം",
   "dictionary.save": "പദ ആവർത്തനത്തിൽ ചേർക്കുക",
   "dictionary.saved": "പദസമ്പത്തിൽ സൂക്ഷിച്ചു",
+  "dictionary.offline.failed": "നിഘണ്ടു ഡൗൺലോഡ് ചെയ്യാനായില്ല. കണക്ഷൻ പരിശോധിച്ച് വീണ്ടും ശ്രമിക്കുക.",
+  "dictionary.offline.refused": "Vayana-യ്ക്ക് വായിക്കാവുന്ന നിഘണ്ടു അല്ല ഈ ഫയൽ",
   "dictionary.known": "അറിയാം",
   "dictionary.open": "വെബിൽ തുറക്കുക",
   "aloud.title": "ഉറക്കെ വായിക്കുക",

@@ -53,6 +53,8 @@
   "dictionary.parts.adverb": "வினையடை",
   "dictionary.save": "சொல் மீள்பார்வையில் சேர்",
   "dictionary.saved": "சொல்வளத்தில் சேமிக்கப்பட்டது",
+  "dictionary.offline.failed": "அகராதியைப் பதிவிறக்க முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயலவும்.",
+  "dictionary.offline.refused": "இது Vayana படிக்கக்கூடிய அகராதி அல்ல",
   "dictionary.known": "தெரியும்",
   "dictionary.open": "இணையத்தில் திற",
   "aloud.title": "உரக்க வாசி",

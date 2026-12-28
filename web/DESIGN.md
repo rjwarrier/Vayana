@@ -87,7 +87,7 @@ Not tested yet: Safari on a Mac or iPhone, Chrome on Android, a real private rep
 | Statistics, vocabulary review | Full | | 6 |
 | In-book search | Full | Already in the engine | 1 |
 | Read aloud | Partial | Browser voices only; stops when the tab sleeps on phones | 6 |
-| Dictionary | Partial | Wiktionary and Wikipedia allow browser access; offline dictionaries later if wanted | 6 |
+| Dictionary | Partial | Open English WordNet, kept in the browser, for English; Wiktionary and Wikipedia allow browser access | 6 |
 | Text recognised from scanned PDFs | Read only | Uses text Android already recognised and synced | 6 |
 | Project Gutenberg | Link out | Its downloads do not allow browser access; the user saves the file, then adds it | 5 |
 | OPDS catalogues | Not planned | Depends on each server allowing browser access | – |
@@ -231,7 +231,7 @@ Three layers, all required:
 
    The hash allows one inline script: the one in the engine's `pdf-page.html` that sets the size of a PDF page. A book could repeat that script but not change it. `csp.ts` computes the hash from the file.
 
-   Wiktionary is only asked after the user has allowed it, and only gets the word. Wikipedia is only asked when its button is pressed.
+   With the offline dictionary installed, English words never leave the browser, even with Wiktionary allowed; it is asked for one word when its button is pressed. The dictionary's own site and GitHub's release files do not let web pages read them, so Vayana's site serves the file (`npm run dictionary` puts it in `public/dictionary/`) or the user picks it from the computer. The browser keeps it as compressed parts of about 40,000 characters and opens only the parts a word needs. Without it, or for other languages, Wiktionary is only asked after the user has allowed it, and only gets the word. Wikipedia is only asked when its button is pressed.
 
    Inline styles are needed because books rely on them. Remote images, fonts and requests from a book are blocked, which also stops tracking pixels.
 2. **Section policy.** The shim's `registerResource` adds `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">` as the first child of `<head>` in every HTML and XHTML section. An XHTML section without `<head>` does not get one: it would become the first child of `<html>`, and every CFI in the section would point one element off.

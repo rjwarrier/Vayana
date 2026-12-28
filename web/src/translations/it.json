@@ -53,6 +53,8 @@
   "dictionary.parts.adverb": "avv.",
   "dictionary.save": "Aggiungi al ripasso del vocabolario",
   "dictionary.saved": "Salvata nel vocabolario",
+  "dictionary.offline.failed": "Impossibile scaricare il dizionario. Controlla la connessione e riprova.",
+  "dictionary.offline.refused": "Questo file non è un dizionario leggibile da Vayana",
   "dictionary.known": "Conosciuta",
   "dictionary.open": "Apri sul web",
   "aloud.title": "Leggi ad alta voce",

@@ -2,6 +2,7 @@ import { createContext, type ComponentChildren, type InputHTMLAttributes } from 
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { EnvelopeError } from '../crypto/envelope.ts'
 import { FontError } from '../fonts.ts'
+import { DictionaryError } from '../library/wordnet.ts'
 import { AddError } from '../library/add.ts'
 import { ConnectionError } from '../sync/connection.ts'
 import { GitHubError } from '../sync/github.ts'
@@ -36,7 +37,7 @@ export function describe(error: unknown): string {
   if (error instanceof GitHubError) {
     return error.retryAt ? `${error.message}. ${text.problems.tryAgainAt(clock(error.retryAt))}` : `${error.message}.`
   }
-  if (error instanceof ConnectionError || error instanceof FontError) return error.message
+  if (error instanceof ConnectionError || error instanceof FontError || error instanceof DictionaryError) return error.message
   if (error instanceof AddError) return text.add.problems[error.reason]
   if (error instanceof SnapshotError || error instanceof EnvelopeError || error instanceof PublishError) return `${error.message}.`
   if (error instanceof DOMException && error.name === 'QuotaExceededError') return text.problems.storageFull

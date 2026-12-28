@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { FakeGitHub } from '../fake-github.ts'
-import { epub } from './books.ts'
+import { wordNet } from '../wordnet.ts'
+import { epub, zip } from './books.ts'
 import { openLibrary, publish, upload, ready } from './connected.ts'
 
 let fake: FakeGitHub
@@ -52,14 +53,14 @@ test('no words yet', async ({ context }) => {
 })
 
 const chapter = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body><p id="p">Susurrus of leaves in the morning.</p></body></html>'
-async function read(context: BrowserContext, answer: (word: string) => { status: number; json?: object } | null): Promise<{ page: Page; asked: string[] }> {
+async function read(context: BrowserContext, answer: (word: string) => { status: number; json?: object } | null, language = 'en'): Promise<{ page: Page; asked: string[] }> {
   const asked: string[] = []
   await context.route('https://en.wiktionary.org/**', route => {
     asked.push(route.request().url())
     const reply = answer(route.request().url().split('/').at(-1)!)
     return reply ? route.fulfill({ ...reply, headers: { 'access-control-allow-origin': '*' } }) : route.abort()
   })
-  await publish(fake, 'books', { books: [{ syncId: 'b', title: 'A book', format: 'EPUB', createdAt: 1, fileAsset: await upload(fake, epub(['one.xhtml'], { 'one.xhtml': chapter })) }] })
+  await publish(fake, 'books', { books: [{ syncId: 'b', title: 'A book', format: 'EPUB', createdAt: 1, fileAsset: await upload(fake, epub(['one.xhtml'], { 'one.xhtml': chapter }, language)) }] })
   const page = await openLibrary(context, port)
   await page.evaluate(() => { location.hash = '/read/b' })
   await ready(page)
@@ -144,4 +145,97 @@ test('Wikipedia is asked only when its button is pressed', async ({ context }) =
   await expect(sheet.getByText('Susurrus is <b>an</b> album.')).toBeVisible()
   await expect(sheet.getByRole('link', { name: /Open on the web/ })).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Susurrus')
   expect(asked).toEqual(['https://en.wikipedia.org/api/rest_v1/page/summary/Susurrus'])
+})
+
+// ---- The offline dictionary ----
+
+const dictionary = zip(wordNet([
+  ['noun', ['susurrus'], 'the indistinct sound of people whispering; "a soft susurrus of conversation"'],
+  ...['first', 'second', 'third', 'fourth'].map((name): ['verb', string[], string] => ['verb', ['susurrus'], `the ${name} way to whisper`]),
+]))
+const other = zip(wordNet([['noun', ['zebra'], 'a striped horse']]))
+const asFile = (buffer: Buffer) => ({ name: 'dictionary.zip', mimeType: 'application/zip', buffer })
+const installed = (page: Page) => page.getByText('Open English WordNet is on this device')
+
+test('the offline dictionary explains a word without sending it anywhere', async ({ context }) => {
+  const { page, asked } = await read(context, () => ({ status: 200, json: { en: [{ partOfSpeech: 'Noun', definitions: [{ definition: 'From Wiktionary.' }] }] } }))
+  // Even with Wiktionary on, the word stays here.
+  await page.evaluate(() => { localStorage.setItem('vayana.wiktionary', 'on'); location.hash = '/settings/dictionary' })
+  await page.locator('input[type=file]').setInputFiles({ name: 'x.zip', mimeType: 'application/zip', buffer: Buffer.from('no zip') })
+  await expect(page.getByRole('alert').filter({ hasText: 'isn’t a dictionary Vayana can read' })).toBeVisible()
+  await page.locator('input[type=file]').setInputFiles(asFile(dictionary))
+  await expect(installed(page)).toContainText('1 words')
+
+  await page.evaluate(() => { location.hash = '/read/b' })
+  await ready(page)
+  await page.waitForTimeout(300)
+  const outside: string[] = []
+  page.on('request', request => { if (/^https?:/.test(request.url()) && new URL(request.url()).hostname !== '127.0.0.1') outside.push(request.url()) })
+  await select(page)
+  await define(page).click()
+  const sheet = page.getByRole('dialog', { name: '“Susurrus”' })
+  await expect(sheet.getByText('the indistinct sound of people whispering')).toBeVisible()
+  await expect(sheet.getByText('“a soft susurrus of conversation”')).toBeVisible()
+  await expect(sheet.getByText('From Open English WordNet, CC BY 4.0.')).toBeVisible()
+  await expect(sheet.getByText('the fourth way')).toHaveCount(0)
+  await sheet.getByRole('button', { name: 'Show all 5 meanings' }).click()
+  await expect(sheet.getByText('the fourth way')).toBeVisible()
+  await sheet.getByRole('button', { name: 'Add to vocabulary review' }).click()
+  await expect(sheet.getByText('Saved to vocabulary')).toBeVisible()
+  expect([asked, outside]).toEqual([[], []])
+
+  // Removed, the setting for Wiktionary counts again.
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => { location.hash = '/settings/dictionary' })
+  await page.getByRole('button', { name: 'Remove dictionary' }).click()
+  await expect(page.getByRole('button', { name: /^Download/ })).toBeVisible()
+  await page.evaluate(() => { location.hash = '/read/b' })
+  await ready(page)
+  await page.waitForTimeout(300)
+  await select(page)
+  await define(page).click()
+  await expect(sheet.getByRole('listitem').filter({ hasText: 'From Wiktionary.' })).toBeVisible()
+})
+
+test('gets the dictionary while reading, and asks Wiktionary for one word only when told to', async ({ context }) => {
+  let here = false
+  await context.route('**/dictionary/*.zip', route => here ? route.fulfill({ body: other, contentType: 'application/zip' }) : route.fulfill({ status: 404, body: '' }))
+  const { page, asked } = await read(context, () => ({ status: 200, json: { en: [{ partOfSpeech: 'Noun', definitions: [{ definition: 'A whisper.' }] }] } }))
+  await select(page)
+  await define(page).click()
+  const sheet = page.getByRole('dialog', { name: '“Susurrus”' })
+  await sheet.getByRole('button', { name: 'Download (9.6 MB)' }).click()
+  await expect(sheet.getByRole('alert')).toContainText('Couldn’t download the dictionary')
+  here = true
+  await sheet.getByRole('button', { name: 'Download (9.6 MB)' }).click()
+  await expect(sheet.getByText('The offline dictionary has no entry for “Susurrus”.')).toBeVisible()
+  await expect(sheet.getByText('This sends “Susurrus” to en.wiktionary.org')).toBeVisible()
+  expect(asked).toEqual([])
+  await sheet.getByRole('button', { name: 'Look up in Wiktionary' }).click()
+  await expect(sheet.getByText('A whisper.')).toBeVisible()
+  expect(asked).toHaveLength(1)
+  // That was for this word only.
+  expect(await page.evaluate(() => localStorage.getItem('vayana.wiktionary'))).toBeNull()
+  await page.keyboard.press('Escape')
+  await select(page)
+  await define(page).click()
+  await expect(sheet.getByText('The offline dictionary has no entry')).toBeVisible()
+  expect(asked).toHaveLength(1)
+})
+
+test('a book in another language is not explained by the English dictionary', async ({ context }) => {
+  const { page, asked } = await read(context, () => ({ status: 200, json: { fr: [{ partOfSpeech: 'Noun', definitions: [{ definition: 'In French.' }] }] } }), 'fr')
+  await page.evaluate(() => { location.hash = '/settings/dictionary' })
+  await page.locator('input[type=file]').setInputFiles(asFile(dictionary))
+  await expect(installed(page)).toBeVisible()
+  await page.evaluate(() => { location.hash = '/read/b' })
+  await ready(page)
+  await page.waitForTimeout(300)
+  await select(page)
+  await define(page).click()
+  const sheet = page.getByRole('dialog', { name: '“Susurrus”' })
+  await expect(sheet.getByRole('button', { name: /^Download/ })).toHaveCount(0)
+  expect(asked).toEqual([])
+  await sheet.getByRole('button', { name: 'Use Wiktionary' }).click()
+  await expect(sheet.getByText('In French.')).toBeVisible()
 })

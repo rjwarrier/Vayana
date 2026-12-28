@@ -26,6 +26,7 @@ import { BookPage } from './book.tsx'
 import { BooksPage, LibraryContext, ShelvesPage, SmartShelfPage, useLibrary, type LibraryTools, type ListState } from './books.tsx'
 import { ConnectForm } from './connect.tsx'
 import { DeskPage } from './desk.tsx'
+import { OfflineDictionary, useOfflineDictionary } from './dictionary.tsx'
 import { FindPage, findNothing } from './find.tsx'
 import { HighlightsPage } from './highlights.tsx'
 import { DeletedPage, UndoneEdits } from './manage.tsx'
@@ -254,7 +255,7 @@ export function LibraryScreen({ store, session, api, library: first, watched, on
 
   function page() {
     if (path.startsWith('/settings')) return (
-      <SettingsPage section={path.split('/')[2]} library={view && library} twoPanes={twoPanes} session={session} sync={sync} onLock={onLock} onDisconnect={onDisconnect} onToken={async token => {
+      <SettingsPage store={store} section={path.split('/')[2]} library={view && library} twoPanes={twoPanes} session={session} sync={sync} onLock={onLock} onDisconnect={onDisconnect} onToken={async token => {
         if (!session.local) onSession(await replaceToken(store, session, token, sends.size > 0, api))
       }}>{session.local && <LocalOnly deleted={Boolean(view?.deleted.length)}><ConnectForm store={store} api={api} onConnected={onConnected} /></LocalOnly>}</SettingsPage>
     )
@@ -345,8 +346,8 @@ interface ConnectionProps {
 }
 
 /** The list of settings and one group of them: side by side, or one after the other. */
-function SettingsPage({ section, twoPanes, library, children, ...connection }: ConnectionProps & {
-  section: string | undefined; twoPanes: boolean; library: Library | null; /** In place of the connection, when there is none. */ children?: ComponentChildren
+function SettingsPage({ store, section, twoPanes, library, children, ...connection }: ConnectionProps & {
+  store: Store; section: string | undefined; twoPanes: boolean; library: Library | null; /** In place of the connection, when there is none. */ children?: ComponentChildren
 }) {
   const { local } = connection.sync
   const [theme, color, , , font] = useTheme()
@@ -356,7 +357,7 @@ function SettingsPage({ section, twoPanes, library, children, ...connection }: C
     theme: [text.theme.page, `${text.theme.modes[theme]} · ${text.theme.colors[color]} · ${text.theme.fonts[font]}`, <Theme />],
     ...library && { reading: [text.appearance.reading, '', <ReadingSettings synced={library.settings} />] },
     language: [text.language.title, Languages[language()]!, <Language />],
-    dictionary: [text.dictionary.setting, '', <Dictionary />],
+    dictionary: [text.dictionary.setting, '', <Dictionary store={store} />],
     storage: [text.storage.title, '', <Storage />],
     ...!local && syncLog().length > 0 && { log: [text.log.title, '', <Log />] },
     about: [text.about.title, 'Vayana', <About />],
@@ -453,16 +454,20 @@ function ReplaceToken({ onToken }: { onToken: (token: string) => Promise<void> }
   )
 }
 
-function Dictionary() {
+function Dictionary({ store }: { store: Store }) {
   const words = text.dictionary
   const [allowed, setAllowed] = useState(lookupAllowed)
+  const installed = useOfflineDictionary(store)
   return (
     <>
+      <h2>{words.offline.title}</h2>
+      <OfflineDictionary store={store} />
+      <h2>{words.wiktionary}</h2>
       <label class="tick"><input type="checkbox" role="switch" checked={allowed} onChange={() => {
         allowLookup(!allowed)
         setAllowed(!allowed)
       }} /> {words.allow}</label>
-      <p class="hint">{words.settingHint}</p>
+      <p class="hint">{installed ? words.settingHintOffline : words.settingHint}</p>
     </>
   )
 }

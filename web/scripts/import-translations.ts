@@ -31,6 +31,7 @@ const Same: Record<string, string> = {
   'dictionary.parts.noun': 'dictionary_part_of_speech_noun', 'dictionary.parts.verb': 'dictionary_part_of_speech_verb',
   'dictionary.parts.adjective': 'dictionary_part_of_speech_adjective', 'dictionary.parts.adverb': 'dictionary_part_of_speech_adverb',
   'dictionary.save': 'reader_dictionary_add_to_vocabulary', 'dictionary.saved': 'reader_dictionary_saved_to_vocabulary',
+  'dictionary.offline.failed': 'dictionary_error_download_failed', 'dictionary.offline.refused': 'dictionary_error_not_dictionary',
   'dictionary.known': 'reader_dictionary_known_word', 'dictionary.open': 'reader_dictionary_open_source',
   'aloud.title': 'reader_selection_read_aloud', 'aloud.play': 'reader_read_aloud_play', 'aloud.pause': 'reader_read_aloud_pause',
   'aloud.stop': 'physical_timer_stop', 'aloud.speed': 'reader_read_aloud_speed_control', 'aloud.voice': 'settings_read_aloud_voice_title',

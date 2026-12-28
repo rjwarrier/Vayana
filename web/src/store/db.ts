@@ -1,16 +1,19 @@
 /**
- * Everything this browser keeps (DESIGN.md 5). All but the outbox and the user's own fonts is a copy of what is on GitHub:
- * wiping it loses nothing. All but the fonts belongs to one repository, and every write names the one it is for. A sync that was still running when the
+ * Everything this browser keeps (DESIGN.md 5). All but the outbox, the user's own fonts and the dictionary is a copy of what is on GitHub:
+ * wiping it loses nothing. All but the fonts and the dictionary belongs to one repository, and every write names the one it is for. A sync that was still running when the
  * user disconnected or changed repository is then refused, instead of bringing the old data back.
  */
 import type { Bytes } from '../bytes.ts'
 import type { FontFile } from '../fonts.ts'
+import type { WordNet } from '../library/wordnet.ts'
 import { filesOf, keyOf, type Change } from '../sync/draft.ts'
 
-const Version = 4 // 1: meta, documents, files. 2: covers. 3: outbox. 4: fonts
+const Version = 5 // 1: meta, documents, files. 2: covers. 3: outbox. 4: fonts. 5: dictionary
 const OfRepository = ['meta', 'documents', 'files', 'covers', 'outbox'] as const
-const Stores = [...OfRepository, 'fonts'] as const
+const Stores = [...OfRepository, 'fonts', 'dictionary'] as const
 type StoreName = typeof Stores[number]
+/** Comes before every word. */
+const DictionaryWords = ''
 
 /** The version of the library that is on this device. */
 export interface SavedHead { commit: string; etag: string | null }
@@ -285,6 +288,32 @@ export class Store {
         if ((key as string).startsWith(`${family}/`)) store('fonts').delete(key)
       }
     })
+  }
+
+  /** How many words the offline dictionary has. Null when there is none. */
+  dictionary(): Promise<number | null> {
+    return this.run(['dictionary'], 'readonly', async store => await result(store('dictionary').get(DictionaryWords)) ?? null)
+  }
+
+  /** The part of the dictionary that [word] is in, if it is in any. */
+  dictionaryPart(word: string): Promise<{ first: string; packed: Bytes } | null> {
+    return this.run(['dictionary'], 'readonly', async store => {
+      const cursor = await result(store('dictionary').openCursor(IDBKeyRange.bound(DictionaryWords, word, true), 'prev'))
+      return cursor && { first: cursor.key as string, packed: cursor.value }
+    })
+  }
+
+  /** Takes the place of the one before, or leaves it if there is no room. */
+  async putDictionary({ words, parts }: WordNet): Promise<void> {
+    await this.run(['dictionary'], 'readwrite', async store => {
+      store('dictionary').clear()
+      for (const [first, packed] of parts) store('dictionary').put(packed, first)
+      store('dictionary').put(words, DictionaryWords)
+    })
+  }
+
+  async removeDictionary(): Promise<void> {
+    await this.run(['dictionary'], 'readwrite', async store => void store('dictionary').clear())
   }
 
   private write(repository: string, names: StoreName[], work: (store: (name: StoreName) => IDBObjectStore) => Promise<void>) {

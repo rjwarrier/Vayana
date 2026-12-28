@@ -2,5 +2,6 @@ node_modules/
 dist/
 dist-test/
 public/engine/
+public/dictionary/
 test-results/
 playwright-report/
