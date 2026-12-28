@@ -56,6 +56,9 @@ do
   session("session-3",at(3,0)-90000,at(3,0)+90000,180,"Pixel"),read("kelvi-1",1,12,900,"Pixel"),read("session-0",-1,12,900,"Pixel")}
  local h2=DeskHistory.collect({readingSessions=list},nil,"Paperwhite",at(19,12)/1000,60)
  assert(h2.prior.count==4 and h2.prior.day=="2026-12-05",h2.prior.count)
+ -- The totals kept for the statistics page: whole days before the window, without the ones under a minute.
+ assert(h2.history["2026-12-05"]==600 and h2.history["2026-12-04"]==70 and h2.history["2026-12-03"]==90 and h2.history["2026-12-02"]==90)
+ assert(h2.history["2026-11-29"]==900 and h2.history["2026-12-01"]==nil,"Kelvi time or an empty day was kept")
  assert(DeskHistory.collect({readingSessions=list},nil,"Paperwhite",at(19,12)/1000,600).prior.count==1,"The goal was ignored")
  local none=DeskHistory.collect({readingSessions={}},nil,"Paperwhite",at(19,12)/1000).prior
  assert(none.count==0 and none.day==nil)

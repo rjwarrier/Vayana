@@ -40,7 +40,7 @@ function H.collect(document,tombstones,device,now,threshold)
                 or (s.durationSeconds==old.durationSeconds and s.endedAt>old.endedAt)then latest[s.syncId]=s end
         end
     end
-    -- Days before the window only decide how long the streak already was: one total each, not kept.
+    -- Days before the window have one total each: for the streak that was running, and for the statistics page.
     local earlier,first={},window[1].start
     local function addEarlier(s,intervals,factor)
         local at=s.startedAt
@@ -96,6 +96,9 @@ function H.collect(document,tombstones,device,now,threshold)
     local function before(n)return os.date("%Y-%m-%d",os.time{year=date.year,month=date.month,day=date.day-n,hour=12})end
     while (earlier[before(count+1)] or 0)>=(threshold or 60) do count=count+1 end
     result.prior={count=count,day=count>0 and before(1) or nil}
+    -- Kept in a file of its own (see Vayana:saveReadingHistory), not in the settings.
+    result.history={}
+    for day,seconds in pairs(earlier)do if seconds>=60 then result.history[day]=math.floor(seconds)end end
     return result
 end
 -- Seconds read on the other devices that day; nil when no sync covered it. A session this Kindle

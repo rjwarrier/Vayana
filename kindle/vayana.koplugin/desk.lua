@@ -107,6 +107,7 @@ function D.show(controller, books, library, memo)
             hero={book=current,title=current.title,author=current.author,percent=library.percent(current),
                 format=current.format,ready=ready(current),
                 time_left=controller.bookTimeLeftText and controller:bookTimeLeftText(current) or nil,
+                finish=controller.bookFinishText and controller:bookFinishText(current) or nil,
                 cover=(controller.largeCoverPath and controller:largeCoverPath(current)) or (controller.coverPath and controller:coverPath(current)),
                 on_open=function()
                     opening=true
@@ -142,6 +143,7 @@ function D.show(controller, books, library, memo)
             on_close=function()close(true)end,close_callback=resume,hero=hero,
             today=today,session=stats.session,week=known>0 and week or nil,
             streak=stats.streak,
+            on_streak=controller.statsPage and function()controller:statsPage()end or nil,
             -- The goal counts every device: its bar would mislead under this Kindle's minutes alone.
             goal_fraction=(all_devices or not stats.others_known) and stats.goal_fraction or nil,
             goal_space=stats.goal_fraction~=nil,

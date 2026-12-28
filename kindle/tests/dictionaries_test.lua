@@ -89,6 +89,54 @@ refused(function()available=D.RESERVE end,"free space")
 refused(function()contents=nil end,"not an archive")
 os.rename=old_rename
 
+-- Vayana's own list: English to Indian languages, all open and all offered.
+assert(#D.INDIAN==7 and #D.catalogue(D.INDIAN,languages)==7,"An Indian language dictionary is not offered")
+for _,entry in ipairs(D.INDIAN)do assert(entry.entries>20000 and entry.lang_in=="eng" and entry.url:find("^https://github%.com/rjwarrier/Vayana/releases/download/dictionaries%-1/english%-%l+%.tar%.gz$"),entry.name)end
+-- Moved downloads: only that project's newest-release address changes, and only in the copy.
+local moved={{name="W",lang_in="mal",lang_out="eng",license="GPLv3+",url="https://github.com/xxyzz/wiktionary_stardict/releases/latest/download/ml-en.tar.zst"},
+ {name="K",lang_in="eng",lang_out="eng",license="GPLv3+",url="https://github.com/koreader/x/releases/latest/download/en-en.zip"}}
+local repaired=D.catalogue(moved,languages)
+assert(repaired[1].url=="https://github.com/xxyzz/wiktionary_stardict/releases/download/20261128/ml-en.tar.zst" and repaired[2].url==moved[2].url)
+assert(moved[1].url:find("/latest/",1,true),"KOReader's own list was changed")
+
+-- Fonts that come with a dictionary go ahead of FreeSans, once, and never past the 15 KOReader can use.
+files={["/d/A/vayana-font.ttf"]="f",["/d/B/b.ifo"]="i"};dirs={["/d"]=true,["/d/A"]=true,["/d/B"]=true}
+local paths=D.fonts("/d",lfs)
+assert(#paths==1 and paths[1]=="/d/A/vayana-font.ttf" and #D.fonts("/none",{dir=function()error("no folder")end})==0)
+local fonts={fallbacks={"NotoSans-Regular.ttf","nerdfonts/symbols.ttf","freefont/FreeSans.ttf","freefont/FreeSerif.ttf"},faces={a={fallbacks={1}}}}
+assert(D.useFonts(fonts,paths) and fonts.fallbacks[3]==paths[1] and fonts.fallbacks[4]=="freefont/FreeSans.ttf" and fonts.faces.a.fallbacks==nil)
+assert(not D.useFonts(fonts,paths) and #fonts.fallbacks==5,"A font was added twice")
+assert(not D.useFonts(fonts,{"data/dict/x/vayana-font.ttf"}),"KOReader would look for this font in its own folder")
+for i=1,20 do D.useFonts(fonts,{"./data/"..i.."/vayana-font.ttf"})end
+assert(#fonts.fallbacks==15)
+
+-- The list of Indian languages: says what is installed, asks before installing, then hands the entry to KOReader.
+do
+ local stubs,kept={},{}
+ local function stub(name,value)stubs[#stubs+1]=name;kept[name]=package.loaded[name];package.loaded[name]=value end
+ local shown,said,downloaded={}
+ local widget={new=function(_,o)return o end}
+ stub("ui/uimanager",{show=function(_,w)shown[#shown+1]=w end,close=function()end})
+ stub("ui/widget/menu",widget);stub("ui/widget/confirmbox",widget);stub("ui/data/isolanguage",languages)
+ stub("ui/network/manager",{willRerunWhenOnline=function()return false end});stub("libs/libkoreader-lfs",lfs)
+ files={};dirs={["/d"]=true}
+ local vayana={ui={dictionary={data_dir="/d",downloadDictionary=function(_,entry)downloaded=entry end}},keepWifi=function()end,message=function(_,text)said=text end}
+ D.indian(vayana)
+ local malayalam
+ for _,item in ipairs(shown[1].item_table)do if item.text=="English to Malayalam · Olam" then malayalam=item end end
+ assert(#shown[1].item_table==7 and malayalam.mandatory=="59,074 words")
+ malayalam.callback()
+ assert(shown[2].text:find("ODbL",1,true) and not downloaded,"Installed without asking")
+ shown[2].ok_callback()
+ assert(downloaded.name=="English-Malayalam (Olam)" and downloaded.ifo_lang=="en-ml" and downloaded.url:find("english-malayalam.tar.gz",1,true))
+ local old_listed=D.installed;D.installed=function()return {{name="English-Malayalam (Olam)",ifo="/d/m/m.ifo"}}end
+ shown={};D.indian(vayana)
+ for _,item in ipairs(shown[1].item_table)do if item.text:find("Malayalam",1,true) then assert(item.mandatory=="Installed");item.callback()end end
+ assert(#shown==1 and said:find("already installed",1,true))
+ D.installed=old_listed
+ for _,name in ipairs(stubs)do package.loaded[name]=kept[name]end
+end
+
 -- Removing: the dictionary's own folder, only its files when the folder is shared, never anything outside.
 local a,b={name="A",ifo="/d/a/x/a.ifo"},{name="B",ifo="/d/a/b.ifo"}
 assert(D.removal("/d",a,{a}).folder=="/d/a")

@@ -54,7 +54,7 @@ os.remove=function(p)files[p]=nil;return true end
 local now=50000
 os.time=function()return now end
 local loaded={protocol=Protocol,cfi=CFI,library=Library,autosync=AutoSync,readingtime=ReadingTime,deskhistory=DeskHistory,
- battery=Battery,goal=Goal,readingstyle=ReadingStyle,dictionaries=Dictionaries,wordlookup=WordLookup,pinlock=PinLock,
+ battery=Battery,goal=Goal,readingstyle=ReadingStyle,dictionaries=Dictionaries,wordlookup=WordLookup,pinlock=PinLock,readingstats=ReadingStats,
  highlightlist=HighlightList,highlights=Highlights,placement=Placement,bulk=Bulk,about=About,_meta={version="test"},
  crypto=crypto,github={},zip={},connection={},covers={},home={},aboutview={},slicecache={new=function()return {}end}}
 dofile=function(path)local name=path:match("([%w_]+)%.lua$");return assert(loaded[name],"Unexpected file load: "..path)end
@@ -92,7 +92,7 @@ assert(#stack==0 and files["settings/vayana-pin.json"] and not c:pinLocked() and
 plugin=start();c=controller(plugin)
 assert(c:pinLocked())
 local ways={"showDesk","browse","settingsPage","connectionMenu","showSettingsMenu","quickPanel","bookDetails",
- "highlightsPage","batteryPage","about","aboutPage","openBook"}
+ "highlightsPage","batteryPage","statsPage","about","aboutPage","openBook"}
 for _,name in ipairs(ways)do
  c[name](c,"argument");assert(top() and top().model.title=="Vayana is locked",name.." opened while locked")
  top().back();assert(#stack==0 and c:pinLocked(),name.." left something open")
@@ -140,6 +140,43 @@ local record=c:pinRecord()
 unlock();record.ask="long";ui:show(desk)
 sleep(c,899);assert(top()==desk,"Asked after a short sleep");sleep(c,900);assert(top()~=desk);top().model.on_submit("1234")
 record.ask="start";sleep(c,99999);assert(top()==desk and not c:pinLocked());clear()
+-- The keypad on the sleep screen's cover.
+do
+ record.ask="sleep"
+ local g={screensaver_type="cover"}
+ G_reader_settings={readSetting=function(_,k)return g[k]end,saveSetting=function(_,k,v)g[k]=v end,flush=function()end}
+ local made,painted=0,0
+ put("ffi/blitbuffer",{COLOR_WHITE=255,new=function(w,h,kind)assert(w==1072 and h==1448 and kind=="grey");made=made+1;return {fill=function()end,n=made}end})
+ package.loaded.device.screen={getWidth=function()return 1072 end,getHeight=function()return 1448 end,bb={getType=function()return "grey"end}}
+ local saver={screensaver_type="cover",prefix="",show=function(s)s.screensaver_widget={{"picture",paintTo=function()painted=painted+1 end}}end}
+ put("ui/screensaver",saver)
+ local reader=controller(plugin,{ui={document={file="b"},handleEvent=function(_,e)events[#events+1]=e end},currentBinding=function()return {}end,reader_ready=true,
+  onReadingPaused=function(s)s.reading_paused=true end,onReadingResumed=function(s)s.reading_paused=false end,
+  redesignModule=function()return {pinPage=function(m)local p={model=m,on_cover=m.cover~=nil,shown=0}
+   p.showKeypad=function(q)q.shown=q.shown+1 end;return p end}end})
+ local function night()saver:show();sleep(reader,60)end
+ c:askPin{};top().model.on_submit("1234");clear()
+ reader:installSleepCard();assert(saver.vayana_card,"The cover is not kept without a card on it")
+ night();assert(made==1 and painted==1 and top().model.cover.bb.n==1 and top().model.cover.w==1072 and top().model.cancel_text=="Close book")
+ -- Asleep again with the keypad open: the same page, keypad showing, no second copy.
+ local page=top();night();assert(top()==page and page.shown==1 and made==1 and #stack==1)
+ page.model.on_submit("1234");assert(#stack==0 and not reader.reading_paused and not reader:pinLocked())
+ -- No copy when no PIN will be asked for, when the sleep screen is another one, or for power off.
+ g.screensaver_type="disable";night();assert(made==1 and top().model.cover==nil);top().model.on_submit("1234");g.screensaver_type="cover"
+ saver.prefix="poweroff_";night();assert(made==1 and top().model.cover==nil);top().model.on_submit("1234");saver.prefix=""
+ record.ask="start";night();assert(made==1 and #stack==0);record.ask="sleep"
+ reader.currentBinding=function()end;night();assert(made==1 and #stack==0);reader.currentBinding=function()return {}end
+ -- A plain keypad that was open moves onto the cover and still goes on with what was asked for.
+ local went=false
+ reader:askPin{run=function()went=true end};assert(not top().on_cover);night()
+ assert(#stack==1 and top().on_cover and made==2);top().model.on_submit("1234");assert(went and #stack==0 and not reader.reading_paused)
+ -- A picture that cannot be copied leaves the plain keypad.
+ local logged;reader.logError=function(_,t)logged=t end
+ package.loaded["ffi/blitbuffer"].new=function()error("no memory")end
+ night();assert(logged:find("no memory",1,true) and #stack==1 and not top().on_cover);top().model.on_submit("1234")
+ for _,name in ipairs({"ffi/blitbuffer","ui/screensaver"})do package.loaded[name]=saved[name]end
+ G_reader_settings=nil;record.ask="start"
+end
 -- A keypad replaced by another keeps one pause, ended once.
 paused=0;book.reading_paused=false
 book:showPinPage{title="A",submit=function()return true end};book:showPinPage{title="B",submit=function()return true end}

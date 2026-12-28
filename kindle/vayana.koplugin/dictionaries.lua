@@ -22,6 +22,26 @@ function D.isOpen(licence)
         or text:find("^MIT%f[%A]") ~= nil or text:find("^CECILL") ~= nil
 end
 
+-- English words with meanings in Indian languages. KOReader's list has none of these, so Vayana offers its
+-- own copies of open ones, made by kindle/tools/build-dictionaries.py.
+local RELEASE = "https://github.com/rjwarrier/Vayana/releases/download/dictionaries-1/"
+D.INDIAN = {
+    { name = "English-Bengali (Wiktionary)", lang_out = "ben", entries = 36266, license = "CC BY-SA 4.0", url = RELEASE .. "english-bengali.tar.gz" },
+    { name = "English-Hindi (FreeDict)", lang_out = "hin", entries = 22869, license = "GPL 2.0 or later", url = RELEASE .. "english-hindi.tar.gz" },
+    { name = "English-Kannada (Wiktionary)", lang_out = "kan", entries = 30799, license = "CC BY-SA 4.0", url = RELEASE .. "english-kannada.tar.gz" },
+    { name = "English-Malayalam (Olam)", lang_out = "mal", entries = 59074, license = "ODbL 1.0", url = RELEASE .. "english-malayalam.tar.gz" },
+    { name = "English-Tamil (Wiktionary)", lang_out = "tam", entries = 276232, license = "CC BY-SA 4.0", url = RELEASE .. "english-tamil.tar.gz" },
+    { name = "English-Telugu (Wiktionary)", lang_out = "tel", entries = 28361, license = "CC BY-SA 4.0", url = RELEASE .. "english-telugu.tar.gz" },
+    { name = "English-Urdu (Wiktionary)", lang_out = "urd", entries = 23359, license = "CC BY-SA 4.0", url = RELEASE .. "english-urdu.tar.gz" },
+}
+for _, entry in ipairs(D.INDIAN) do entry.lang_in = "eng" end
+
+-- KOReader's list points at the newest release of this project, which no longer holds the files
+-- (seen in December 2026). They are still in the last release that did.
+local function working(url)
+    return (url:gsub("^(https://github%.com/xxyzz/wiktionary_stardict/releases/)latest/download/", "%1download/20261128/"))
+end
+
 -- Copies of the entries that can be offered. KOReader's own download menu rewrites the language
 -- fields of its shared table, so they are never changed here, and may already be language names.
 function D.catalogue(entries, languages)
@@ -30,6 +50,7 @@ function D.catalogue(entries, languages)
         if D.isOpen(entry.license) and type(entry.url) == "string" and entry.url:find("^https://") then
             local copy = {}
             for key, value in pairs(entry) do copy[key] = value end
+            copy.url = working(entry.url)
             copy.ifo_lang = entry.ifo_lang or (languages:getBCPLanguageTag(entry.lang_in) .. "-" .. languages:getBCPLanguageTag(entry.lang_out))
             copy.from, copy.to = languages:getLocalizedLanguage(entry.lang_in), languages:getLocalizedLanguage(entry.lang_out)
             list[#list + 1] = copy
@@ -102,6 +123,42 @@ function D.removal(root, item, all)
         files[#files + 1] = stem .. suffix
     end
     return { files = files }
+end
+
+-- KOReader has no Telugu letters and only plain ones for Malayalam, Tamil and Kannada, so Vayana's own
+-- dictionaries for these bring a font. It is used only for letters the usual fonts do not have.
+local FONT = "vayana-font.ttf"
+
+function D.fonts(root, lfs)
+    local list = {}
+    local ok, iter, state = pcall(lfs.dir, root)
+    if not ok then return list end
+    for name in iter, state do
+        local path = root .. "/" .. name .. "/" .. FONT
+        if name ~= "." and name ~= ".." and lfs.attributes(path, "mode") == "file" then list[#list + 1] = path end
+    end
+    table.sort(list)
+    return list
+end
+
+-- Adds the fonts ahead of KOReader's catch-all FreeSans. fonts: KOReader's ui/font.
+function D.useFonts(fonts, paths)
+    local known, place = {}, #fonts.fallbacks + 1
+    for i, name in ipairs(fonts.fallbacks) do
+        known[name] = true
+        if name == "freefont/FreeSans.ttf" then place = i end
+    end
+    local added = false
+    for _, path in ipairs(paths) do
+        -- KOReader's text shaping takes 15 at most.
+        if not known[path] and #fonts.fallbacks < 15 and path:find("^%.?/") then
+            table.insert(fonts.fallbacks, place, path)
+            place, added = place + 1, true
+        end
+    end
+    -- Fonts already in use remember the old list.
+    if added then for _, face in pairs(fonts.faces or {}) do face.fallbacks = nil end end
+    return added
 end
 
 ------------------------------------------------------------------------------- Installing an archive
@@ -206,6 +263,12 @@ local function listed(vayana)
     return ok and list or {}
 end
 
+-- Before a lookup's result shows, so a dictionary added a moment ago is readable at once.
+function D.prepare(vayana)
+    local root = dataDir(vayana)
+    if root then D.useFonts(require("ui/font"), D.fonts(root, require("libs/libkoreader-lfs"))) end
+end
+
 function D.count(vayana)
     local n = #listed(vayana)
     return n == 0 and "None" or n .. " installed"
@@ -243,6 +306,32 @@ local function thousands(n)
     return text
 end
 
+local function confirm(vayana, entry)
+    require("ui/uimanager"):show(require("ui/widget/confirmbox"):new{
+        text = entry.name .. "\n\nWords in " .. entry.from .. ", meanings in " .. entry.to .. "\n"
+            .. thousands(entry.entries) .. " words\nLicence: " .. entry.license,
+        ok_text = "Install", ok_callback = function() D.download(vayana, entry) end })
+end
+
+function D.indian(vayana)
+    local has_languages, languages = pcall(require, "ui/data/isolanguage")
+    local dictionary = vayana.ui and vayana.ui.dictionary
+    if not has_languages or not dictionary or not dictionary.downloadDictionary then
+        vayana:message("This KOReader version cannot download dictionaries.")
+        return
+    end
+    local have, items = {}, {}
+    for _, item in ipairs(listed(vayana)) do have[item.name] = true end
+    for _, entry in ipairs(D.catalogue(D.INDIAN, languages)) do
+        items[#items + 1] = { text = "English to " .. entry.to .. " · " .. entry.name:match("%((.-)%)"),
+            mandatory = have[entry.name] and "Installed" or thousands(entry.entries) .. " words",
+            callback = function()
+                if have[entry.name] then vayana:message(entry.name .. " is already installed.") else confirm(vayana, entry) end
+            end }
+    end
+    menu("English to Indian languages", items)
+end
+
 function D.browse(vayana)
     local ok, entries = pcall(require, "ui/data/dictionaries")
     local has_languages, languages = pcall(require, "ui/data/isolanguage")
@@ -251,18 +340,15 @@ function D.browse(vayana)
         vayana:message("This KOReader version has no dictionary list. You can still install one from a file.")
         return
     end
-    local order, groups = D.byLanguage(D.catalogue(entries, languages))
+    local all = {}
+    for _, list in ipairs({ D.INDIAN, entries }) do for _, entry in ipairs(list) do all[#all + 1] = entry end end
+    local order, groups = D.byLanguage(D.catalogue(all, languages))
     local items = {}
     for _, name in ipairs(order) do
         local choices = {}
         for _, entry in ipairs(groups[name]) do
             choices[#choices + 1] = { text = entry.name .. " · meanings in " .. entry.to, mandatory = thousands(entry.entries) .. " words",
-                callback = function()
-                    require("ui/uimanager"):show(require("ui/widget/confirmbox"):new{
-                        text = entry.name .. "\n\nWords in " .. entry.from .. ", meanings in " .. entry.to .. "\n"
-                            .. thousands(entry.entries) .. " words\nLicence: " .. entry.license,
-                        ok_text = "Install", ok_callback = function() D.download(vayana, entry) end })
-                end }
+                callback = function() confirm(vayana, entry) end }
         end
         -- A sub-list, so closing it goes back to the languages.
         items[#items + 1] = { text = name, mandatory = tostring(#choices), sub_item_table = choices }
@@ -312,14 +398,16 @@ end
 
 function D.open(vayana)
     local all = listed(vayana)
-    local choices = { "browse", "file" }
+    local choices = { "indian", "browse", "file" }
     for _, item in ipairs(all) do choices[#choices + 1] = item end
     vayana:settingPicker("Dictionaries", choices, nil, function(value)
+        if value == "indian" then return "English to Indian languages" end
         if value == "browse" then return "Browse open dictionaries" end
         if value == "file" then return "Install from a file" end
         return "Remove: " .. value.name
     end, function(value)
-        if value == "browse" then D.browse(vayana)
+        if value == "indian" then D.indian(vayana)
+        elseif value == "browse" then D.browse(vayana)
         elseif value == "file" then D.chooseFile(vayana)
         else D.remove(vayana, value, all) end
     end, true)

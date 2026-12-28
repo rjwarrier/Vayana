@@ -635,6 +635,89 @@ do
  print("PASS: Desk cover ends level with the Resume button in its own shape for short and long titles")
 end
 
+-- The statistics page: every month takes the same room, on every screen, and each control works.
+do
+ local hits={}
+ local function hit(name)return function()hits[#hits+1]=name end end
+ local function stats(year,month,o)
+  o=o or {}
+  local days={}
+  for d=1,28 do days[("%04d-%02d-%02d"):format(year,month,d)]=(d%5)*1300 end
+  local m={subtitle="All devices as of 20:43",streak=39,longest=365,month=ReadingStats.month(days,year,month,ReadingStats.steps(0),"2026-12-28"),
+   steps=ReadingStats.steps(0),finished=o.finished or 14,books={},on_previous=hit("previous"),on_next=o.next and hit("next"),on_all=hit("all"),on_close=hit("close"),note=o.note,
+   tabs={{id="desk",label="Desk",icon="desk"},{id="library",label="Library",icon="library"},{id="sync",label="Sync",icon="sync"},{id="settings",label="Settings",icon="settings"}}}
+  for i=1,math.min(8,m.finished)do m.books[i]={title="Book "..i,on_tap=hit("book "..i)}end
+  return R.stats(m)
+ end
+ for _,dims in ipairs({{1072,1448},{1236,1648},{1264,1680},{758,1024},{600,800},{1448,1072},{800,600}})do
+  W,H=dims[1],dims[2]
+  local first
+  -- February 2027 fits four weeks, August 2026 needs six.
+  for _,when in ipairs({{2026,8},{2027,2},{2026,12},{2026,2}})do
+   for _,o in ipairs({{},{next=true},{finished=0},{note="Tap Sync once to fill in the earlier months."}})do
+    local p=stats(when[1],when[2],o);checkFits(p,"Statistics "..W.."x"..H)
+    local sizes={}
+    for i,part in ipairs(p[1][1])do if i<#p[1][1] then sizes[#sizes+1]=part:getSize().h end end
+    local now=table.concat(sizes," ")
+    first=first or now;assert(now==first,("Statistics moved at %dx%d:\n%s\n%s"):format(W,H,first,now))
+    assert(p.taps["stats-previous"] and (p.taps["stats-next"]~=nil)==(o.next==true))
+   end
+  end
+ end
+ W,H=1072,1448
+ local p=stats(2026,12,{next=true})
+ for _,id in ipairs({"stats-previous","stats-next","stats-all","stats-close","stats-book-1"})do p.taps[id]()end
+ p:onSwipe(nil,{direction="west"});p:onSwipe(nil,{direction="east"})
+ assert(table.concat(hits,",")=="previous,next,all,close,book 1,next,previous",table.concat(hits,","))
+ print("PASS: Statistics page fits every screen, keeps one layout for every month and routes its controls")
+end
+
+-- Desk: STREAK opens the statistics; the finish date gives way before the time left does.
+do
+ local function texts(widget,out)
+  if type(widget)~="table" then return out end
+  if rawget(widget,"text") then out[#out+1]=widget.text end
+  for _,child in ipairs(widget)do texts(child,out)end
+  return out
+ end
+ local opened=0
+ local function hero(left,finish)return {book={},title="Emma",author="A",percent=40,format="EPUB",ready=true,time_left=left,finish=finish,on_open=function()end,on_details=function()end}end
+ local function line(h)return table.concat(texts(R.desk(model{hero=h,streak=39,on_streak=function()opened=opened+1 end}),{})," | ")end
+ assert(line(hero("About 30 min left","tomorrow")):find("| EPUB · About 30 min left · done tomorrow |",1,true))
+ assert(line(hero(nil,"tomorrow")):find("| EPUB |",1,true) and line(hero("About 1 h left")):find("| EPUB · About 1 h left |",1,true))
+ for _,dims in ipairs({{1072,1448},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  local long=hero("About 12 h 30 min left","by Wednesday")
+  local p=R.desk(model{hero=long,streak=39,on_streak=function()opened=opened+1 end});checkFits(p,"Desk finish date "..W.."x"..H)
+  local all=table.concat(texts(p,{})," | ");assert(all:find("About 12 h 30 min left",1,true),"The time left gave way: "..all)
+ end
+ W,H=1072,1448
+ R.desk(model{streak=39,on_streak=function()opened=opened+1 end}).taps["desk-streak"]();assert(opened==1)
+ assert(not R.desk(model{streak=39}).taps["desk-streak"])
+ print("PASS: Desk shows a finish date where it fits and STREAK opens the statistics")
+end
+
+-- The card over the sleep picture stays on the screen, at its foot, for every kind of content.
+do
+ local long=("Long words of a highlight that goes on "):rep(9)
+ for _,dims in ipairs({{1072,1448},{1264,1680},{600,800}})do
+  W,H=dims[1],dims[2]
+  for _,m in ipairs({{title="A Very Long Title That Needs More Than One Line To Be Shown In Full",percent=89,time_left="About 12 h 30 min left",streak=365},
+    {title="Emma",percent=0},{streak=1},{quote=long,title="Emma"}})do
+   local painted
+   local picture={getSize=function()return {w=W,h=H}end,paintTo=function(_,_,x,y)assert(x==0 and y==0);painted=true end}
+   local overlay=R.sleepOverlay(picture,m)
+   local card=overlay[2]:getSize();checkPaintable(overlay[2])
+   local x,y;overlay[2].paintTo=function(_,_,cx,cy)x,y=cx,cy end
+   overlay:paintTo({},0,0)
+   assert(painted and x>=0 and x+card.w<=W and y>H*0.45 and y+card.h<H,("Sleep card at %s,%s %dx%d on %dx%d"):format(x,y,card.w,card.h,W,H))
+   assert(overlay:getSize().w==W and overlay:getSize().h==H)
+  end
+ end
+ W,H=1072,1448
+ print("PASS: Sleep card stays at the foot of the cover on every screen")
+end
+
 -- Setting pickers use a Vayana card, keep the selected value in view and fit long font lists.
 do
  local choices={"book"}
@@ -682,6 +765,40 @@ do
   assert(p.covers_fullscreen and not p.vayana_window)
   p:onSwipe(nil,{direction="south"});assert(cancelled==1 and closed[#closed]==p)
  end
+ -- On the sleep screen's cover: a card over its lower part, that Cancel takes away and a tap brings back.
+ for _,dims in ipairs({{1072,1448},{1236,1648},{758,1024},{600,800}})do
+  W,H=dims[1],dims[2]
+  local name=" on "..W.."x"..H
+  local sent,answer,left=nil,"Too many wrong tries. Try again in 15 minutes.",0
+  local picture={}
+  local cover={bb=picture,w=W,h=H,card={title="Emma",percent=40}}
+  local p=R.pinPage{title="Vayana is locked",detail="Enter your Vayana PIN.",cancel_text="Close book",cover=cover,
+   on_submit=function(d)sent=d;return answer end,on_cancel=function()left=left+1 end}
+  local blits,cards=0,0
+  local bb={blitFrom=function(_,from,x,y,ox,oy,w,h)assert(from==picture and x+y+ox+oy==0 and w==W and h==H);blits=blits+1 end}
+  local body=p[1][1]
+  assert(p.on_cover and body:getSize().w==W and body:getSize().h==H)
+  local card=body[1];checkPaintable(card)
+  local area=body:cardArea()
+  assert(area.x>0 and area.x+area.w<W and area.y>H*0.3 and area.y+area.h<H,("PIN card %d,%d %dx%d"):format(area.x,area.y,area.w,area.h)..name)
+  assert(card[1].dimen and card[1][1]:getSize().w<=card[1].dimen.w and card[1][1]:getSize().h<=card[1].dimen.h,"PIN card overflows"..name)
+  card.paintTo=function(_,_,x,y)assert(x==area.x and y==area.y);cards=cards+1 end
+  body.alone[2].paintTo=function()end
+  body:paintTo(bb,0,0);assert(blits==1 and cards==1)
+  for d=1,9 do p.taps["pin-"..d]()end
+  p.taps["pin-ok"]();assert(sent=="12345678")
+  p:onTapCover();assert(body[1]==card,"A tap beside the keypad closed it")
+  p.taps["pin-7"]();local before=#closed
+  p.taps["pin-cancel"]()
+  assert(not body[1] and #closed==before and left==0,"Cancel left the cover")
+  body:paintTo(bb,0,0);assert(blits==2 and cards==1,"The keypad was painted after Cancel")
+  p:onTapCover();assert(body[1]==card);p.taps["pin-ok"]();assert(sent=="","Digits typed before Cancel were kept")
+  p:onSwipe(nil,{direction="south"});assert(not body[1]);p:onClose();assert(body[1]==card,"Back did not bring the keypad back")
+  p.taps["pin-leave"]();assert(left==1 and closed[#closed]==p)
+ end
+ W,H=1448,1072
+ local sideways=R.pinPage{title="Vayana is locked",cancel_text="Close book",cover={bb={},w=1072,h=1448},on_submit=function()return true end}
+ assert(not sideways.on_cover and not sideways.taps["pin-leave"]);checkFits(sideways,"PIN sideways")
  W,H=1072,1448
  print("PASS: Vayana PIN keypad fits every screen, takes 8 digits, clears a refused PIN and closes with Back")
 end
