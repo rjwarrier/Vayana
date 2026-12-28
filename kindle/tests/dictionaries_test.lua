@@ -90,8 +90,8 @@ refused(function()contents=nil end,"not an archive")
 os.rename=old_rename
 
 -- Vayana's own list: English to Indian languages, all open and all offered.
-assert(#D.INDIAN==7 and #D.catalogue(D.INDIAN,languages)==7,"An Indian language dictionary is not offered")
-for _,entry in ipairs(D.INDIAN)do assert(entry.entries>20000 and entry.lang_in=="eng" and entry.url:find("^https://github%.com/rjwarrier/Vayana/releases/download/dictionaries%-1/english%-%l+%.tar%.gz$"),entry.name)end
+assert(#D.INDIAN==8 and #D.catalogue(D.INDIAN,languages)==8,"An Indian language dictionary is not offered")
+for _,entry in ipairs(D.INDIAN)do assert(entry.entries>15000 and entry.lang_in=="eng" and entry.url:find("^https://github%.com/rjwarrier/Vayana/releases/download/dictionaries%-1/english%-[%l%-]+%.tar%.gz$"),entry.name)end
 -- Moved downloads: only that project's newest-release address changes, and only in the copy.
 local moved={{name="W",lang_in="mal",lang_out="eng",license="GPLv3+",url="https://github.com/xxyzz/wiktionary_stardict/releases/latest/download/ml-en.tar.zst"},
  {name="K",lang_in="eng",lang_out="eng",license="GPLv3+",url="https://github.com/koreader/x/releases/latest/download/en-en.zip"}}
@@ -124,14 +124,16 @@ do
  D.indian(vayana)
  local malayalam
  for _,item in ipairs(shown[1].item_table)do if item.text=="English to Malayalam · Olam" then malayalam=item end end
- assert(#shown[1].item_table==7 and malayalam.mandatory=="59,074 words")
+ assert(shown[1].item_table[4].text=="English to Malayalam · E.K. Kurup" and shown[1].item_table[4].mandatory=="16,952 words")
+ assert(#shown[1].item_table==8 and malayalam.mandatory=="59,074 words")
  malayalam.callback()
  assert(shown[2].text:find("ODbL",1,true) and not downloaded,"Installed without asking")
  shown[2].ok_callback()
  assert(downloaded.name=="English-Malayalam (Olam)" and downloaded.ifo_lang=="en-ml" and downloaded.url:find("english-malayalam.tar.gz",1,true))
  local old_listed=D.installed;D.installed=function()return {{name="English-Malayalam (Olam)",ifo="/d/m/m.ifo"}}end
  shown={};D.indian(vayana)
- for _,item in ipairs(shown[1].item_table)do if item.text:find("Malayalam",1,true) then assert(item.mandatory=="Installed");item.callback()end end
+ for _,item in ipairs(shown[1].item_table)do if item.text:find("Olam",1,true) then assert(item.mandatory=="Installed");item.callback()end end
+ assert(shown[1].item_table[4].mandatory=="16,952 words","Olam also counted as E.K. Kurup's")
  assert(#shown==1 and said:find("already installed",1,true))
  D.installed=old_listed
  for _,name in ipairs(stubs)do package.loaded[name]=kept[name]end

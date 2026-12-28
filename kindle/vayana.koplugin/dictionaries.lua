@@ -29,6 +29,7 @@ D.INDIAN = {
     { name = "English-Bengali (Wiktionary)", lang_out = "ben", entries = 36266, license = "CC BY-SA 4.0", url = RELEASE .. "english-bengali.tar.gz" },
     { name = "English-Hindi (FreeDict)", lang_out = "hin", entries = 22869, license = "GPL 2.0 or later", url = RELEASE .. "english-hindi.tar.gz" },
     { name = "English-Kannada (Wiktionary)", lang_out = "kan", entries = 30799, license = "CC BY-SA 4.0", url = RELEASE .. "english-kannada.tar.gz" },
+    { name = "English-Malayalam (E.K. Kurup)", lang_out = "mal", entries = 16952, license = "CC BY-SA 4.0", url = RELEASE .. "english-malayalam-kurup.tar.gz" },
     { name = "English-Malayalam (Olam)", lang_out = "mal", entries = 59074, license = "ODbL 1.0", url = RELEASE .. "english-malayalam.tar.gz" },
     { name = "English-Tamil (Wiktionary)", lang_out = "tam", entries = 276232, license = "CC BY-SA 4.0", url = RELEASE .. "english-tamil.tar.gz" },
     { name = "English-Telugu (Wiktionary)", lang_out = "tel", entries = 28361, license = "CC BY-SA 4.0", url = RELEASE .. "english-telugu.tar.gz" },
