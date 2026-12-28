@@ -53,6 +53,7 @@ execute(path.join(__dirname, 'readingstyle_test.lua'));
 execute(path.join(plugin, 'wordlookup.lua'), 'WordLookup');
 execute(path.join(__dirname, 'wordlookup_test.lua'));
 execute(path.join(plugin, 'dictionaries.lua'), 'Dictionaries');
+execute(path.join(plugin, 'pinlock.lua'), 'PinLock');
 execute(path.join(__dirname, 'dictionaries_test.lua'));
 execute(path.join(plugin, 'highlights.lua'), 'Highlights');
 execute(path.join(plugin, 'placement.lua'), 'Placement');
@@ -114,6 +115,8 @@ execute(path.join(__dirname, 'readershortcuts_test.lua'));
 execute(path.join(__dirname, 'syncsteps_test.lua'));
 execute(path.join(__dirname, 'highlightsync_test.lua'));
 execute(path.join(__dirname, 'customization_test.lua'));
+// Last of the plugin tests: it loads fresh copies of main.lua.
+execute(path.join(__dirname, 'pinlock_test.lua'));
 const icon = fs.readFileSync(path.join(plugin, 'vayana-icon.svg'), 'utf8');
 if (!/^<\?xml[^>]*>\s*(<!--[\s\S]*?-->\s*)?<svg [^>]*viewBox="14 14 80 80"/.test(icon) || !icon.trim().endsWith('</svg>')) {
   throw new Error('vayana-icon.svg is missing or malformed');

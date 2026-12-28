@@ -65,7 +65,18 @@ local later=os.time{year=2026,month=11,day=21,hour=12}
 values.reading_today={day="2026-11-21",sessions={s=300}}
 local goal_stats=c:deskReadingStats(later)
 assert(goal_stats.streak==20 and goal_stats.goal==20 and goal_stats.goal_fraction==.25,"Desk goal fields")
-assert(goal_stats.goal_text=="5 of 20 min today  ·  20-day streak",goal_stats.goal_text)
+assert(goal_stats.goal_text=="5 of 20 min today",goal_stats.goal_text)
+-- Read on the phone: today reaches the goal, and the days between two Kindle days keep the streak going.
+values.desk_synced_history={device=c:deviceName(),deleted={},resets={},prior={count=40,day="2026-11-07"},days={},others={}}
+for d=8,21 do local day=string.format("2026-11-%02d",d)
+ values.desk_synced_history.days[day]={};values.desk_synced_history.others[day]={seconds=d==21 and 900 or 1500,kindles={}}end
+values.reading_streak={count=1,day="2026-11-20"};values.desk_local_history.days["2026-11-21"]={s={seconds=300,startedAt=1}}
+goal_stats=c:deskReadingStats(later)
+assert(goal_stats.streak==54 and values.reading_streak.count==54,"Streak across devices: "..goal_stats.streak)
+assert(goal_stats.goal_text_all=="Goal reached · 20 min today on all devices" and goal_stats.goal_fraction==1 and goal_stats.today==300)
+values.desk_synced_history.others["2026-11-15"].seconds=60;values.reading_streak=nil;values.reading_days={}
+assert(c:deskReadingStats(later).streak==6,"A day under the goal on every device kept the streak")
+values.desk_synced_history=nil
 assert(goal_stats.days[7].day=="2026-11-21")
 assert(c:readingStreak(os.time{year=2026,month=11,day=23,hour=12})==0,"A missed day kept the streak")
 print("PASS: Desk history is bounded, preserves midnight baselines and never duplicates checkpoints")

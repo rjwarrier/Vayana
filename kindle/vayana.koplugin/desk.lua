@@ -62,7 +62,7 @@ function D.show(controller, books, library, memo)
     for i,day in ipairs(stats.days)do
         local seconds=day.seconds
         if all_devices and day.other then seconds=(seconds or 0)+day.other end
-        if (day.other or 0)>=60 then split=true end
+        if all_devices and (day.other or 0)>=60 then split=true end
         shown_days[i]={label=day.label,day=day.day,seconds=seconds,kindle=day.seconds,other=day.other}
     end
     local today=stats.today
@@ -141,11 +141,13 @@ function D.show(controller, books, library, memo)
             on_sync_status=function()controller:quickPanel()end,
             on_close=function()close(true)end,close_callback=resume,hero=hero,
             today=today,session=stats.session,week=known>0 and week or nil,
-            -- The goal counts this Kindle: its bar would mislead under a total of every device.
-            goal_fraction=not all_devices and stats.goal_fraction or nil,
-            goal_text=all_devices and stats.goal_text_kindle or stats.goal_text,
+            streak=stats.streak,
+            -- The goal counts every device: its bar would mislead under this Kindle's minutes alone.
+            goal_fraction=(all_devices or not stats.others_known) and stats.goal_fraction or nil,
+            goal_space=stats.goal_fraction~=nil,
+            goal_text=(all_devices or not stats.others_known) and stats.goal_text or stats.goal_text_all,
             average=known>0 and week/known or nil,days=shown_days,split=split,
-            others_as_of=(split or all_devices) and stats.others_as_of or nil,
+            others_as_of=all_devices and stats.others_as_of or nil,
             today_scope=controller.setDeskTimeScope and (all_devices and "all" or "kindle") or nil,
             on_today_scope=controller.setDeskTimeScope and function()
                 controller:setDeskTimeScope(all_devices and "kindle" or "all")
@@ -220,7 +222,7 @@ function D.show(controller, books, library, memo)
         #all>0 and "YOUR NEXT READ\nChoose a book from your library" or "WELCOME TO VAYANA\nOpen Library to connect and get your books",
         action(function()openLibrary()end),{height=Screen:scaleBySize(100),text_font_size=21})}
     local today_text="TODAY\n"..minutes(today)
-    if (stats.goal or 0)>0 and not all_devices then today_text=today_text.." of "..stats.goal end
+    if (stats.goal or 0)>0 and (all_devices or not stats.others_known) then today_text=today_text.." of "..stats.goal end
     if (stats.streak or 0)>0 then today_text="TODAY · "..stats.streak.."-DAY STREAK"..today_text:sub(6) end
     local totals={button(today_text,nil,{height=Screen:scaleBySize(56),text_font_size=21}),
         button("THIS SESSION\n"..minutes(stats.session),nil,{height=Screen:scaleBySize(56),text_font_size=21})}

@@ -20,11 +20,20 @@ Upload interval and daily goal also use pickers. Pickers use Vayana's rounded ca
 
 ## Reading time from other devices on Desk, 0.96 preview
 
+- **Book cover while asleep.** **Settings → Display → Book cover while asleep** shows the cover of the book you last opened as the sleep screen, without a message over it. It uses KOReader's own sleep screen, so it works while KOReader is running, and a book without a cover shows KOReader's fallback picture. Turning it off puts your earlier sleep screen back. Off by default. Not available while Amazon's Special Offers screen is on.
+- **Vayana PIN.** **Settings → Connection → Vayana PIN** sets a PIN of 4 to 8 digits, separate from the Kindle's own passcode.
+  - Desk, Library, Settings and the other Vayana pages ask for it. After sleep it also covers an open Vayana book or page; **Close book** or **Close Vayana** leaves without unlocking. Sync goes on behind it.
+  - **Ask for the PIN** chooses when Vayana locks again: after every sleep (default), after 15 minutes asleep, or only when KOReader starts.
+  - Five wrong tries start a wait of 30 seconds, which doubles up to 15 minutes. Changing the PIN or turning it off needs the current one.
+  - It keeps people out of Vayana's pages. It does not encrypt anything: books can still be opened over USB, and KOReader's file browser still lists them, though opening a Vayana book there asks for the PIN.
+  - Forgotten PIN: connect the Kindle to a computer, delete `koreader/settings/vayana-pin.json` and restart KOReader. Only a salted hash of the PIN is saved there, and it is never uploaded.
 - **TODAY: this Kindle or all devices.** Tap **TODAY** on Desk to switch between **TODAY · KINDLE** and **TODAY · ALL DEVICES** (this Kindle plus your phone, tablet and other Kindles). **This week**, the average and the line chart follow the same choice. Also at **Settings → Display → Reading time on Desk**. It starts on this Kindle only.
-- **Bars with two sides.** On a week with reading on another device, each day in **Last 7 days** has two bars side by side: black for this Kindle, grey for the other devices, each with its own minutes. A side with less than a minute is left empty. The line chart is not split.
+- **One bar a day, in two sections.** With all devices, each bar in **Last 7 days** is the day's total: black below for this Kindle, grey above for the other devices. With this Kindle only, it is one plain bar of Kindle time. The line chart shows the total of the same choice.
+- **Average line.** A dashed line across the bars and the line chart marks the average shown in the heading. It breaks at a day's number instead of crossing it out.
 - Other devices' time comes from the last **Sync** of the library, so reading since then is not in it yet; *Other devices as of 14:38* under the chart shows how recent it is. Sync once after updating to bring it in.
-- Kelvi (audiobook) time is left out, as on the phone's Desk by default. The daily goal, the streak, **This session** and the status bars still count this Kindle only.
-- The classic Desk uses the same choice for its totals and chart, without the two sides.
+- Kelvi (audiobook) time is left out, as on the phone's Desk by default. **This session** and the status bars still count this Kindle only.
+- **STREAK**, the fourth number beside **This week**, is how many days in a row you have read, on any device. A day counts with at least a minute of reading in all, or your daily goal if one is set. Today not counting yet does not end it. The first **Sync** works it out from your whole synced history; days read only on another device count after a sync.
+- The classic Desk uses the same choice for its totals and chart, without the two sections and the average line.
 
 ## Dictionaries and word lookup, 0.96 preview
 
@@ -40,10 +49,10 @@ Upload interval and daily goal also use pickers. Pickers use Vayana's rounded ca
 
 - **Time left.** A new status bar item, **Time left in chapter and book** (Settings → Display → Status bar; off by default, on in the **Reading stats** preset), shows `Ch 8m · Book 3h10m`. It follows the text labels setting (`Chapter 8m left · Book 3h10m left`, or `8m · 3h10m`). The pace is your own: the typical time per page in this book. Until you have turned a few pages in a book it shows nothing rather than a guess. The chapter part needs KOReader's table of contents; without one only the book time shows.
   - Desk's **Continue reading** card and **Book details** also show *About 3 h 10 min left* for a book you have read on this Kindle. That uses the pace and page count saved when you last put the book down.
-- **Daily reading goal and streak.** **Settings → Display → Daily reading goal** offers Off, 10, 15, 20, 30, 45, 60 and 90 minutes. With a goal set, Desk shows a bar under TODAY and a line such as *12 of 30 min today · 6-day streak*.
+- **Daily reading goal and streak.** **Settings → Display → Daily reading goal** offers Off, 10, 15, 20, 30, 45, 60 and 90 minutes. With a goal set, Desk shows a line such as *12 of 30 min today* and, when TODAY counts the same devices, a bar under it.
   - A day counts towards the streak when it reaches the goal, or any whole minute with no goal.
   - Today's reading not reaching the goal yet never ends yesterday's streak; a whole day missed does.
-  - The streak is kept on this Kindle only, like Desk's totals, and can run longer than the 14 days of totals Desk keeps. A new goal applies from then on: a streak already running keeps its days.
+  - The goal and the streak count reading on all your devices, the others as of the last library sync. The streak can run longer than the 14 days of totals Desk keeps. A new goal applies from then on: a streak already running keeps its days.
 - **Highlights page.** The bookmark button in Desk's header (also **Settings → Sync → Highlights and notes**, and **Highlights** on the classic Desk) lists your highlights and notes across the Vayana books on this Kindle, most recently highlighted book first.
   - Tap a book for its passages in book order (✎ marks a note), then a passage to read it in full with its chapter and note.
   - **Go to highlight** opens the book at that passage, without asking about the cloud position. In the book that is already open it goes straight there; KOReader's Back returns you to where you were.

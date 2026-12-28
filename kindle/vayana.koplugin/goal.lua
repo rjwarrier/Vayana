@@ -1,4 +1,4 @@
--- Daily reading goal and streak on this Kindle. Pure: dates are "YYYY-MM-DD" strings of local days.
+-- Daily reading goal and streak, on every synced device. Pure: dates are "YYYY-MM-DD" strings of local days.
 --
 -- A day counts towards the streak when its reading reaches the goal, or any whole minute with no
 -- goal set. The streak is a small record { count, day } (day: the last day that counted), kept
@@ -78,6 +78,23 @@ function G.fraction(goal_minutes, today_seconds)
     goal_minutes = tonumber(goal_minutes) or 0
     if goal_minutes <= 0 then return nil end
     return math.max(0, math.min(1, (tonumber(today_seconds) or 0) / (goal_minutes * 60)))
+end
+
+-- The streak from two starting points, both extended with days: the one kept on this Kindle, and the one
+-- the synced history held before those days (nil without one). The kept one survives a raised goal; the synced
+-- one knows days read only on another device. Neither argument is changed.
+function G.combine(kept, prior, days, threshold)
+    local function extend(record)
+        record = type(record) == "table" and record or {}
+        return (G.update({ count = tonumber(record.count) or 0, day = record.day }, days, threshold))
+    end
+    local a = extend(kept)
+    if not prior then return a end
+    local b = extend(prior)
+    if not a.day then return b end
+    if not b.day then return a end
+    if a.day ~= b.day then return a.day > b.day and a or b end
+    return a.count >= b.count and a or b
 end
 
 function G.nextChoice(minutes)

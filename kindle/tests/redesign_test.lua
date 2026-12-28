@@ -52,6 +52,7 @@ function Text:getSize()
  if self.max_width then w=math.min(w,self.max_width)end
  return {w=w,h=math.floor(self.face.size*1.35)}
 end
+function Text:getBaseline()return math.floor(self.face.size*1.07+0.5)end
 local TextBox=class(Widget)
 function TextBox:init()self.line_height_px=math.floor(self.face.size*(1+self.line_height))end
 function TextBox:getSize()
@@ -155,7 +156,7 @@ checkFits(R.desk(model{battery_text="100%",sync_text="Syncing library and readin
 -- Goal bar, goal and streak line, and time left beside the format: the page still fits.
 do
  local hero=model().hero;hero.time_left="About 3 h 10 min left"
- local goal_page,goal_shown=R.desk(model{goal_fraction=.4,goal_text="12 of 30 min today  ·  6-day streak",hero=hero})
+ local goal_page,goal_shown=R.desk(model{goal_fraction=.4,goal_text="12 of 30 min today",streak=6,hero=hero})
  checkFits(goal_page,"Desk with a goal and streak")
  assert(goal_shown.stats and goal_shown.queue,"The goal line pushed a section off Desk")
  local hit=false
@@ -241,7 +242,7 @@ local chart=find(page,0);assert(chart and #chart.points==7 and chart.points[3]==
 local painted=0
 chart:paintTo({paintRect=function()painted=painted+1 end},0,0);assert(painted>50,"The line was not drawn")
 page.taps["chart-bars"]();assert(styles[3]=="bars")
--- Split bars: two sides a day, each with its minutes; a side under a minute is left out. A line is never split.
+-- All devices: one bar a day in two sections under the day's total. Kindle only: one plain bar. Both with an average line.
 do
  local function texts(widget,out)
   if type(widget)~="table" then return out end
@@ -251,8 +252,25 @@ do
  end
  local flips=0
  local split={split=true,others_as_of="as of 28 Dec 14:38",today_scope="all",on_today_scope=function()flips=flips+1 end,days={{label="Sun"},{label="Mon",seconds=0,kindle=0,other=0},
-  {label="Tue",seconds=1,kindle=59,other=59},{label="Wed",seconds=1,kindle=0,other=2220},{label="Thu",seconds=1,kindle=2460,other=0},
-  {label="Fri",seconds=1,kindle=86340,other=60},{label="Sat",seconds=1,kindle=2580,other=2820}}}
+  {label="Tue",seconds=118,kindle=59,other=59},{label="Wed",seconds=2220,kindle=0,other=2220},{label="Thu",seconds=2460,kindle=2460,other=0},
+  {label="Fri",seconds=6060,kindle=6000,other=60},{label="Sat",seconds=5400,kindle=2580,other=2820}}}
+ -- Filled bars by column: walk the plot for rectangles as wide as a column.
+ local function bars(page)
+  local layered
+  local function seek(w)
+   if type(w)~="table" or layered then return end
+   if w.taps==nil and rawget(w,"id")=="chart-flip" then layered=w[1];return end
+   for _,child in ipairs(w)do seek(child)end
+  end
+  seek(page)
+  local columns={}
+  for _,cell in ipairs(layered[1])do if cell.dimen then
+   local found={}
+   local function walk(w)if rawget(w,"color") and rawget(w,"height") and w.height>0 and not w.text then found[#found+1]=w end;for _,child in ipairs(w)do walk(child)end end
+   walk(cell);columns[#columns+1]=found
+  end end
+  return columns,layered
+ end
  for _,dims in ipairs({{1072,1448},{1448,1072},{600,800},{800,600}})do
   W,H=dims[1],dims[2]
   local p,s=R.desk(model(split));p[1]:getSize();checkPaintable(p)
@@ -261,15 +279,120 @@ do
  end
  W,H=1072,1448
  local all=" "..table.concat(texts(R.desk(model(split)),{})," | ").." "
- for _,text in ipairs({"TODAY · ALL DEVICES","This Kindle","Other devices as of 28 Dec 14:38"," 37 "," 41 "," 1439 "," 1 "," 43 "," 47 "})do
+ for _,text in ipairs({"TODAY · ALL DEVICES","This Kindle","Other devices as of 28 Dec 14:38"," 37 "," 41 "," 101 "," 90 "})do
   assert(all:find(text,1,true),"Missing on Desk: "..text.." in "..all)end
+ split.average=2710;split.on_chart_style=function()end
+ local columns,layered=bars(R.desk(model(split)))
+ assert(#columns==7 and #columns[4]==1 and columns[4][1].color==170 and #columns[5]==1 and columns[5][1].color==0,"One-device days are not one plain bar")
+ assert(#columns[6]==2 and #columns[7]==2,"A day on both devices needs two sections in one bar")
+ local other,kindle=columns[7][1],columns[7][2]
+ assert(other.color==170 and kindle.color==0 and other.width==kindle.width and other.height>kindle.height,"Sections are not stacked by share")
+ assert(columns[6][1].height>=3,"A one-minute section vanished")
+ -- The average line: at its height, in dashes, never across a number.
+ local line=layered[#layered]
+ local tallest=columns[6][1].height+columns[6][2].height
+ assert(math.abs((line.height-line.level)-2710/6060*tallest)<=3,"The average is drawn at the wrong height")
+ local painted={}
+ line:paintTo({paintRect=function(_,x,y,w,h,color)if color==0 then painted[#painted+1]={x,y,w,h}end end},0,0)
+ assert(#painted>10)
+ assert(line.dark[#line.dark][3]==line.height-kindle.height,"Black bars are not known to the line")
+ line.dark={{0,line.width,0,line.height}};local white,black=0,0
+ line:paintTo({paintRect=function(_,_,_,_,_,color)if color==255 then white=white+1 else black=black+1 end end},0,0)
+ assert(white>=#painted and black==0,"The average is invisible on black bars");line.dark={};painted={}
+ line.skip={};line:paintTo({paintRect=function(_,x)painted[#painted+1]=x end},0,0)
+ line.skip={{100,300,0,line.height}};local before=#painted;painted={}
+ line:paintTo({paintRect=function(_,x,_,w,_,color)assert(x+w<=100 or x>=300,"The average crossed out a number");if color==0 then painted[#painted+1]=x end end},0,0)
+ assert(#painted>0 and #painted<before)
+ -- Kindle only: the same days without the other devices, one bar each.
+ local own={today_scope="kindle",on_today_scope=function()end,on_chart_style=function()end,average=1800,days={}}
+ for i,day in ipairs(split.days)do own.days[i]={label=day.label,seconds=day.kindle,kindle=day.kindle,other=day.other}end
+ local own_page=R.desk(model(own));columns,layered=bars(own_page)
+ for i,found in ipairs(columns)do assert(#found<=1 and (not found[1] or found[1].color==0),"Kindle only drew another device on day "..i)end
+ assert(#columns[7]==1 and #columns[4]==0 and layered[#layered].level,"Kindle only lost its bar or its average line")
+ all=table.concat(texts(own_page,{})," | ")
+ assert(not all:find("Other devices",1,true) and all:find("43",1,true) and not all:find("| 90 |",1,true),all)
+ own.average=0;columns,layered=bars(R.desk(model(own)));assert(#layered==1,"An average line without an average")
+ own.average=1800;own.chart_style="line";columns,layered=bars(R.desk(model(own)));assert(#layered==3 and layered[3].level,"The line chart has no average line")
+ split.average=nil
  split.chart_style="line"
  assert(table.concat(texts(R.desk(model(split)),{})," | "):find("Other devices as of 28 Dec 14:38",1,true),"The line hid how old the time is")
  split.today_scope="kindle";split.others_as_of=nil
  all=table.concat(texts(R.desk(model(split)),{})," | ")
  assert(all:find("TODAY · KINDLE",1,true) and not all:find("Other devices",1,true),"The line chart was split")
 end
-print("PASS: Desk switches Today between this Kindle and all devices, and splits each day's bar in two")
+-- Switching TODAY or the chart style moves and resizes nothing on Desk: same sections, same plot, same
+-- numbers and average line, with and without a daily goal.
+do
+ local function seek(w,test)
+  if type(w)~="table" then return end
+  if test(w)then return w end
+  for _,child in ipairs(w)do local hit=seek(child,test);if hit then return hit end end
+ end
+ for _,dims in ipairs({{1072,1448},{1236,1648},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  for _,goal in ipairs({false,true})do
+   local first
+   for _,view in ipairs({{"all","bars"},{"all","line"},{"kindle","bars"},{"kindle","line"},{"all","bars",true}})do
+    local all,unsynced=view[1]=="all",view[3]
+    local days={}
+    for i,minutes in ipairs({0,3,31,58,36,131,194})do
+     days[i]={label="D"..i,seconds=minutes*60,kindle=minutes*30,other=not unsynced and minutes*30 or nil}end
+    local p=R.desk(model{days=days,average=80*60,split=all and view[2]=="bars" and not unsynced,streak=39,today_scope=view[1],on_today_scope=function()end,
+     others_as_of=all and not unsynced and "as of 20:43" or nil,chart_style=view[2],on_chart_style=function()end,
+     goal_space=goal,goal_fraction=goal and all and .5 or nil,goal_text=goal and "12 of 30 min today" or nil})
+    checkFits(p,"Desk view")
+    local seen={}
+    for _,row in ipairs(p.scroller.step_scroll_grid)do seen[#seen+1]=row.content_top..":"..row.content_bottom end
+    local plot=seek(p[1],function(w)return rawget(w,"id")=="chart-flip"end)[1]
+    local line=plot[#plot];assert(line.level and line.height==plot:getSize().h)
+    seen[#seen+1]="plot "..plot:getSize().w.."x"..plot:getSize().h.." level "..line.level
+    for _,box in ipairs(line.skip)do assert(box[3]>=-4,"A number left the plot: "..box[3]);seen[#seen+1]=table.concat(box,",")end
+    local now=table.concat(seen," ")
+    first=first or now
+    assert(now==first,("Desk moved in %s/%s at %dx%d:\n%s\n%s"):format(view[1],view[2],W,H,first,now))
+   end
+  end
+ end
+ W,H=1072,1448
+ print("PASS: Desk keeps one size and place for the graph across Kindle, all devices, bars and line")
+end
+-- "min" and "days" sit on the base line of the big number beside them.
+do
+ local units=0
+ local function walk(w)
+  if type(w)~="table" then return end
+  if #w==2 and w[1].face and w[1].face.size and w[2][1] and w[2][1].text and ({[" min"]=1,[" days"]=1})[w[2][1].text] then
+   local number,unit=w[1],w[2][1]
+   local bottom=math.max(number:getSize().h,w[2]:getSize().h)
+   local number_line=bottom-number:getSize().h+number:getBaseline()
+   local unit_line=bottom-w[2]:getSize().h+unit:getBaseline()
+   assert(number_line==unit_line,"A unit hangs "..(unit_line-number_line).." px under its number");units=units+1
+  end
+  for _,child in ipairs(w)do walk(child)end
+ end
+ walk(R.desk(model{today=60,week=600,session=0,streak=39}));assert(units==4,"Units checked: "..units)
+ print("PASS: min and days share the base line of their number in all four sections")
+end
+-- The streak is the fourth number; every column stays inside its share of the row.
+do
+ local function find(widget,text)
+  if type(widget)~="table" then return end
+  if rawget(widget,"text")==text then return widget end
+  for _,child in ipairs(widget)do local hit=find(child,text);if hit then return hit end end
+ end
+ for _,dims in ipairs({{1072,1448},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  local p,s=R.desk(model{streak=128,today=86340,session=86340,week=86340,today_scope="kindle",on_today_scope=function()end})
+  checkFits(p,"Desk with a streak")
+  if s.stats then assert(find(p,"STREAK") and find(p,"128") and find(p," days"),"No streak at "..W.."x"..H)end
+ end
+ W,H=1072,1448
+ local one=R.desk(model{streak=1});assert(find(one," day") and not find(one," days"))
+ assert(find(R.desk(model{streak=0}),"STREAK"),"A streak of zero hid the number")
+ assert(not find(R.desk(model()),"STREAK"))
+ print("PASS: Desk shows the reading streak beside today, session and week")
+end
+print("PASS: Desk switches Today between this Kindle and all devices, stacks both in one bar a day, and marks the average")
 print("PASS: redesigned Desk fits portrait and landscape, keeps Read next over the chart, and routes every tap")
 print("PASS: Desk chart switches between bars and a line in place; Details sits beside Resume")
 
@@ -311,8 +434,8 @@ controller.deskChartStyle,controller.setDeskChartStyle=nil,nil
 do
  local original,scope,told=controller.deskReadingStats,"kindle",nil
  local others=true
- controller.deskReadingStats=function()return {today=1200,session=60,others_known=others,goal=30,goal_fraction=.66,goal_text="20 of 30 min today",
-  goal_text_kindle="20 of 30 min today on this Kindle",days={{label="Mon"},{label="Tue",seconds=600,other=0},{label="Wed",seconds=0,other=1800},
+ controller.deskReadingStats=function()return {today=1200,session=60,others_known=others,goal=30,goal_fraction=.66,streak=12,goal_text="45 of 30 min today",
+  goal_text_all="45 of 30 min today on all devices",days={{label="Mon"},{label="Tue",seconds=600,other=0},{label="Wed",seconds=0,other=1800},
   {label="Thu",seconds=60,other=30},{label="Fri",seconds=0,other=0},{label="Sat",seconds=3600,other=600},{label="Sun",seconds=1200,other=others and 1500 or nil}}}end
  controller.deskTimeScope=function()return scope end
  controller.setDeskTimeScope=function(_,v)scope=v end
@@ -320,14 +443,16 @@ do
  local original_desk,seen=R.desk,nil
  R.desk=function(m)seen=m;return original_desk(m)end
  desk.show(controller,books,Library);page=shown[#shown]
- assert(seen.today==1200 and seen.week==5460 and seen.today_scope=="kindle" and seen.goal_fraction==.66 and seen.split)
+ assert(seen.today==1200 and seen.week==5460 and seen.today_scope=="kindle" and seen.streak==12 and not seen.split)
+ assert(seen.goal_fraction==nil and seen.goal_text:find("on all devices",1,true),"The all-device goal was shown as this Kindle's")
  page.taps["desk-today-scope"]();page=shown[#shown]
- assert(scope=="all" and seen.today==2700 and seen.week==5460+3930 and seen.average==(5460+3930)/6 and not told,seen.week)
- assert(seen.goal_fraction==nil and seen.goal_text:find("on this Kindle",1,true),"The Kindle goal was shown as every device's")
+ assert(scope=="all" and seen.split and seen.today==2700 and seen.week==5460+3930 and seen.average==(5460+3930)/6 and not told,seen.week)
+ assert(seen.goal_fraction==.66 and seen.goal_text=="45 of 30 min today" and seen.streak==12)
  assert(seen.days[1].seconds==nil and seen.days[3].seconds==1800 and seen.days[3].kindle==0,"All-device days are wrong")
  page.taps["desk-today-scope"]();assert(scope=="kindle" and seen.today==1200)
  others=false;desk.show(controller,books,Library);shown[#shown].taps["desk-today-scope"]()
  assert(seen.today_scope=="kindle" and seen.today==1200 and told:find("Tap Sync",1,true),"No hint that a sync is needed")
+ assert(seen.goal_fraction==.66 and seen.goal_text=="45 of 30 min today","The goal bar went missing before the first sync")
  R.desk=original_desk
  controller.deskReadingStats,controller.deskTimeScope,controller.setDeskTimeScope,controller.message=original,nil,nil,nil
 end
@@ -482,6 +607,34 @@ do
  print("PASS: Settings page fits, pages in landscape, keeps live values and routes chips, rows and tabs")
 end
 
+-- Desk's cover ends level with the Resume button, in its own shape, however long the title is.
+do
+ for _,dims in ipairs({{1072,1448},{1236,1648},{1264,1680},{1448,1072},{758,1024},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  for _,title in ipairs({"Emma","The Thrice-Bound Fool","The Curious Incident of the Dog in the Night-Time",
+    "The Hundred-Year-Old Man Who Climbed Out of the Window and Disappeared Without Telling Anyone at All"})do
+   for _,details in ipairs({true,false})do
+    local p=R.desk(model{hero={book={},title=title,author="A. Writer",percent=89,format="EPUB",ready=true,time_left="About 30 min left",
+     on_open=function()end,on_details=details and function()end or nil}})
+    checkFits(p,"Desk cover "..W.."x"..H)
+    local row
+    local function find(w)
+     if type(w)~="table" or row then return end
+     if #w==3 and w._count==3 and w[2].width and w[3][1] and w[3].align=="left" and w[1].bordersize then row=w;return end
+     for _,child in ipairs(w)do find(child)end
+    end
+    find(p[1]);assert(row,"No cover row on "..W.."x"..H)
+    local c,text=row[1]:getSize(),row[3]:getSize()
+    assert(c.h==text.h,("Cover %d and text %d tall at %dx%d: %s"):format(c.h,text.h,W,H,title))
+    assert(math.abs(c.w*3-c.h*2)<=3,("Cover lost its shape: %dx%d"):format(c.w,c.h))
+    assert(c.w+row[2].width+text.w<=W,"Cover row is wider than the screen")
+   end
+  end
+ end
+ W,H=1072,1448
+ print("PASS: Desk cover ends level with the Resume button in its own shape for short and long titles")
+end
+
 -- Setting pickers use a Vayana card, keep the selected value in view and fit long font lists.
 do
  local choices={"book"}
@@ -511,6 +664,26 @@ do
  end
  W,H=1072,1448
  print("PASS: Vayana setting cards fit portrait, landscape and small screens; selection, paging, Close and Cancel work")
+end
+
+-- The PIN keypad fills the screen, limits the length and clears after a refused PIN.
+do
+ for _,dims in ipairs({{1072,1448},{1236,1648},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  local sent,answer,cancelled=nil,"Wrong PIN. Try again.",0
+  local p=R.pinPage{title="Vayana is locked",detail="Enter your Vayana PIN.",cancel_text="Close Vayana",
+   on_submit=function(d)sent=d;return answer end,on_cancel=function()cancelled=cancelled+1 end}
+  checkFits(p,"PIN "..W.."x"..H)
+  for _,d in ipairs({"1","2","3","4","5","6","7","8","9"})do p.taps["pin-"..d]()end
+  p.taps["pin-delete"]();p.taps["pin-0"]();p.taps["pin-ok"]();assert(sent=="12345670","Digits sent: "..sent)
+  checkFits(p,"PIN refused")
+  p.taps["pin-ok"]();assert(sent=="","A refused PIN was kept")
+  p.taps["pin-4"]();answer=true;p.taps["pin-ok"]();assert(sent=="4")
+  assert(p.covers_fullscreen and not p.vayana_window)
+  p:onSwipe(nil,{direction="south"});assert(cancelled==1 and closed[#closed]==p)
+ end
+ W,H=1072,1448
+ print("PASS: Vayana PIN keypad fits every screen, takes 8 digits, clears a refused PIN and closes with Back")
 end
 
 -- Book details: B.view's content in the redesigned page; it fits and routes every action.

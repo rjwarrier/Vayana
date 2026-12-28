@@ -37,6 +37,16 @@ test("bad records restart",function()
  local r=Goal.update({day="junk",count=99},{["2026-12-20"]=60},60);assert(r.count==1)
  assert(Goal.current(nil,"2026-12-20")==0 and Goal.current({},"2026-12-20")==0)
 end)
+test("the longer of two starting points, extended by the same days",function()
+ local kept,prior={count=3,day="2026-12-18"},{count=20,day="2026-12-14"}
+ local days={["2026-12-15"]=60,["2026-12-16"]=60,["2026-12-17"]=60,["2026-12-18"]=60,["2026-12-19"]=60}
+ local r=Goal.combine(kept,prior,days,60)
+ assert(r.count==25 and r.day=="2026-12-19" and kept.count==3 and kept.day=="2026-12-18" and prior.count==20,"The inputs changed")
+ -- A raised goal: the kept streak goes on although its older days no longer reach the goal.
+ r=Goal.combine({count=30,day="2026-12-18"},{count=2,day="2026-12-14"},{["2026-12-18"]=60,["2026-12-19"]=1800},1800);assert(r.count==31)
+ assert(Goal.combine(nil,nil,{},60).day==nil and Goal.combine(nil,{count=0},{["2026-12-19"]=60},60).count==1)
+ assert(Goal.combine({count=9,day="2026-12-01"},{count=0},days,60).count==5,"A streak with a gap went on")
+end)
 test("summary and bar",function()
  assert(Goal.summary(30,22*60,0)=="22 of 30 min today")
  assert(Goal.summary(30,31*60,5)=="Goal reached · 30 min today  ·  5-day streak")

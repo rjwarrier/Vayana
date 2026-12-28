@@ -14,6 +14,7 @@ local VerticalSpan = require("ui/widget/verticalspan")
 local Screen = Device.screen
 
 local F = FocusManager:extend{
+    vayana_window = true,
     fullscreen = true,
     title = "Vayana",
     subtitle = nil,
