@@ -486,7 +486,7 @@ do
   primary={id="menu-sync-now",text="Sync now",icon="sync",callback=hit("sync")},
   grid={{id="menu-resume",text="Resume cloud position",icon="download",callback=hit("resume")},
    {id="menu-status",text="Sync status",icon="clock",callback=hit("status")},
-   {id="menu-library",text="Vayana library",icon="library",callback=hit("library")}},
+   {id="menu-library",text="Library",icon="library",callback=hit("library")}},
   device={{id="menu-shot",text="Screenshot",icon="screenshot",callback=hit("shot")},
    {id="menu-light",text="Light off",icon="light",callback=hit("light")},{id="menu-exit",text="Exit KOReader",icon="exit",callback=hit("exit")}},
   on_close=hit("x"),close_callback=hit("outside")}
@@ -503,6 +503,10 @@ do
  menu:onTapOutside(nil,{pos={x=2,y=2}});assert(hits[1]=="outside")
  W,H=1448,1072
  menu=R.inBookMenu(m);assert(menu.card_rect.h<H and menu.card_rect.y>=0,"In-book menu overflows in landscape")
+ -- Every button of a Vayana book: nine in the grid.
+ for _,text in ipairs({"Contents","Bookmarks","Go to page","Search","Desk","Settings"})do
+  m.grid[#m.grid+1]={id="menu-"..text,text=text,icon="list",callback=hit(text)} end
+ menu=R.inBookMenu(m);assert(menu.card_rect.h<H and menu.card_rect.y>=0,"Full in-book menu overflows in landscape: "..menu.card_rect.h)
  W,H=1072,1448
  print("PASS: in-book menu card fits portrait and landscape, routes every button, and closes on a tap outside")
 end

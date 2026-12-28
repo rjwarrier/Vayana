@@ -60,8 +60,14 @@ reader:quickPanel()
 local panel=last()
 assert(panel.title=="Vayana\nNot synced yet · 2 unsent\nLast synced page: Not synced yet\nCurrent page: Unavailable",panel.title)
 assert(paused==1)
-button(panel,"Vayana library").callback()
+button(panel,"Library").callback()
 assert(calls[1]=="browse" and resumed==1 and closed[#closed]==panel)
+local saved_desk=reader.showDesk
+reader.showDesk=function()calls[#calls+1]="desk" end
+reader:quickPanel();button(last(),"Desk").callback()
+assert(calls[2]=="desk" and resumed==2,"Desk button did not open Desk")
+reader.showDesk=saved_desk
+calls={"browse"}
 binding=nil
 reader:quickPanel()
 button(last(),"Sync library").callback()
@@ -88,7 +94,9 @@ do
  assert(model.note=="2 unsent" and model.primary.text=="Sync now" and model.primary.icon=="sync")
  local grid={};for _,item in ipairs(model.grid)do grid[#grid+1]=item.text end
  local device={};for _,item in ipairs(model.device)do device[#device+1]=item.text end
- assert(table.concat(grid,",")=="Vayana library,Resume cloud position,Contents,Bookmarks,Go to page,Search,Vayana settings",table.concat(grid,","))
+ -- The saved order still uses the old "Vayana library" label.
+ assert(table.concat(grid,",")=="Library,Resume cloud position,Contents,Bookmarks,Go to page,Search,Desk,Settings",table.concat(grid,","))
+ assert(model.grid[1].icon=="library" and model.grid[7].icon=="desk" and model.grid[8].icon=="settings")
  assert(model.grid[3].icon=="list" and model.grid[4].icon=="bookmark" and model.grid[5].icon=="goto" and model.grid[6].icon=="search")
  assert(table.concat(device,",")=="Exit KOReader,Screenshot,Light on" or table.concat(device,",")=="Exit KOReader,Screenshot,Light off",
   table.concat(device,","))
@@ -99,7 +107,7 @@ do
  model.on_close();assert(resumed==2)
  local saved_page,opened=reader.settingsPage
  reader.settingsPage=function(_,section)opened=section end
- reader:quickPanel();model.grid[7].callback();assert(opened=="connection" and resumed==3,"Vayana settings did not open the Settings page")
+ reader:quickPanel();model.grid[8].callback();assert(opened=="connection" and resumed==3,"Settings did not open the Settings page")
  reader.settingsPage=saved_page
  -- Contents, Bookmarks, Go to page and Search send the reader's own events once the card has gone.
  do
@@ -119,6 +127,11 @@ do
  -- Over Desk the book's views are left out: they would open under the page.
  reader.live_panel={};reader:quickPanel()
  for _,item in ipairs(model.grid)do assert(item.text~="Contents" and item.text~="Bookmarks","book views offered over Desk")end
+ local function has(text)for _,item in ipairs(model.grid)do if item.text==text then return true end end return false end
+ local saved_vayana_page=reader.vayana_page
+ reader.vayana_page="library";reader:quickPanel();assert(has("Desk") and has("Library"))
+ reader.vayana_page="desk";reader:quickPanel();assert(not has("Desk") and has("Library"),"Desk offered over Desk")
+ reader.vayana_page=saved_vayana_page
  reader.live_panel=nil
  -- Not a Vayana book: Sync library is the main button and there is no synced page.
  binding=nil;reader:quickPanel()
@@ -168,7 +181,7 @@ do
 end
 print("PASS: long-press quick panel shows synced and current pages in the active EPUB layout and PDF view")
 
--- Quick panel: Vayana settings opens every Tools → Vayana item; Screenshot waits for the panel to go;
+-- Quick panel: Settings opens every Tools → Vayana item; Screenshot waits for the panel to go;
 -- Exit KOReader sends KOReader's own Exit event.
 do
  local saved_in,saved_tick,saved_broadcast=UIManager.scheduleIn,UIManager.nextTick,UIManager.broadcastEvent
@@ -183,7 +196,7 @@ do
  paused,resumed=0,0
  reader:quickPanel()
  local panel=last()
- button(panel,"Vayana settings").callback()
+ button(panel,"Settings").callback()
  local container=last()
  local menu=container[1]
  local tab=menu.tab_item_table[1]
@@ -209,7 +222,7 @@ do
  UIManager.scheduleIn,UIManager.nextTick,UIManager.broadcastEvent=saved_in,saved_tick,saved_broadcast
  package.loaded.device,package.loaded["ui/widget/touchmenu"],package.loaded["ui/widget/container/centercontainer"]=saved_device,saved_touch,saved_center
 end
-print("PASS: quick panel opens Vayana settings, takes a screenshot and exits KOReader")
+print("PASS: quick panel opens Settings, takes a screenshot and exits KOReader")
 
 -- End of a Vayana book: Vayana's prompt replaces KOReader's pop-up, only when KOReader is set to ask.
 do

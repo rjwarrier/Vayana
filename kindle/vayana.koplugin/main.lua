@@ -419,7 +419,7 @@ function Vayana:offerCornerShortcut()
     self.settings:flush()
     UIManager:show(ConfirmBox:new{
         text = "Open Vayana while reading by holding the top-right corner of the page?\n\n"
-            .. "It shows Sync now, the book's contents and bookmarks, the Vayana library, Vayana settings, Screenshot and Exit KOReader. Vayana library and Sync with Vayana are also at the top "
+            .. "It shows Sync now, the book's contents and bookmarks, Desk, Library, Settings, Screenshot and Exit KOReader. Vayana library and Sync with Vayana are also at the top "
             .. "of the reader's ☰ menu.\n\nChange this later under Vayana → Hold top-right corner opens Vayana.",
         ok_text = "Turn on", cancel_text = "Not now",
         ok_callback = function()
@@ -513,18 +513,21 @@ function Vayana:quickPanel()
             { text = "Search", callback = action(function() self:openReaderView("ShowFulltextSearchInput") end) },
         }
     end
+    local pages = { { text = "Library", callback = action(function() self:browse() end) } }
+    -- Already on Desk: no button back to the same page.
+    if not (over_page and self.vayana_page == "desk") then
+        table.insert(pages, 1, { text = "Desk", callback = action(function() self:showDesk() end) })
+    end
+    buttons[#buttons + 1] = pages
     buttons[#buttons + 1] = {
-        { text = "Vayana settings", callback = action(function() self:showSettingsMenu() end) },
+        { text = "Settings", callback = action(function() self:showSettingsMenu() end) },
         { text = "Screenshot", callback = action(function() self:takeScreenshot() end) },
     }
     buttons[#buttons + 1] = {
         { text = self:lightIsOn() and "Light off" or "Light on", callback = action(function() self:toggleLight() end) },
         { text = "Exit KOReader", callback = action(function() self:exitKOReader() end) },
     }
-    buttons[#buttons + 1] = {
-        { text = "Vayana library", callback = action(function() self:browse() end) },
-        { text = "Close", callback = function() UIManager:close(panel); resume() end },
-    }
+    buttons[#buttons + 1] = { { text = "Close", callback = function() UIManager:close(panel); resume() end } }
     buttons=self:customizeQuickButtons(buttons)
     local card=self:inBookMenu(binding,reading,buttons,resume,function(p) panel=p end)
     if card then return end
@@ -536,7 +539,7 @@ end
 local function quickKey(text)return (text=="Light on" or text=="Light off") and "Light" or text end
 
 local MENU_ICONS={["Sync now"]="sync",["Sync library"]="sync",["Resume cloud position"]="download",
-    ["Sync status"]="clock",["Vayana library"]="library",["Vayana settings"]="settings",
+    ["Sync status"]="clock",Desk="desk",Library="library",Settings="settings",
     Screenshot="screenshot",["Light off"]="light",["Light on"]="light",["Exit KOReader"]="exit",
     Contents="list",Bookmarks="bookmark",["Go to page"]="goto",Search="search"}
 local DEVICE_KEYS={Screenshot=true,["Light off"]=true,["Light on"]=true,["Exit KOReader"]=true}
@@ -584,7 +587,7 @@ function Vayana:inBookMenu(binding,reading,rows,resume,remember)
                     -- b.callback closes the panel (this card) and resumes reading before it runs.
                     callback=function() dialog=nil; b.callback() end}
                 -- Settings is the full-screen page now; closing it returns to the book.
-                if key=="Vayana settings" and self.settingsPage then
+                if key=="Settings" and self.settingsPage then
                     item.callback=function() close(); resume(); self.vayana_page=nil; self:settingsPage("connection",1) end
                 end
                 if (key=="Sync now" or key=="Sync library") and not model.primary then model.primary=item
@@ -2982,14 +2985,29 @@ function Vayana:idleSyncText()
 end
 
 local QUICK_BUTTONS={"Sync now","Resume cloud position","Sync status","Sync library",
-    "Contents","Bookmarks","Go to page","Search","Vayana settings",
-    "Screenshot","Light","Exit KOReader","Vayana library"}
+    "Contents","Bookmarks","Go to page","Search","Desk","Library","Settings",
+    "Screenshot","Light","Exit KOReader"}
+-- Labels are also the saved keys. Orders, hidden buttons and presets saved by earlier versions use the old ones.
+local RENAMED_BUTTONS={["Vayana library"]="Library",["Vayana settings"]="Settings"}
+
+function Vayana:quickButtonOrder()
+    local saved=self.settings:readSetting("quick_button_order")
+    if type(saved)~="table" then return nil end
+    local order={}
+    for i,key in ipairs(saved)do order[i]=RENAMED_BUTTONS[key] or key end
+    return order
+end
+
+function Vayana:quickButtonsHidden()
+    local saved=self.settings:readSetting("quick_button_hidden")
+    local hidden={}
+    if type(saved)=="table" then for key,value in pairs(saved)do hidden[RENAMED_BUTTONS[key] or key]=value end end
+    return hidden
+end
 
 function Vayana:customizeQuickButtons(rows)
-    local order=self.settings:readSetting("quick_button_order")
-    local hidden=self.settings:readSetting("quick_button_hidden",{})
-    if type(hidden)~="table" then hidden={} end
-    if type(order)~="table" and next(hidden)==nil then return rows end
+    local order,hidden=self:quickButtonOrder(),self:quickButtonsHidden()
+    if not order and next(hidden)==nil then return rows end
     local available,keys,seen={},{},{}
     for _,row in ipairs(rows)do for _,button in ipairs(row)do
         local key=quickKey(button.text);available[key]=button;keys[#keys+1]=key
@@ -2999,12 +3017,12 @@ function Vayana:customizeQuickButtons(rows)
         if key=="Close" or seen[key] then return end
         seen[key]=true
         -- Keep Settings reachable even when every optional action is hidden.
-        if available[key] and (not hidden[key] or key=="Vayana settings") then
+        if available[key] and (not hidden[key] or key=="Settings") then
             row[#row+1]=available[key]
             if #row==2 then result[#result+1]=row;row={} end
         end
     end
-    for _,key in ipairs(type(order)=="table" and order or {})do add(key)end
+    for _,key in ipairs(order or {})do add(key)end
     for _,key in ipairs(keys)do add(key)end
     if #row>0 then result[#result+1]=row end
     result[#result+1]={available.Close}
@@ -3072,19 +3090,17 @@ function Vayana:customizationMenu()
     local buttons={}
     for _,label in ipairs(QUICK_BUTTONS)do
         local key=label
-        buttons[#buttons+1]={text=label,enabled=label~="Vayana settings",
-            checked_func=function()local h=self.settings:readSetting("quick_button_hidden",{});return type(h)~="table" or not h[key]end,
+        buttons[#buttons+1]={text=label,enabled=label~="Settings",
+            checked_func=function()return not self:quickButtonsHidden()[key]end,
             callback=function()
-                local hidden=copyCustomization(self.settings:readSetting("quick_button_hidden",{}))
-                if type(hidden)~="table" then hidden={}end
+                local hidden=self:quickButtonsHidden()
                 hidden[key]=not hidden[key];self:saveCustomization("quick_button_hidden",hidden)
             end}
     end
     table.insert(buttons,1,{text="Arrange buttons",callback=function()
         local list,seen={},{}
-        local saved=self.settings:readSetting("quick_button_order",{})
         local valid={};for _,key in ipairs(QUICK_BUTTONS)do valid[key]=true end
-        for _,source in ipairs({type(saved)=="table" and saved or {},QUICK_BUTTONS})do
+        for _,source in ipairs({self:quickButtonOrder() or {},QUICK_BUTTONS})do
             for _,key in ipairs(source)do if valid[key] and not seen[key] then seen[key]=true;list[#list+1]={text=key,label=key}end end
         end
         UIManager:show(require("ui/widget/sortwidget"):new{title="Arrange quick-panel buttons",item_table=list,callback=function()

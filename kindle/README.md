@@ -52,7 +52,7 @@
   - **Header:** the book's title.
   - **Page strip:** current page, last synced page and last sync time, with any pending sync work under it.
   - **Sync now:** one main button, or **Sync library** for a book not opened from Vayana.
-  - **Buttons:** Resume cloud position, Sync status, Vayana library and Vayana settings. Vayana settings now opens the Settings page, which returns to the book.
+  - **Buttons:** Resume cloud position, Sync status, Desk, Library and Settings. Settings opens the Settings page, which returns to the book.
   - **Book views:** Contents (the chapter list), Bookmarks, Go to page and Search open KOReader's own views straight from the card, without going through the ☰ menu. Like the other buttons, each can be hidden or moved in Customization.
   - **Bottom row:** Screenshot, Light on/off and Exit KOReader.
   - **Your choices:** the order and hidden buttons from Customization still apply.
@@ -166,7 +166,7 @@ The tile writes `koreader/settings/vayana-open-library` with the time it was tap
 ## Book details, daytime light, progress bar and quick panel, 0.7.3
 
 - **Book details page.** Tapping a book in the Vayana library opens its page, as in the Android app: the cover, title, author and series; format, progress, reading time and whether it is on this Kindle; the Goodreads rating, ratings count and first publication year; your star rating; tags; started, finished and last-read dates; and **About this book**, the description, scrollable. The button on the page follows the book: **Read**, **Resume reading · 42%**, **Open book** once finished, or **Download and read** / **Download and resume** when it is not on the Kindle yet. **Remove download** and **Back to library** sit beside it; the close button or a swipe down from the top also returns to the library. Ratings are shown, not changed, on the Kindle.
-- **More in the quick panel.** Holding the top-right corner (or the Vayana quick panel action) now also offers **Vayana settings**, every item of Tools → Vayana in one menu; **Screenshot**, KOReader's own, taken a moment after the panel closes and saved where KOReader saves screenshots (`koreader/screenshots/`); and **Exit KOReader**, the same as the ☰ menu's Exit.
+- **More in the quick panel.** Holding the top-right corner (or the Vayana quick panel action) now also offers **Settings**, every item of Tools → Vayana in one menu; **Screenshot**, KOReader's own, taken a moment after the panel closes and saved where KOReader saves screenshots (`koreader/screenshots/`); and **Exit KOReader**, the same as the ☰ menu's Exit.
 - **Light off in the daytime.** When you open a book or wake the Kindle between 9:00 and 18:00, the front light is turned off; at other times it is set to the **Reading light** level as before. It is on by default; turn it off with **Vayana → Reading light → Light off from 9:00 to 18:00**. With **Don't change** selected, the light is still turned off in the daytime and left alone at night. Picking a level from **Reading light** shows it at once, even in the daytime; the daytime rule acts only when you open a book or wake the Kindle. Changes made while reading are kept until the next wake.
 - **Progress bar in the Bottom status bar menu.** KOReader's progress bar is not a text item, so it could not be hidden from **Vayana → Status bar → Bottom status bar**. That menu now has **Progress bar**, KOReader's own progress bar settings: show or hide the bar, use a chapter bar, place it above, beside or below the items, and chapter markers.
 
@@ -183,7 +183,7 @@ Both bar menus have **Arrange Vayana items**, enabled when at least two Vayana i
 
 ### Customization
 
-**Vayana → Customization** is also reachable through **Vayana settings** in the corner panel:
+**Vayana → Customization** is also reachable through **Settings** in the corner panel:
 
 - **Text labels:** default, full (`Session 12m`, `Today 30m`), or short (`S 12m`, `T 30m`).
 - **Vayana item separators:** follow KOReader, dots, vertical lines, or spaces within the Vayana group. KOReader's own items keep their own formatting.
@@ -197,7 +197,7 @@ Both bar menus have **Arrange Vayana items**, enabled when at least two Vayana i
 
 While reading a Vayana book, you no longer need Tools → Vayana:
 
-- **Hold the top-right corner of the page** to open the Vayana quick panel: **Sync now**, **Resume cloud position**, **Sync status** and **Vayana library**. Beneath the last-sync time, it shows the **last synced page** and **current page**, using the current EPUB layout or PDF page numbers. An unsynced position says **Not synced yet**; a position that cannot be resolved says **Unavailable**. The first time a Vayana book opens with that corner free, the companion asks whether to turn this on. Switch it later with **Vayana → Hold top-right corner opens Vayana**; it is an ordinary KOReader gesture, so you can also move it in the Gesture manager. A corner that already has another action is never replaced without asking.
+- **Hold the top-right corner of the page** to open the Vayana quick panel: **Sync now**, **Resume cloud position**, **Sync status**, **Desk** and **Library**. Beneath the last-sync time, it shows the **last synced page** and **current page**, using the current EPUB layout or PDF page numbers. An unsynced position says **Not synced yet**; a position that cannot be resolved says **Unavailable**. The first time a Vayana book opens with that corner free, the companion asks whether to turn this on. Switch it later with **Vayana → Hold top-right corner opens Vayana**; it is an ordinary KOReader gesture, so you can also move it in the Gesture manager. A corner that already has another action is never replaced without asking.
 - **Tap the top of the page → ☰ menu.** **Vayana library** and **Sync with Vayana** (with the last sync time) are the first two items.
 - **Gestures and QuickMenus.** **Vayana quick panel (sync and library)** and **Sync with Vayana now** are KOReader actions next to **Open Vayana library**.
 
