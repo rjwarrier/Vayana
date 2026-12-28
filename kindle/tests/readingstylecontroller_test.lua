@@ -9,7 +9,7 @@ local c=setmetatable({settings={readSetting=function(_,k,d)return data[k] or d e
  saveSetting=function(_,k,v)data[k]=v end,flush=function()end},
  vayana_page="settings",live_panel={refreshValues=function()refreshes=refreshes+1 end}}, {__index=plugin})
 local rows=c:settingsRows("reading")
-assert(#rows==8 and rows[1].label=="Font family" and rows[2].value()=="Book setting")
+assert(#rows==9 and rows[1].label=="Font family" and rows[2].value()=="Book setting")
 local function press(text)
  for _,row in ipairs(shown.buttons)do for _,button in ipairs(row)do
   if button.text==text then button.callback();return end

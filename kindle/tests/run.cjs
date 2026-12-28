@@ -53,6 +53,8 @@ execute(path.join(__dirname, 'readingstyle_test.lua'));
 execute(path.join(plugin, 'wordlookup.lua'), 'WordLookup');
 execute(path.join(__dirname, 'wordlookup_test.lua'));
 execute(path.join(plugin, 'dictionaries.lua'), 'Dictionaries');
+execute(path.join(plugin, 'malayalamfonts.lua'), 'MalayalamFonts');
+execute(path.join(__dirname, 'malayalamfonts_test.lua'));
 execute(path.join(plugin, 'pinlock.lua'), 'PinLock');
 execute(path.join(plugin, 'readingstats.lua'), 'ReadingStats');
 execute(path.join(__dirname, 'readingstats_test.lua'));

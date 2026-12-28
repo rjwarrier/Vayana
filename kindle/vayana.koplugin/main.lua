@@ -26,6 +26,7 @@ local ReadingTime = dofile(directory .. "/readingtime.lua")
 local Goal = dofile(directory .. "/goal.lua")
 local ReadingStyle = dofile(directory .. "/readingstyle.lua")
 local Dictionaries = dofile(directory .. "/dictionaries.lua")
+local MalayalamFonts = dofile(directory .. "/malayalamfonts.lua")
 local WordLookup = dofile(directory .. "/wordlookup.lua")
 local PinLock = dofile(directory .. "/pinlock.lua")
 local ReadingStats = dofile(directory .. "/readingstats.lua")
@@ -1465,6 +1466,9 @@ function Vayana:settingsRows(section)
                 return value=="book" and "Book setting" or (tostring(value)..(key=="line_spacing" and "%" or ""))
             end,action=function()self:chooseReadingStyle(key,title)end}
         end
+        rows[#rows+1]={label="Malayalam fonts",detail="Free book fonts to download: Rachana, Meera, Manjari, Noto Serif and Gayathri.",
+            value=function()return MalayalamFonts.count()end,
+            action=function()modules();MalayalamFonts.open(self,crypto.sha256)end}
         rows[#rows+1]={label="Dictionaries",detail="Add openly licensed dictionaries, or install your own StarDict archive.",
             value=function()return Dictionaries.count(self)end,action=function()Dictionaries.open(self)end}
         rows[#rows+1]={label="Simple word lookup",detail="Short meanings on a Vayana card. Off uses KOReader's own window.",

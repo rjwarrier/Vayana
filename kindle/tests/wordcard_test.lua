@@ -36,6 +36,6 @@ c:toggleWordCard();look();assert(full==4 and data.simple_word_lookup==false);c:t
 look({{word="x"},lookup_cancelled=true});assert(full==5)
 fail=true;look();assert(full==6 and not shown and #log==1,"A failed card must open KOReader's window once");fail=false
 local rows=c:settingsRows("reading")
-assert(rows[6].label=="Dictionaries" and rows[6].value()=="None" and rows[7].kind=="toggle" and rows[7].value()=="On")
+assert(rows[7].label=="Dictionaries" and rows[7].value()=="None" and rows[8].kind=="toggle" and rows[8].value()=="On")
 ui.show,ui.scheduleIn,package.loaded.util=old_show,old_in,old_util
 print("PASS: word card replaces KOReader's window for page selections in every book, tidies the selection and falls back when it cannot be drawn")

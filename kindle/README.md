@@ -14,7 +14,19 @@ Each option starts at **Keep book setting**. Choosing that again stops Vayana fr
 
 Margins offer 0–30 in steps of 1, then 35–100 in steps of 5. Line spacing offers 50–200% in steps of 5%. The picker opens on the page containing your current choice.
 
-For custom fonts, create **`koreader/fonts/vayana/`** on the Kindle and copy `.ttf` or `.otf` files into it, including bold and italic variants if you have them. Restart KOReader after adding fonts. The font picker lists these first, marked **custom**, alongside the other fonts KOReader discovers. Long lists have Previous/Next buttons.
+**Settings → Reading → Malayalam fonts** downloads free book fonts, only the ones you choose. All are under the SIL Open Font License, and they are the same files the Android app offers:
+
+| Font | Style | Size |
+| --- | --- | --- |
+| Rachana | Classic book face, traditional script | 297 KB |
+| Meera | Even strokes, traditional script | 302 KB |
+| Manjari | Rounded and soft | 151 KB |
+| Noto Serif Malayalam | Serif, like a printed book | 242 KB |
+| Gayathri | Clean and modern | 163 KB |
+
+Restart KOReader after a download, then choose the font under **Font family**. It applies to all your Vayana books, or pick **Keep book setting** there and set it for one book in KOReader's own font menu. Tap an installed font in the list to remove it. The fonts come from Google Fonts on GitHub and Swathanthra Malayalam Computing on GitLab; each file is checked before it is saved to `koreader/fonts/vayana/`. Only the regular weight is downloaded.
+
+For other custom fonts, create **`koreader/fonts/vayana/`** on the Kindle and copy `.ttf` or `.otf` files into it, including bold and italic variants if you have them. Restart KOReader after adding fonts. The font picker lists these first, marked **custom**, alongside the other fonts KOReader discovers. Long lists have Previous/Next buttons.
 
 Upload interval and daily goal also use pickers. Pickers use Vayana's rounded cards and buttons, with the current choice filled black. Classic layout uses a check mark. Close, Cancel or a tap outside leaves the value unchanged. Settings values refresh after changes.
 

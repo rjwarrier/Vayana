@@ -17,6 +17,7 @@ dofile=function(path)
  if path:match("/goal.lua$")then return Goal end
  if path:match("/readingstyle.lua$")then return ReadingStyle end
  if path:match("/dictionaries.lua$")then return Dictionaries end
+ if path:match("/malayalamfonts.lua$")then return MalayalamFonts end
  if path:match("/wordlookup.lua$")then return WordLookup end
  if path:match("/pinlock.lua$")then return PinLock end
  if path:match("/readingstats.lua$")then return ReadingStats end

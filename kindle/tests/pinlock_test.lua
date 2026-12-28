@@ -54,7 +54,7 @@ os.remove=function(p)files[p]=nil;return true end
 local now=50000
 os.time=function()return now end
 local loaded={protocol=Protocol,cfi=CFI,library=Library,autosync=AutoSync,readingtime=ReadingTime,deskhistory=DeskHistory,
- battery=Battery,goal=Goal,readingstyle=ReadingStyle,dictionaries=Dictionaries,wordlookup=WordLookup,pinlock=PinLock,readingstats=ReadingStats,
+ battery=Battery,goal=Goal,readingstyle=ReadingStyle,dictionaries=Dictionaries,wordlookup=WordLookup,malayalamfonts=MalayalamFonts,pinlock=PinLock,readingstats=ReadingStats,
  highlightlist=HighlightList,highlights=Highlights,placement=Placement,bulk=Bulk,about=About,_meta={version="test"},
  crypto=crypto,github={},zip={},connection={},covers={},home={},aboutview={},slicecache={new=function()return {}end}}
 dofile=function(path)local name=path:match("([%w_]+)%.lua$");return assert(loaded[name],"Unexpected file load: "..path)end
