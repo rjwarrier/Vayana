@@ -1107,6 +1107,15 @@
     <string name="settings_reader_custom_fonts_imported">%1$s importiert.</string>
     <string name="settings_reader_custom_fonts_failed">Schriftimport fehlgeschlagen. %1$s</string>
     <string name="settings_reader_custom_fonts_use_builtin">Integrierte Schriften verwenden</string>
+    <string name="settings_malayalam_fonts_title">Malayalam-Schriften</string>
+    <string name="settings_malayalam_fonts_subtitle">Freie Schriften für Bücher auf Malayalam (SIL Open Font License). Lade nur die, die du möchtest.</string>
+    <string name="settings_malayalam_font_rachana">Klassische Buchschrift, traditionelle Schreibweise</string>
+    <string name="settings_malayalam_font_meera">Gleichmäßige Striche, traditionelle Schreibweise</string>
+    <string name="settings_malayalam_font_manjari">Rund und weich</string>
+    <string name="settings_malayalam_font_noto_serif">Mit Serifen, wie im gedruckten Buch</string>
+    <string name="settings_malayalam_font_gayathri">Klar und modern</string>
+    <string name="settings_malayalam_font_download">%1$s herunterladen</string>
+    <string name="settings_malayalam_font_failed">Prüfe die Verbindung und versuche es erneut.</string>
     <string name="settings_reader_theme_title">Seitendesign</string>
     <string name="settings_reader_theme_subtitle">Wähle die Seitenfarben beim Lesen.</string>
     <string name="settings_reader_theme_system">System</string>

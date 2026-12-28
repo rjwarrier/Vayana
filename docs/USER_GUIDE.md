@@ -229,6 +229,18 @@ Open **Style** from the reader tools to adjust the options below. The page stays
 
 Theme options can apply broadly while a custom style switch preserves book-specific typography choices.
 
+For Malayalam books, **Settings → Text & fonts → Custom fonts** offers five free fonts to download, each under the SIL Open Font License:
+
+| Font | Style | Size |
+| --- | --- | --- |
+| Rachana | Classic book face, traditional script | 297 KB |
+| Meera | Even strokes, traditional script | 302 KB |
+| Manjari | Rounded and soft | 151 KB |
+| Noto Serif Malayalam | Serif, like a printed book | 242 KB |
+| Gayathri | Clean and modern | 163 KB |
+
+A downloaded font becomes the book font straight away and then appears beside your imported fonts in **Style**. To go back, choose **Use built-in fonts**.
+
 <table>
   <tr>
     <td width="50%" align="center">
@@ -560,6 +572,7 @@ Network access occurs when you choose or configure an online feature:
 | Goodreads | Book metadata/cover lookup and browser fallback |
 | Wiktionary/Wikipedia | The selected word or phrase when you request lookup |
 | Dictionary downloads | Downloads from Open English WordNet, GNU (GCIDE), Olam (also for E.K. Kurup), or FreeDict when you install a dictionary; offline lookups stay on the device |
+| Malayalam font downloads | One font file from Google Fonts on GitHub or from Swathanthra Malayalam Computing on GitLab, only when you download that font |
 | Translation | Selected text passed to the chosen translation app/provider |
 | GitHub sync | Sync metadata plus AES-GCM-encrypted book/cover assets; repository identifiers and token remain in app settings on the device |
 | Cover browsing | Book search metadata needed by the selected source |

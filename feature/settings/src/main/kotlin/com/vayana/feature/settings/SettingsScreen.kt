@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.text.format.Formatter
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.MoreVert
@@ -183,6 +185,7 @@ fun SettingsRoute(
         onImportGitHubSyncSettings = viewModel::importGitHubSyncSettings,
         onTestGitHubConnection = viewModel::testGitHubConnection,
         onImportReaderFont = viewModel::importReaderFont,
+        onDownloadMalayalamFont = viewModel::downloadMalayalamFont,
         onSelectReaderCustomFont = viewModel::selectReaderCustomFont,
         onDismissGitHubSyncSettingsTransferState = viewModel::dismissGitHubSyncSettingsTransferState,
         onDismissGitHubConnectionTestState = viewModel::dismissGitHubConnectionTestState,
@@ -229,6 +232,7 @@ private fun SettingsScreen(
     onImportGitHubSyncSettings: (Uri) -> Unit,
     onTestGitHubConnection: () -> Unit,
     onImportReaderFont: (Uri) -> Unit,
+    onDownloadMalayalamFont: (MalayalamFont) -> Unit,
     onSelectReaderCustomFont: (String?) -> Unit,
     onDismissGitHubSyncSettingsTransferState: () -> Unit,
     onDismissGitHubConnectionTestState: () -> Unit,
@@ -321,6 +325,7 @@ private fun SettingsScreen(
                     onImportGitHubSyncSettings = onImportGitHubSyncSettings,
                     onTestGitHubConnection = onTestGitHubConnection,
                     onImportReaderFont = onImportReaderFont,
+                    onDownloadMalayalamFont = onDownloadMalayalamFont,
                     onSelectReaderCustomFont = onSelectReaderCustomFont,
                     onDismissGitHubSyncSettingsTransferState = onDismissGitHubSyncSettingsTransferState,
                     onDismissGitHubConnectionTestState = onDismissGitHubConnectionTestState,
@@ -718,6 +723,7 @@ private fun SettingsPageDetail(
     onImportGitHubSyncSettings: (Uri) -> Unit,
     onTestGitHubConnection: () -> Unit,
     onImportReaderFont: (Uri) -> Unit,
+    onDownloadMalayalamFont: (MalayalamFont) -> Unit,
     onSelectReaderCustomFont: (String?) -> Unit,
     onDismissGitHubSyncSettingsTransferState: () -> Unit,
     onDismissGitHubConnectionTestState: () -> Unit,
@@ -804,6 +810,7 @@ private fun SettingsPageDetail(
                                 selectedFontId = settings.readerCustomFontId,
                                 importState = readerFontImportState,
                                 onImport = onImportReaderFont,
+                                onDownload = onDownloadMalayalamFont,
                                 onSelectFont = onSelectReaderCustomFont,
                                 onDismissImportState = onDismissReaderFontImportState,
                             )
@@ -881,12 +888,15 @@ private fun ReaderCustomFontsCard(
     selectedFontId: String?,
     importState: ReaderFontImportState,
     onImport: (Uri) -> Unit,
+    onDownload: (MalayalamFont) -> Unit,
     onSelectFont: (String?) -> Unit,
     onDismissImportState: () -> Unit,
 ) {
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(onImport)
     }
+    val downloadingId = (importState as? ReaderFontImportState.Downloading)?.fontId
+    val busy = downloadingId != null || importState is ReaderFontImportState.Working
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radii.large),
@@ -907,7 +917,7 @@ private fun ReaderCustomFontsCard(
 
             FilledTonalButton(
                 onClick = { importLauncher.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/font-woff", "application/font-woff2", "application/octet-stream", "*/*")) },
-                enabled = importState !is ReaderFontImportState.Working,
+                enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (importState is ReaderFontImportState.Working) {
@@ -942,7 +952,7 @@ private fun ReaderCustomFontsCard(
             }
 
             when (importState) {
-                ReaderFontImportState.Idle -> Unit
+                ReaderFontImportState.Idle, is ReaderFontImportState.Downloading -> Unit
                 ReaderFontImportState.Working -> Text(
                     text = stringResource(R.string.settings_reader_custom_fonts_importing),
                     style = MaterialTheme.typography.bodySmall,
@@ -960,6 +970,49 @@ private fun ReaderCustomFontsCard(
                     ),
                     isError = true,
                     onDismiss = onDismissImportState,
+                )
+            }
+
+            val offered = MalayalamFont.entries.filter { offer -> fonts.none { it.id == offer.id } }
+            if (offered.isNotEmpty()) {
+                Column {
+                    Text(
+                        text = stringResource(R.string.settings_malayalam_fonts_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_malayalam_fonts_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                offered.forEach { offer ->
+                    MalayalamFontRow(offer, downloading = downloadingId == offer.id, enabled = !busy, onDownload = { onDownload(offer) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MalayalamFontRow(font: MalayalamFont, downloading: Boolean, enabled: Boolean, onDownload: () -> Unit) {
+    val size = Formatter.formatShortFileSize(LocalContext.current, font.sizeBytes.toLong())
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = font.displayName, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = "${stringResource(font.about)} · $size",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onDownload, enabled = enabled) {
+            if (downloading) {
+                VayanaCircularProgressIndicator(modifier = Modifier.size(Sizes.iconSmall))
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.FileDownload,
+                    contentDescription = stringResource(R.string.settings_malayalam_font_download, font.displayName),
                 )
             }
         }

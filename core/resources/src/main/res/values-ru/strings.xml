@@ -1135,6 +1135,15 @@
     <string name="settings_reader_custom_fonts_imported">Импортирован: %1$s.</string>
     <string name="settings_reader_custom_fonts_failed">Не удалось импортировать шрифт. %1$s</string>
     <string name="settings_reader_custom_fonts_use_builtin">Использовать встроенные шрифты</string>
+    <string name="settings_malayalam_fonts_title">Шрифты для малаялам</string>
+    <string name="settings_malayalam_fonts_subtitle">Свободные шрифты для книг на малаялам (SIL Open Font License). Скачайте только нужные.</string>
+    <string name="settings_malayalam_font_rachana">Классический книжный шрифт, традиционное письмо</string>
+    <string name="settings_malayalam_font_meera">Ровные линии, традиционное письмо</string>
+    <string name="settings_malayalam_font_manjari">Округлый и мягкий</string>
+    <string name="settings_malayalam_font_noto_serif">С засечками, как в печатной книге</string>
+    <string name="settings_malayalam_font_gayathri">Чёткий и современный</string>
+    <string name="settings_malayalam_font_download">Скачать %1$s</string>
+    <string name="settings_malayalam_font_failed">Проверьте подключение и повторите попытку.</string>
     <string name="settings_reader_theme_title">Тема страницы</string>
     <string name="settings_reader_theme_subtitle">Цвета страницы при чтении.</string>
     <string name="settings_reader_theme_system">Системная</string>

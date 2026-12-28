@@ -1323,6 +1323,15 @@
     <string name="settings_reader_custom_fonts_imported">Imported %1$s.</string>
     <string name="settings_reader_custom_fonts_failed">Font import failed. %1$s</string>
     <string name="settings_reader_custom_fonts_use_builtin">Use built-in fonts</string>
+    <string name="settings_malayalam_fonts_title">Malayalam fonts</string>
+    <string name="settings_malayalam_fonts_subtitle">Free fonts for Malayalam books (SIL Open Font License). Download only the ones you want.</string>
+    <string name="settings_malayalam_font_rachana">Classic book face, traditional script</string>
+    <string name="settings_malayalam_font_meera">Even strokes, traditional script</string>
+    <string name="settings_malayalam_font_manjari">Rounded and soft</string>
+    <string name="settings_malayalam_font_noto_serif">Serif, like a printed book</string>
+    <string name="settings_malayalam_font_gayathri">Clean and modern</string>
+    <string name="settings_malayalam_font_download">Download %1$s</string>
+    <string name="settings_malayalam_font_failed">Check your connection and try again.</string>
     <string name="settings_reader_theme_title">Page theme</string>
     <string name="settings_reader_theme_subtitle">Choose the page colors used while reading.</string>
     <string name="settings_reader_theme_system">System</string>
@@ -2405,7 +2414,7 @@
     <string name="settings_value_pages">%1$d pages</string>
     <string name="settings_value_dp">%1$d dp</string>
     <string name="settings_search_location">%1$s → %2$s</string>
-    <string name="settings_search_custom_fonts">Import fonts, typeface, custom font</string>
+    <string name="settings_search_custom_fonts">Import fonts, typeface, custom font, Malayalam font, Manjari, Rachana, Meera, Gayathri, Noto Serif</string>
     <string name="settings_search_dictionaries">Dictionary, lookup, definitions, languages</string>
     <string name="settings_search_backup">Backup, restore, automatic backup, export, import</string>
     <string name="settings_search_language">Language, translation, locale</string>

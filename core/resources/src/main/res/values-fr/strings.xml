@@ -1121,6 +1121,15 @@
     <string name="settings_reader_custom_fonts_imported">%1$s importée.</string>
     <string name="settings_reader_custom_fonts_failed">Échec de l\'import de la police. %1$s</string>
     <string name="settings_reader_custom_fonts_use_builtin">Utiliser les polices intégrées</string>
+    <string name="settings_malayalam_fonts_title">Polices pour le malayalam</string>
+    <string name="settings_malayalam_fonts_subtitle">Polices libres pour les livres en malayalam (SIL Open Font License). Ne téléchargez que celles que vous voulez.</string>
+    <string name="settings_malayalam_font_rachana">Caractère de livre classique, écriture traditionnelle</string>
+    <string name="settings_malayalam_font_meera">Traits réguliers, écriture traditionnelle</string>
+    <string name="settings_malayalam_font_manjari">Ronde et douce</string>
+    <string name="settings_malayalam_font_noto_serif">Avec empattements, comme un livre imprimé</string>
+    <string name="settings_malayalam_font_gayathri">Nette et moderne</string>
+    <string name="settings_malayalam_font_download">Télécharger %1$s</string>
+    <string name="settings_malayalam_font_failed">Vérifiez la connexion et réessayez.</string>
     <string name="settings_reader_theme_title">Thème de page</string>
     <string name="settings_reader_theme_subtitle">Couleurs de page utilisées pendant la lecture.</string>
     <string name="settings_reader_theme_system">Système</string>

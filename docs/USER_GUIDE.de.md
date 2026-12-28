@@ -616,6 +616,7 @@ Netzwerkzugriff erfolgt, wenn du eine Online-Funktion auswählst oder einrichtes
 | Goodreads | Abfragen zu Buchmetadaten/Covern und Browseralternative |
 | Wiktionary/Wikipedia | Ausgewähltes Wort oder Wendung beim angeforderten Nachschlagen |
 | Wörterbuch-Downloads | Downloads von Open English WordNet, GNU (GCIDE), Olam oder FreeDict, wenn du ein Wörterbuch installierst; Offline-Nachschlagen bleibt auf dem Gerät |
+| Malayalam-Schriften | Eine Schriftdatei von Google Fonts auf GitHub oder von Swathanthra Malayalam Computing auf GitLab, nur wenn du diese Schrift herunterlädst |
 | Übersetzung | Ausgewählter Text an die gewählte Übersetzungs-App bzw. den Anbieter |
 | GitHub-Synchronisierung | Synchronisierungsmetadaten sowie AES-GCM-verschlüsselte Buch-/Coverdateien; Repository-Kennungen und Token bleiben in den App-Einstellungen auf dem Gerät |
 | Coversuche | Die für die ausgewählte Quelle benötigten Buchsuchmetadaten |

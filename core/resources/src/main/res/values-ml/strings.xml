@@ -1107,6 +1107,15 @@
     <string name="settings_reader_custom_fonts_imported">%1$s ചേർത്തു.</string>
     <string name="settings_reader_custom_fonts_failed">അക്ഷരരൂപം ചേർക്കാനായില്ല. %1$s</string>
     <string name="settings_reader_custom_fonts_use_builtin">ഉൾച്ചേർന്ന അക്ഷരരൂപങ്ങൾ ഉപയോഗിക്കുക</string>
+    <string name="settings_malayalam_fonts_title">മലയാളം അക്ഷരരൂപങ്ങൾ</string>
+    <string name="settings_malayalam_fonts_subtitle">മലയാളം പുസ്തകങ്ങൾക്കുള്ള സ്വതന്ത്ര അക്ഷരരൂപങ്ങൾ (SIL Open Font License). വേണ്ടവ മാത്രം ഡൗൺലോഡ് ചെയ്യുക.</string>
+    <string name="settings_malayalam_font_rachana">അച്ചടിപ്പുസ്തകങ്ങളിലെ പരിചിത രൂപം, തനതുലിപി</string>
+    <string name="settings_malayalam_font_meera">ഒരേ കനമുള്ള വരകൾ, തനതുലിപി</string>
+    <string name="settings_malayalam_font_manjari">ഉരുണ്ട, മൃദുവായ രൂപം</string>
+    <string name="settings_malayalam_font_noto_serif">അച്ചടിപ്പുസ്തകം പോലെ, സെരിഫ് രൂപം</string>
+    <string name="settings_malayalam_font_gayathri">തെളിഞ്ഞ, ആധുനിക രൂപം</string>
+    <string name="settings_malayalam_font_download">%1$s ഡൗൺലോഡ് ചെയ്യുക</string>
+    <string name="settings_malayalam_font_failed">ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിച്ച് വീണ്ടും ശ്രമിക്കുക.</string>
     <string name="settings_reader_theme_title">താളിന്റെ രൂപഭാവം</string>
     <string name="settings_reader_theme_subtitle">വായിക്കുമ്പോഴുള്ള താളിന്റെ നിറങ്ങൾ തിരഞ്ഞെടുക്കുക.</string>
     <string name="settings_reader_theme_system">സിസ്റ്റം</string>
