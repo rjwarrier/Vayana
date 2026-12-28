@@ -1,10 +1,28 @@
 # Vayana companion for KOReader
 
+## Screenshots of Vayana pages
+
+Long-press the page title at the top left (**Vayana**, **Settings**, **Battery**, etc.) to capture the current screen. In a setting picker, long-press its title, such as **Font family**. The page or picker stays open and keeps its position. KOReader saves the image in its configured screenshot folder, normally `koreader/screenshots/`.
+
+## Reading preferences
+
+**Settings → Reading** has pickers for font family, font size, line spacing, left/right margins and top/bottom margins. Choices are saved on this Kindle and applied to reflowable Vayana books when they open. Changing a choice also applies it to the open Vayana book. PDFs keep their existing layout controls.
+
+While reading a Vayana book, open the Vayana in-book menu and tap **Reading settings** to reach these controls directly. Closing Settings returns to the book. This button can be moved or hidden in Customization.
+
+Each option starts at **Keep book setting**. Choosing that again stops Vayana from overriding the option; it leaves the current book's layout as it is. Margins and font sizes use KOReader's size units, which scale for the screen. Line spacing is a percentage, with 100% as normal.
+
+Margins offer 0–30 in steps of 1, then 35–100 in steps of 5. Line spacing offers 50–200% in steps of 5%. The picker opens on the page containing your current choice.
+
+For custom fonts, create **`koreader/fonts/vayana/`** on the Kindle and copy `.ttf` or `.otf` files into it, including bold and italic variants if you have them. Restart KOReader after adding fonts. The font picker lists these first, marked **custom**, alongside the other fonts KOReader discovers. Long lists have Previous/Next buttons.
+
+Upload interval and daily goal also use pickers. Pickers use Vayana's rounded cards and buttons, with the current choice filled black. Classic layout uses a check mark. Close, Cancel or a tap outside leaves the value unchanged. Settings values refresh after changes.
+
 ## Time left, reading goal, Highlights page and tags, 0.96 preview
 
 - **Time left.** A new status bar item, **Time left in chapter and book** (Settings → Display → Status bar; off by default, on in the **Reading stats** preset), shows `Ch 8m · Book 3h10m`. It follows the text labels setting (`Chapter 8m left · Book 3h10m left`, or `8m · 3h10m`). The pace is your own: the typical time per page in this book. Until you have turned a few pages in a book it shows nothing rather than a guess. The chapter part needs KOReader's table of contents; without one only the book time shows.
   - Desk's **Continue reading** card and **Book details** also show *About 3 h 10 min left* for a book you have read on this Kindle. That uses the pace and page count saved when you last put the book down.
-- **Daily reading goal and streak.** **Settings → Display → Daily reading goal** cycles Off, 10, 15, 20, 30, 45, 60 and 90 minutes. With a goal set, Desk shows a bar under TODAY and a line such as *12 of 30 min today · 6-day streak*.
+- **Daily reading goal and streak.** **Settings → Display → Daily reading goal** offers Off, 10, 15, 20, 30, 45, 60 and 90 minutes. With a goal set, Desk shows a bar under TODAY and a line such as *12 of 30 min today · 6-day streak*.
   - A day counts towards the streak when it reaches the goal, or any whole minute with no goal.
   - Today's reading not reaching the goal yet never ends yesterday's streak; a whole day missed does.
   - The streak is kept on this Kindle only, like Desk's totals, and can run longer than the 14 days of totals Desk keeps. A new goal applies from then on: a streak already running keeps its days.

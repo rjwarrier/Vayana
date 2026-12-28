@@ -24,6 +24,7 @@ local Desk
 local AutoSync = dofile(directory .. "/autosync.lua")
 local ReadingTime = dofile(directory .. "/readingtime.lua")
 local Goal = dofile(directory .. "/goal.lua")
+local ReadingStyle = dofile(directory .. "/readingstyle.lua")
 local HighlightList = dofile(directory .. "/highlightlist.lua")
 local DeskHistory = dofile(directory .. "/deskhistory.lua")
 local Battery = dofile(directory .. "/battery.lua")
@@ -512,6 +513,12 @@ function Vayana:quickPanel()
             { text = "Go to page", callback = action(function() self:openReaderView("ShowGotoDialog") end) },
             { text = "Search", callback = action(function() self:openReaderView("ShowFulltextSearchInput") end) },
         }
+        if binding and binding.format~="PDF" and not (self.ui.document.info and self.ui.document.info.has_pages) then
+            buttons[#buttons+1]={{text="Reading settings",callback=action(function()
+                self.vayana_page=nil
+                self:settingsPage("reading",1)
+            end)}}
+        end
     end
     local pages = { { text = "Library", callback = action(function() self:browse() end) } }
     -- Already on Desk: no button back to the same page.
@@ -541,7 +548,7 @@ local function quickKey(text)return (text=="Light on" or text=="Light off") and 
 local MENU_ICONS={["Sync now"]="sync",["Sync library"]="sync",["Resume cloud position"]="download",
     ["Sync status"]="clock",Desk="desk",Library="library",Settings="settings",
     Screenshot="screenshot",["Light off"]="light",["Light on"]="light",["Exit KOReader"]="exit",
-    Contents="list",Bookmarks="bookmark",["Go to page"]="goto",Search="search"}
+    Contents="list",Bookmarks="bookmark",["Go to page"]="goto",Search="search",["Reading settings"]="settings"}
 local DEVICE_KEYS={Screenshot=true,["Light off"]=true,["Light on"]=true,["Exit KOReader"]=true}
 
 -- The redesigned in-book menu: the quick panel's buttons, in the order (and with the hidden ones)
@@ -639,7 +646,7 @@ function Vayana:showSettingsMenu()
     items.icon = "appbar.tools"
     local container = CenterContainer:new{ covers_header = true, ignore = "height", dimen = Screen:getSize() }
     container[1] = TouchMenu:new{ width = Screen:getWidth(), tab_item_table = { items }, show_parent = container,
-        close_callback = function() UIManager:close(container) end }
+        close_callback = function() UIManager:close(container); self:refreshSettingsValues() end }
     UIManager:show(container)
 end
 
@@ -817,8 +824,109 @@ end
 
 local SETTINGS_SECTIONS = {
     { "connection", "Connection" }, { "sync", "Sync" }, { "downloads", "Downloads" },
-    { "display", "Display" }, { "about", "About" },
+    { "reading", "Reading" }, { "display", "Display" }, { "about", "About" },
 }
+
+function Vayana:refreshSettingsValues()
+    if self.vayana_page=="settings" and self.live_panel and self.live_panel.refreshValues then
+        self.live_panel:refreshValues()
+    end
+end
+
+-- Pick a value without changing the saved setting until a choice is tapped.
+function Vayana:settingPicker(title, choices, current, label, select, single_column)
+    local Redesign=not self:classicLayout() and self:redesignModule()
+    if Redesign and Redesign.settingPicker then
+        local picker=Redesign.settingPicker{title=title,choices=choices,current=current,label=label,
+            single_column=single_column,on_select=function(value)
+                select(value)
+                self:refreshSettingsValues()
+            end}
+        UIManager:show(picker)
+        return
+    end
+    local ButtonDialog=require("ui/widget/buttondialog")
+    local dialog
+    local per_page=8
+    local pages=math.max(1,math.ceil(#choices/per_page))
+    local function showPage(page)
+    local rows={}
+    local columns=not single_column and #choices>6 and 2 or 1
+    local first=(page-1)*per_page+1
+    for i=first,math.min(#choices,first+per_page-1)do
+        local value=choices[i]
+        if (i-first)%columns==0 then rows[#rows+1]={} end
+        local row=rows[#rows]
+        row[#row+1]={text=(value==current and "✓ " or "")..label(value),callback=function()
+            UIManager:close(dialog)
+            select(value)
+            self:refreshSettingsValues()
+        end}
+    end
+    if pages>1 then
+        local nav={}
+        if page>1 then nav[#nav+1]={text="Previous",callback=function()UIManager:close(dialog);showPage(page-1)end} end
+        if page<pages then nav[#nav+1]={text="Next",callback=function()UIManager:close(dialog);showPage(page+1)end} end
+        rows[#rows+1]=nav
+    end
+    rows[#rows+1]={{text="Cancel",callback=function()UIManager:close(dialog)end}}
+    dialog=ButtonDialog:new{title=title..(pages>1 and (" · "..page.." / "..pages) or ""),buttons=rows}
+    UIManager:show(dialog)
+    end
+    local page=1
+    for i,value in ipairs(choices)do if value==current then page=math.ceil(i/per_page);break end end
+    showPage(page)
+end
+
+function Vayana:setReadingStyle(key,value)
+    if not ReadingStyle.valid(key,value) then return false end
+    if ReadingStyle.get(self.settings,key)==value then
+        -- KOReader's own controls may have changed this book since the preference was saved.
+        ReadingStyle.apply(self,key)
+        return true
+    end
+    local old=self.settings:readSetting("vayana_reading_style",{})
+    local saved={}
+    if type(old)=="table" then for k,v in pairs(old)do saved[k]=v end end
+    saved[key]=value~="book" and value or nil
+    self.settings:saveSetting("vayana_reading_style",saved)
+    self.settings:flush()
+    ReadingStyle.apply(self,key)
+    return true
+end
+
+function Vayana:chooseReadingStyle(key,title)
+    local choices={"book"}
+    local custom={}
+    if key=="font_face" then
+        local ok,fonts=pcall(require,"fontlist")
+        if not ok then self:message("Font list is unavailable on this KOReader version.");return end
+        local loaded=pcall(fonts.getFontList,fonts)
+        if not loaded then self:message("Could not read the font list. Restart KOReader and try again.");return end
+        local names
+        names,custom=ReadingStyle.fonts(fonts.fontinfo)
+        for _,name in ipairs(names)do choices[#choices+1]=name end
+    else
+        for _,value in ipairs(ReadingStyle.options[key] or {})do choices[#choices+1]=value end
+    end
+    self:settingPicker(title,choices,ReadingStyle.get(self.settings,key),function(value)
+        if value=="book" then return "Keep book setting" end
+        if key=="font_face" then return value..(custom[value] and " · custom" or "") end
+        return tostring(value)..(key=="line_spacing" and "%" or "")
+    end,function(value)self:setReadingStyle(key,value)end,key=="font_face")
+end
+
+function Vayana:chooseAutoMinutes()
+    self:settingPicker("Upload interval",AUTO_MINUTES,self:autoMinutes(),
+        function(m)return m..(m==1 and " minute" or " minutes")end,
+        function(m)self:setAutoMinutes(m)end)
+end
+
+function Vayana:chooseDailyGoal()
+    self:settingPicker("Daily reading goal",Goal.CHOICES,self:dailyGoal(),
+        function(m)return m==0 and "Off" or (m.." minutes")end,
+        function(m)self:setDailyGoal(m)end)
+end
 
 -- The rows of each Settings section: every option of the old Connection dialog, and the main
 -- switches of Tools → Vayana. value() is read again whenever the page repaints.
@@ -832,7 +940,7 @@ function Vayana:settingsRows(section)
             { label = "Device name", detail = "Names this Kindle's reading sessions and positions.",
                 value = function() return self:deviceName() end, action = function() self:editDeviceName() end },
             { label = "Import Android sync setup", detail = "Unlock the encrypted export from Android Vayana.",
-                value = status, action = function() self:chooseSetup(function() end) end },
+                value = status, action = function() self:chooseSetup(function() self:refreshSettingsValues() end) end },
             { label = "Check companion", detail = "Checks crypto on this Kindle. Uploads wait until it passes.",
                 value = function() return self:selfTestPassed() and "Passed" or "Not run" end,
                 action = function() self:selfTest() end },
@@ -842,7 +950,7 @@ function Vayana:settingsRows(section)
                 action = function()
                     UIManager:show(ConfirmBox:new{
                         text = "Forget the saved Vayana connection? You will need the sync password again. Downloaded books are kept.",
-                        ok_text = "Forget", ok_callback = function() self:forgetConnection() end })
+                        ok_text = "Forget", ok_callback = function() self:forgetConnection(); self:refreshSettingsValues() end })
                 end },
         }
     elseif section == "sync" then
@@ -850,7 +958,7 @@ function Vayana:settingsRows(section)
             { label = "Automatic reading sync", detail = "Sends position, reading time and highlights in the background.",
                 kind = "toggle", value = onOff(function() return self:autoEnabled() end), action = function() self:toggleAutoSync() end },
             { label = "Upload interval", detail = "How often automatic sync uploads. Tap to change.",
-                value = function() return self:autoMinutes() .. " min" end, action = function() self:cycleAutoMinutes() end },
+                value = function() return self:autoMinutes() .. " min" end, action = function() self:chooseAutoMinutes() end },
             { label = "Highlight sync", detail = "Highlights, notes and bookmarks, both ways.",
                 kind = "toggle", value = onOff(function() return self:highlightsEnabled() end), action = function() self:toggleHighlights() end },
             { label = "Goodreads popular highlights", detail = "Underlines quotes imported on Android.",
@@ -883,6 +991,23 @@ function Vayana:settingsRows(section)
                 action = function() self:removeFinishedDownloads() end },
             { label = "Storage", detail = "Vayana's books and cache on this Kindle.", value = function() return storage end },
         }
+    elseif section == "reading" then
+        local rows={}
+        for _,entry in ipairs({
+            {"font_face","Font family","Includes fonts in koreader/fonts/vayana/. Restart KOReader after adding files."},
+            {"font_size","Font size","Text size for reflowable Vayana books."},
+            {"line_spacing","Line spacing","100% is normal spacing."},
+            {"side_margin","Left and right margins","Equal margins, in KOReader's size units."},
+            {"vertical_margin","Top and bottom margins","Equal margins, above the footer, in KOReader's size units."},
+        })do
+            local key,title,detail=entry[1],entry[2],entry[3]
+            rows[#rows+1]={label=title,detail=detail,value=function()
+                local value=ReadingStyle.get(self.settings,key)
+                return value=="book" and "Book setting" or (tostring(value)..(key=="line_spacing" and "%" or ""))
+            end,action=function()self:chooseReadingStyle(key,title)end}
+        end
+        rows[#rows+1]={label="Applies to Vayana books",detail="Saved on this Kindle. Applies now and when a book opens. PDF layout stays unchanged. Keep book setting stops overriding that option."}
+        return rows
     elseif section == "display" then
         return {
             { label = "Reading light", detail = "Level on opening a book or waking, and daytime hours.",
@@ -897,7 +1022,7 @@ function Vayana:settingsRows(section)
                 action = function() self:toggleCornerShortcut() end, enabled = self:gestureManager() ~= nil },
             { label = "Daily reading goal", detail = "Minutes a day, shown on Desk with your streak. Tap to change.",
                 value = function() local m = self:dailyGoal(); return m > 0 and (m .. " min") or "Off" end,
-                action = function() self:cycleDailyGoal() end },
+                action = function() self:chooseDailyGoal() end },
             { label = "Battery usage", detail = "Battery left, drain while reading and asleep, the last 7 days.",
                 value = function()
                     local now = self:batteryNow()
@@ -925,7 +1050,7 @@ end
 -- the page it was opened from: Desk, Library or the book.
 function Vayana:settingsPage(section, page)
     local Redesign
-    if not self:classicLayout() then
+    if section=="reading" or not self:classicLayout() then
         Redesign = self:redesignModule()
     end
     if not Redesign then return self:connectionMenu(true) end
@@ -1003,7 +1128,7 @@ function Vayana:connectionMenu(classic)
     panel=ButtonDialog:new{title="Vayana connection\n" .. self:deviceName(),tap_close_callback=returnToPage,buttons={
         {{text="Close",id="close",callback=function()UIManager:close(panel);returnToPage()end}},
         {{text=self:autoEnabled() and "Automatic reading sync: ON" or "Automatic reading sync: OFF",callback=action(function()self:toggleAutoSync()end)}},
-        {{text="Upload interval: "..self:autoMinutes().." min",callback=action(function()self:cycleAutoMinutes()end)}},
+        {{text="Upload interval: "..self:autoMinutes().." min",callback=action(function()self:chooseAutoMinutes()end)}},
         {{text=self:highlightsEnabled() and "Highlight sync: ON" or "Highlight sync: OFF",callback=action(function()self:toggleHighlights()end)}},
         {{text=self:goodreadsEnabled() and "Goodreads popular highlights: ON" or "Goodreads popular highlights: OFF",
             callback=action(function()self:toggleGoodreads()end)}},
@@ -1194,6 +1319,7 @@ function Vayana:editDeviceName()
                 self.settings:flush()
                 UIManager:close(dialog)
                 self:message("Sync device name saved: "..name)
+                self:refreshSettingsValues()
             end}}},
     }
     UIManager:show(dialog)
@@ -2750,7 +2876,10 @@ end
 -- A new goal applies from now on: a running streak keeps its days (the totals behind a long one
 -- are no longer kept). With no streak yet, the days kept on this Kindle (the last 14) count.
 function Vayana:cycleDailyGoal()
-    local minutes=Goal.nextChoice(self:dailyGoal())
+    self:setDailyGoal(Goal.nextChoice(self:dailyGoal()))
+end
+
+function Vayana:setDailyGoal(minutes)
     self.settings:saveSetting("daily_goal_minutes",minutes)
     local record=self.settings:readSetting("reading_streak")
     if type(record)~="table" or type(record.day)~="string" then
@@ -2985,7 +3114,7 @@ function Vayana:idleSyncText()
 end
 
 local QUICK_BUTTONS={"Sync now","Resume cloud position","Sync status","Sync library",
-    "Contents","Bookmarks","Go to page","Search","Desk","Library","Settings",
+    "Contents","Bookmarks","Go to page","Search","Reading settings","Desk","Library","Settings",
     "Screenshot","Light","Exit KOReader"}
 -- Labels are also the saved keys. Orders, hidden buttons and presets saved by earlier versions use the old ones.
 local RENAMED_BUTTONS={["Vayana library"]="Library",["Vayana settings"]="Settings"}
@@ -3708,6 +3837,8 @@ function Vayana:onReaderReady()
     self.session_counts={}
     self:resetSessionProgress()
     self.reader_ready=true
+    local style_ok,style_error=pcall(ReadingStyle.apply,self)
+    if not style_ok then self:logError("Reading style: "..tostring(style_error)) end
     self.reading_paused=false
     self.last_observed_page=nil
     self:startReadingTimer()
@@ -4060,6 +4191,10 @@ function Vayana:cycleAutoMinutes()
     for i, allowed in ipairs(AUTO_MINUTES) do
         if allowed == current then next_value = AUTO_MINUTES[i % #AUTO_MINUTES + 1] end
     end
+    self:setAutoMinutes(next_value)
+end
+
+function Vayana:setAutoMinutes(next_value)
     self.settings:saveSetting("auto_sync_minutes", next_value)
     self.settings:flush()
     if auto_task then UIManager:unschedule(auto_task); auto_task = nil end

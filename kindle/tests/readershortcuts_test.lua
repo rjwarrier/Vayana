@@ -95,8 +95,8 @@ do
  local grid={};for _,item in ipairs(model.grid)do grid[#grid+1]=item.text end
  local device={};for _,item in ipairs(model.device)do device[#device+1]=item.text end
  -- The saved order still uses the old "Vayana library" label.
- assert(table.concat(grid,",")=="Library,Resume cloud position,Contents,Bookmarks,Go to page,Search,Desk,Settings",table.concat(grid,","))
- assert(model.grid[1].icon=="library" and model.grid[7].icon=="desk" and model.grid[8].icon=="settings")
+ assert(table.concat(grid,",")=="Library,Resume cloud position,Contents,Bookmarks,Go to page,Search,Reading settings,Desk,Settings",table.concat(grid,","))
+ assert(model.grid[1].icon=="library" and model.grid[7].icon=="settings" and model.grid[8].icon=="desk" and model.grid[9].icon=="settings")
  assert(model.grid[3].icon=="list" and model.grid[4].icon=="bookmark" and model.grid[5].icon=="goto" and model.grid[6].icon=="search")
  assert(table.concat(device,",")=="Exit KOReader,Screenshot,Light on" or table.concat(device,",")=="Exit KOReader,Screenshot,Light off",
   table.concat(device,","))
@@ -107,7 +107,9 @@ do
  model.on_close();assert(resumed==2)
  local saved_page,opened=reader.settingsPage
  reader.settingsPage=function(_,section)opened=section end
- reader:quickPanel();model.grid[8].callback();assert(opened=="connection" and resumed==3,"Settings did not open the Settings page")
+ reader:quickPanel();local reading_card=last();model.grid[7].callback()
+ assert(opened=="reading" and resumed==3 and closed[#closed]==reading_card,"Reading settings did not close the card and open the Reading section")
+ reader:quickPanel();model.grid[9].callback();assert(opened=="connection" and resumed==4,"Settings did not open the Settings page")
  reader.settingsPage=saved_page
  -- Contents, Bookmarks, Go to page and Search send the reader's own events once the card has gone.
  do
@@ -126,7 +128,7 @@ do
  end
  -- Over Desk the book's views are left out: they would open under the page.
  reader.live_panel={};reader:quickPanel()
- for _,item in ipairs(model.grid)do assert(item.text~="Contents" and item.text~="Bookmarks","book views offered over Desk")end
+ for _,item in ipairs(model.grid)do assert(item.text~="Contents" and item.text~="Bookmarks" and item.text~="Reading settings","book views offered over Desk")end
  local function has(text)for _,item in ipairs(model.grid)do if item.text==text then return true end end return false end
  local saved_vayana_page=reader.vayana_page
  reader.vayana_page="library";reader:quickPanel();assert(has("Desk") and has("Library"))
@@ -136,6 +138,10 @@ do
  -- Not a Vayana book: Sync library is the main button and there is no synced page.
  binding=nil;reader:quickPanel()
  assert(model.primary.text=="Sync library" and #model.stats==2 and model.subtitle=="Not opened from the Vayana library")
+ for _,item in ipairs(model.grid)do assert(item.text~="Reading settings","Reading controls offered for a non-Vayana book")end
+ binding={format="PDF"};reader:quickPanel()
+ for _,item in ipairs(model.grid)do assert(item.text~="Reading settings","Reflow controls offered for PDF")end
+ binding=nil
  -- Over Desk (a Vayana page is open): closing the menu leaves reading paused under the page, and
  -- Sync library runs in the background so the page stays.
  local saved_sync=reader.syncLibrary

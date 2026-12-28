@@ -128,6 +128,29 @@ checkFits(page,"Desk portrait")
 assert(shown_sections.stats and shown_sections.chart and shown_sections.queue,"Desk dropped a section on the Paperwhite screen")
 assert(ids(page)=="chart-bars,chart-line,desk-battery,desk-close,desk-current,desk-next-1,desk-next-2,desk-queue,desk-resume,desk-sync,tab-library,tab-settings,tab-sync",ids(page))
 page.taps["desk-battery"]();assert(events.battery,"Battery chip did not open battery stats")
+do
+ local function holder(w)
+  if type(w)~="table" then return end
+  if w.hold_callback then return w end
+  for _,child in ipairs(w)do local found=holder(child);if found then return found end end
+ end
+ local ui=package.loaded["ui/uimanager"]
+ local old_send,old_event=ui.sendEvent,package.loaded["ui/event"]
+ local sent
+ ui.sendEvent=function(_,event)sent=event.name end
+ package.loaded["ui/event"]={new=function(_,name)return {name=name}end}
+ local hold=holder(page)
+ assert(hold and hold.ges_events.HoldVayanaItem,"Desk title has no screenshot hold gesture")
+ local before=#closed
+ assert(hold:onHoldVayanaItem());assert(sent==nil,"Screenshot ran before the hold event finished")
+ ticks[#ticks]();assert(sent=="Screenshot" and #closed==before,"Screenshot closed Desk or sent the wrong event")
+ sent=nil;hold:onTapVayanaItem();assert(sent==nil,"A short title tap took a screenshot")
+ local picker=R.settingPicker{title="Font family",choices={"book","Custom Font"},current="book",
+  label=tostring,on_select=function()error("Screenshot selected an option")end}
+ sent=nil;before=#closed;holder(picker):onHoldVayanaItem();ticks[#ticks]()
+ assert(sent=="Screenshot" and #closed==before,"Screenshot closed the picker")
+ ui.sendEvent=old_send;package.loaded["ui/event"]=old_event
+end
 checkFits(R.desk(model{battery_text="100%",sync_text="Syncing library and reading history"}),"Desk battery and long sync status")
 -- Goal bar, goal and streak line, and time left beside the format: the page still fits.
 do
@@ -368,7 +391,7 @@ do
  local opened
  local function settingsModel(page,n)
   local sections={}
-  for _,id in ipairs({"connection","sync","downloads","display","about"})do
+  for _,id in ipairs({"connection","sync","downloads","reading","display","about"})do
    sections[#sections+1]={id=id,label=id,selected=id=="sync",callback=function()opened=id end,rows=id=="sync" and rows(n) or {}}
   end
   return {subtitle="Paperwhite · Connected",sections=sections,page=page,on_page=function(n)opened=n end,
@@ -386,8 +409,14 @@ do
  page.taps["settings-close"]();assert(opened=="closed")
  -- A toggle redraws its own value on the next repaint, without rebuilding the page.
  local toggle=page.values[1];assert(toggle.text=="On")
- page.taps["setting-sync-1"]();toggle:render();assert(toggle.text=="Off" and toggle[1][1][1].text=="Off")
- state.minutes=30;page.values[2]:render();assert(page.values[2].text=="30 min")
+ local ui=package.loaded["ui/uimanager"]
+ local old_dirty=ui.setDirty
+ local refreshed
+ ui.setDirty=function(_,widget)refreshed=widget end
+ page.taps["setting-sync-1"]();assert(toggle.text=="Off" and toggle[1][1][1].text=="Off" and refreshed==page,
+  "Changing a toggle did not update its value and request a screen refresh")
+ state.minutes=30;page:refreshValues();assert(page.values[2].text=="30 min")
+ ui.setDirty=old_dirty
  W,H=1448,1072
  -- Six rows fit in landscape; a longer section pages.
  page=R.settings(settingsModel(1));checkFits(page,"Settings landscape");assert(page.pages==1)
@@ -398,6 +427,37 @@ do
  assert(page.taps["settings-previous"] and not page.taps["setting-sync-1"])
  W,H=1072,1448
  print("PASS: Settings page fits, pages in landscape, keeps live values and routes chips, rows and tabs")
+end
+
+-- Setting pickers use a Vayana card, keep the selected value in view and fit long font lists.
+do
+ local choices={"book"}
+ for i=1,30 do choices[#choices+1]="A long custom font family name "..i end
+ local selected
+ local function m()return {title="Font family",choices=choices,current=choices[30],single_column=true,
+  label=function(v)return v=="book" and "Keep book setting" or v end,on_select=function(v)selected=v end}end
+ local function checkPicker(p)
+  p.card:getSize();checkPaintable(p.card)
+  local r=p.card_rect
+  assert(r.x>=0 and r.y>=0 and r.x+r.w<=W and r.y+r.h<=H,"Setting picker escaped the screen")
+ end
+ for _,dims in ipairs({{1072,1448},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  local p=R.settingPicker(m());checkPicker(p)
+  assert(p.page>1 and p.taps["picker-option-30"],"Picker did not start on the selected font")
+  p.taps["picker-option-30"]();assert(selected==choices[30])
+  p=R.settingPicker(m());p.taps["picker-previous"]()
+  local previous=shown[#shown];checkPicker(previous)
+  assert(previous.page==p.page-1)
+  previous.taps["picker-next"]();checkPicker(shown[#shown])
+  local before=selected;shown[#shown].taps["picker-cancel"]();assert(selected==before,"Cancel selected a value")
+  p=R.settingPicker(m());p.taps["picker-close"]();assert(closed[#closed]==p)
+  p=R.settingPicker{title="Line spacing",choices={"book",80,90,100,110,120,130,140,150,175,200},
+   current=120,label=tostring,on_select=function(v)selected=v end}
+  checkPicker(p);p.taps["picker-option-6"]();assert(selected==120)
+ end
+ W,H=1072,1448
+ print("PASS: Vayana setting cards fit portrait, landscape and small screens; selection, paging, Close and Cancel work")
 end
 
 -- Book details: B.view's content in the redesigned page; it fits and routes every action.
@@ -503,10 +563,10 @@ do
  menu:onTapOutside(nil,{pos={x=2,y=2}});assert(hits[1]=="outside")
  W,H=1448,1072
  menu=R.inBookMenu(m);assert(menu.card_rect.h<H and menu.card_rect.y>=0,"In-book menu overflows in landscape")
- -- Every button of a Vayana book: nine in the grid.
- for _,text in ipairs({"Contents","Bookmarks","Go to page","Search","Desk","Settings"})do
+ -- Every button of a Vayana book: every grid button, Reading settings included.
+ for _,text in ipairs({"Contents","Bookmarks","Go to page","Search","Reading settings","Desk","Settings"})do
   m.grid[#m.grid+1]={id="menu-"..text,text=text,icon="list",callback=hit(text)} end
- menu=R.inBookMenu(m);assert(menu.card_rect.h<H and menu.card_rect.y>=0,"Full in-book menu overflows in landscape: "..menu.card_rect.h)
+ menu=R.inBookMenu(m);assert(menu.card_rect.h<H and menu.card_rect.y>=0 and menu.taps["menu-Reading settings"],"Full in-book menu overflows in landscape: "..menu.card_rect.h)
  W,H=1072,1448
  print("PASS: in-book menu card fits portrait and landscape, routes every button, and closes on a tap outside")
 end

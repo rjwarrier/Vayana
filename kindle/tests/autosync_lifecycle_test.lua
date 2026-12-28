@@ -15,6 +15,7 @@ dofile=function(path)
  if path:match("/deskhistory.lua$")then return DeskHistory end
  if path:match("/battery.lua$")then return Battery end
  if path:match("/goal.lua$")then return Goal end
+ if path:match("/readingstyle.lua$")then return ReadingStyle end
  if path:match("/highlightlist.lua$")then return HighlightList end
  if path:match("/highlights.lua$")then return Highlights end
  if path:match("/placement.lua$")then return Placement end

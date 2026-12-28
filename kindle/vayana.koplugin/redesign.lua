@@ -165,6 +165,9 @@ function Tap:init()
     self.dimen = Geom:new{ x = 0, y = 0, w = s.w, h = s.h }
     self.ges_events = self.ges_events or {}
     self.ges_events.TapVayanaItem = { GestureRange:new{ ges = "tap", range = self.dimen } }
+    if self.hold_callback then
+        self.ges_events.HoldVayanaItem = { GestureRange:new{ ges = "hold", range = self.dimen } }
+    end
 end
 function Tap:onTapVayanaItem()
     if self.callback then
@@ -172,6 +175,20 @@ function Tap:onTapVayanaItem()
         UIManager:nextTick(self.callback)
     end
     return true
+end
+
+function Tap:onHoldVayanaItem()
+    if not self.hold_callback then return false end
+    UIManager:nextTick(self.hold_callback)
+    return true
+end
+
+-- KOReader's screenshot module is an active widget even under a Vayana page or dialog.
+-- Capture the existing framebuffer; leave the page, scroll position and picker in place.
+local function screenshotTitle(widget)
+    return Tap:new{hold_callback=function()
+        UIManager:sendEvent(require("ui/event"):new("Screenshot"))
+    end,widget}
 end
 
 local function tap(ctx, id, widget, callback)
@@ -281,9 +298,9 @@ local function header(ctx, title, subtitle, right)
         tools[#tools + 1] = widget
     end
     local tools_w = size(tools).w
-    local left = VerticalGroup:new{ align = "left",
+    local left = screenshotTitle(VerticalGroup:new{ align = "left",
         label(title, "serif", 46, BLACK, inner - tools_w - px(16)), vspan(px(2)),
-        label(subtitle, "sans", 24, MUTED, inner - tools_w - px(16)) }
+        label(subtitle, "sans", 24, MUTED, inner - tools_w - px(16)) })
     local row = HorizontalGroup:new{ align = "center", hspan(margin), left,
         hspan(inner - size(left).w - tools_w), tools }
     return VerticalGroup:new{ align = "left", vspan(px(30)), row, vspan(px(24)), rect(S.w, px(2)) }
@@ -898,13 +915,17 @@ local function settingRow(ctx, id, row, inner)
     local line = HorizontalGroup:new{ align = "center",
         LeftContainer:new{ dimen = Geom:new{ w = text_w, h = h }, text }, hspan(px(20)), right }
     local widget = VerticalGroup:new{ align = "left", line, rect(inner, 1, RULE) }
-    return tap(ctx, id, widget, enabled and row.action or nil)
+    return tap(ctx, id, widget, enabled and row.action and function()
+        row.action()
+        if ctx.refresh then ctx.refresh() end
+    end or nil)
 end
 
 -- model: sections = { {id, label, selected, callback, rows = {...}} }, page, on_page, tabs, on_close.
 function R.settings(model)
     setup()
     local ctx = { taps = {}, values = {} }
+    local panel
     local margin = px(56)
     local inner = S.w - 2 * margin
     local head = header(ctx, "Settings", model.subtitle, {
@@ -922,7 +943,9 @@ function R.settings(model)
     -- Rows that do not fit go on further pages of the section (landscape, large fonts).
     local rows, heights, total = {}, {}, 0
     for i, row in ipairs(current.rows) do
-        local sub = { taps = {}, values = {} }
+        local sub = { taps = {}, values = {}, refresh = function()
+            if panel then panel:refreshValues() end
+        end }
         rows[i] = { row = row, widget = settingRow(sub, "setting-" .. current.id .. "-" .. i, row, inner), ctx = sub }
         heights[i] = size(rows[i].widget).h
         total = total + heights[i]
@@ -967,11 +990,18 @@ function R.settings(model)
     body[#body + 1] = foot
     body[#body + 1] = vspan(px(12))
     body[#body + 1] = nav
-    local panel = R.Page:new{ content = body, close_callback = model.close_callback, on_closed = model.on_closed,
+    panel = R.Page:new{ content = body, close_callback = model.close_callback, on_closed = function()
+        panel = nil
+        if model.on_closed then model.on_closed() end
+    end,
         live_tab = ctx.live_tab, live_tab_width = ctx.live_tab_width,
         next_page = function() if page < #pages then model.on_page(page + 1) end end,
         previous_page = function() if page > 1 then model.on_page(page - 1) end end }
     panel.taps, panel.values, panel.pages = ctx.taps, ctx.values, #pages
+    function panel:refreshValues()
+        for _, value in ipairs(self.values) do value:render() end
+        UIManager:setDirty(self, "ui")
+    end
     return panel
 end
 
@@ -1210,6 +1240,63 @@ function R.Dialog:onTapOutside(_, ges)
     local p, r = ges and ges.pos, self.card_rect
     if p and p.x >= r.x and p.x < r.x + r.w and p.y >= r.y and p.y < r.y + r.h then return true end
     return self:onClose()
+end
+
+-- Setting choices use the same card, type and pills as the rest of Vayana.
+function R.settingPicker(model)
+    setup()
+    local card_w=math.min(S.w-2*px(56),px(920))
+    local pad,border=px(30),px(3)
+    local inner=card_w-2*(pad+border)
+    local columns=model.single_column and 1 or (#model.choices>6 and 2 or 1)
+    local row_count=math.max(1,math.min(columns==1 and 8 or 4,math.floor((S.h-px(330))/px(76))))
+    local per_page=row_count*columns
+    local pages=math.max(1,math.ceil(#model.choices/per_page))
+    local build
+    build=function(page)
+        local ctx={taps={}}
+        local dialog
+        local function close()UIManager:close(dialog)end
+        local close_button=button(ctx,"picker-close","",{icon="close",height=64,border=0,pad=12},close)
+        local title=screenshotTitle(label(model.title,"serif",34,BLACK,inner-size(close_button).w-px(12)))
+        local heading=HorizontalGroup:new{align="center",title,
+            hspan(inner-size(title).w-size(close_button).w),close_button}
+        local parts=VerticalGroup:new{align="left",heading,vspan(px(12)),
+            label("Choose an option · "..page.." of "..pages,"sans",22,MUTED,inner),vspan(px(22))}
+        local first=(page-1)*per_page+1
+        local width=math.floor((inner-(columns-1)*px(12))/columns)
+        for i=first,math.min(#model.choices,first+per_page-1),columns do
+            local row=HorizontalGroup:new{align="center"}
+            for j=i,math.min(i+columns-1,#model.choices)do
+                local value=model.choices[j]
+                if j>i then row[#row+1]=hspan(px(12)) end
+                row[#row+1]=button(ctx,"picker-option-"..j,model.label(value),
+                    {filled=value==model.current,width=width,height=64,font=24,radius=px(16),
+                        align=model.single_column and "left" or nil,max_text=width-px(44)},function()
+                        close();model.on_select(value)
+                    end)
+            end
+            parts[#parts+1]=row;parts[#parts+1]=vspan(px(12))
+        end
+        if pages>1 then
+            local function turn(n)return function()close();UIManager:show(build(n))end end
+            local half=math.floor((inner-px(12))/2)
+            parts[#parts+1]=HorizontalGroup:new{align="center",
+                button(ctx,"picker-previous","Previous",{width=half,height=64,font=24,disabled=page==1},turn(page-1)),
+                hspan(px(12)),button(ctx,"picker-next","Next",{width=half,height=64,font=24,disabled=page==pages},turn(page+1))}
+            parts[#parts+1]=vspan(px(12))
+        end
+        parts[#parts+1]=button(ctx,"picker-cancel","Cancel",{width=inner,height=64,font=24},close)
+        local content=VerticalGroup:new{align="left",vspan(pad),HorizontalGroup:new{hspan(pad),parts,hspan(pad)},vspan(pad)}
+        local card=FrameContainer:new{bordersize=border,color=BLACK,radius=px(24),background=WHITE,
+            padding=0,margin=0,content}
+        dialog=R.Dialog:new{card=card}
+        dialog.taps,dialog.page,dialog.pages=ctx.taps,page,pages
+        return dialog
+    end
+    local page=1
+    for i,value in ipairs(model.choices)do if value==model.current then page=math.ceil(i/per_page);break end end
+    return build(page)
 end
 
 -- model: title, subtitle, stats ({label, value} × up to 3) or nil, note, primary {id, text, icon, callback},
