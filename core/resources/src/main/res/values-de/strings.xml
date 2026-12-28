@@ -1572,6 +1572,8 @@
     <string name="dictionary_error_not_dictionary">Diese Datei ist kein Wörterbuch, das Vayana lesen kann</string>
     <string name="dictionary_error_checksum">Der Download ist beschädigt. Versuche es erneut.</string>
     <string name="reader_dictionary_also_in">Auf %1$s</string>
+    <string name="dictionary_kurup_name">E.K. Kurup (Englisch → Malayalam)</string>
+    <string name="dictionary_kurup_about">Malayalam-Bedeutungen nach Sinn, die übliche zuerst · CC BY-SA 4.0</string>
     <string name="dictionary_olam_name">Olam (Englisch → Malayalam)</string>
     <string name="dictionary_olam_about">Malayalam-Bedeutungen englischer Wörter · ODbL</string>
     <string name="dictionary_freedict_about">Zweisprachiges Wörterbuch von FreeDict</string>

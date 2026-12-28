@@ -1589,6 +1589,8 @@
     <string name="dictionary_error_not_dictionary">Ce fichier n’est pas un dictionnaire lisible par Vayana</string>
     <string name="dictionary_error_checksum">Le téléchargement est endommagé. Réessayez.</string>
     <string name="reader_dictionary_also_in">En %1$s</string>
+    <string name="dictionary_kurup_name">E.K. Kurup (anglais → malayalam)</string>
+    <string name="dictionary_kurup_about">Sens en malayalam par acception, le plus courant en premier · CC BY-SA 4.0</string>
     <string name="dictionary_olam_name">Olam (anglais → malayalam)</string>
     <string name="dictionary_olam_about">Sens en malayalam de mots anglais · ODbL</string>
     <string name="dictionary_freedict_about">Dictionnaire bilingue de FreeDict</string>

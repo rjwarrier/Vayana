@@ -296,7 +296,7 @@ The global **Notes** destination groups annotations by book and shows counts and
 
 ## Dictionary, translation, and vocabulary
 
-Double-tap a word to look it up offline. Vayana tries the dictionaries for the book's language first, and below the main definition it adds the word's meaning in your other installed languages, such as **In Malayalam** from Olam. Lookups also find possessives, contractions, older verb endings (*canst*, *lendeth*) and words written with or without accents.
+Double-tap a word to look it up offline. Vayana tries the dictionaries for the book's language first, and below the main definition it adds the word's meaning in your other installed languages, such as **In Malayalam** from E.K. Kurup or Olam. For each of those languages, the first dictionary in your order that has the word is shown. Lookups also find possessives, contractions, older verb endings (*canst*, *lendeth*) and words written with or without accents.
 
 ### Offline dictionaries
 
@@ -306,7 +306,8 @@ Manage dictionaries in **Settings → Reader text → Dictionaries**. Lookups tr
 | --- | --- | --- |
 | Open English WordNet | Modern English definitions with examples | **Get dictionary** downloads the free ZIP in your browser; then choose **Install ZIP** |
 | GCIDE (Webster's 1913) | English, including older and literary words | **Download** fetches it from GNU and builds it on the phone, which takes a few minutes |
-| Olam | English → Malayalam | **Download** |
+| E.K. Kurup | English → Malayalam, by sense with the usual one first | **Download** |
+| Olam | English → Malayalam, with more words | **Download** |
 | FreeDict | 300+ bilingual dictionaries | **Get more dictionaries** opens the FreeDict catalog, with your languages listed first |
 | Your own dictionary | Any StarDict dictionary | **Import StarDict file**, then choose the language of its words and of its meanings |
 
@@ -558,7 +559,7 @@ Network access occurs when you choose or configure an online feature:
 | OPDS | Catalog address, navigation/search requests, optional server authentication, and downloads |
 | Goodreads | Book metadata/cover lookup and browser fallback |
 | Wiktionary/Wikipedia | The selected word or phrase when you request lookup |
-| Dictionary downloads | Downloads from Open English WordNet, GNU (GCIDE), Olam, or FreeDict when you install a dictionary; offline lookups stay on the device |
+| Dictionary downloads | Downloads from Open English WordNet, GNU (GCIDE), Olam (also for E.K. Kurup), or FreeDict when you install a dictionary; offline lookups stay on the device |
 | Translation | Selected text passed to the chosen translation app/provider |
 | GitHub sync | Sync metadata plus AES-GCM-encrypted book/cover assets; repository identifiers and token remain in app settings on the device |
 | Cover browsing | Book search metadata needed by the selected source |

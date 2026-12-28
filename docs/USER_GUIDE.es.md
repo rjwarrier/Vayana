@@ -332,6 +332,7 @@ Gestiona los diccionarios en **Ajustes → Texto del lector → Diccionarios**. 
 | --- | --- | --- |
 | Open English WordNet | Definiciones modernas en inglés con ejemplos | **Obtener diccionario** descarga el ZIP gratuito en el navegador; luego **Instalar ZIP** |
 | GCIDE (Webster’s 1913) | Inglés, incluidas palabras antiguas y literarias | El botón de descarga lo obtiene de GNU y lo prepara en el teléfono, lo que tarda unos minutos |
+| E.K. Kurup | Inglés → malayalam | Botón de descarga |
 | Olam | Inglés → malayalam | Botón de descarga |
 | FreeDict | Más de 300 diccionarios bilingües | **Más diccionarios** abre el catálogo de FreeDict, con tus idiomas primero |
 | Tu propio diccionario | Cualquier diccionario StarDict | **Importar archivo StarDict** y elige el idioma de las palabras y de los significados |

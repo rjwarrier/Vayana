@@ -2,11 +2,11 @@ package com.vayana.dictionary.api
 
 import kotlinx.coroutines.flow.StateFlow
 
-/** Where an installed dictionary came from: the two built-in English ones, Olam, FreeDict's catalog, or a user's file. */
-enum class DictionaryKind { WORDNET, GCIDE, OLAM, FREEDICT, STARDICT }
+/** Where an installed dictionary came from: the two built-in English ones, E.K. Kurup, Olam, FreeDict's catalog, or a user's file. */
+enum class DictionaryKind { WORDNET, GCIDE, KURUP, OLAM, FREEDICT, STARDICT }
 
 data class DictionaryStatus(
-    /** Stable id: "wordnet", "gcide", "olam", "freedict-eng-deu", "stardict-<n>". */
+    /** Stable id: "wordnet", "gcide", "kurup", "olam", "freedict-eng-deu", "stardict-<n>". */
     val id: String,
     val kind: DictionaryKind,
     /** Shown for FreeDict and imported dictionaries; built-in ones are named from string resources by [kind]. */
@@ -51,6 +51,9 @@ interface DictionaryRepository {
 
     /** Downloads GCIDE from GNU and builds its lookup file on the phone. */
     suspend fun installGcide()
+
+    /** Downloads E.K. Kurup's English–Malayalam thesaurus and builds its lookup file on the phone. */
+    suspend fun installKurup()
 
     /** Downloads Olam's English–Malayalam data and builds its lookup file on the phone. */
     suspend fun installOlam()

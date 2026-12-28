@@ -332,6 +332,7 @@ Gérez les dictionnaires dans **Paramètres → Texte de la liseuse → Dictionn
 | --- | --- | --- |
 | Open English WordNet | Définitions anglaises modernes avec exemples | **Obtenir le dictionnaire** télécharge le ZIP gratuit dans le navigateur ; ensuite **Installer le ZIP** |
 | GCIDE (Webster’s 1913) | Anglais, y compris les mots anciens et littéraires | Le bouton de téléchargement le récupère chez GNU et le construit sur le téléphone, ce qui prend quelques minutes |
+| E.K. Kurup | Anglais → malayalam | Bouton de téléchargement |
 | Olam | Anglais → malayalam | Bouton de téléchargement |
 | FreeDict | Plus de 300 dictionnaires bilingues | **Plus de dictionnaires** ouvre le catalogue FreeDict, vos langues en premier |
 | Votre propre dictionnaire | Tout dictionnaire StarDict | **Importer un fichier StarDict**, puis choisissez la langue des mots et celle des sens |

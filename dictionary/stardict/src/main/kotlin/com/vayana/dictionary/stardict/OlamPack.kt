@@ -43,32 +43,9 @@ internal object OlamPack {
 
     /** The data file is the tarball's one large member: read the first regular file. */
     private fun tsvFromTar(input: InputStream): String {
-        val header = ByteArray(512)
-        while (true) {
-            var read = 0
-            while (read < 512) {
-                val count = input.read(header, read, 512 - read)
-                if (count < 0) throw IllegalArgumentException("Not an Olam dataset")
-                read += count
-            }
-            if (header.all { it == 0.toByte() }) throw IllegalArgumentException("Not an Olam dataset")
-            val size = String(header, 124, 12, Charsets.US_ASCII).trim(Char(0), ' ').toLongOrNull(8) ?: 0L
-            val type = header[156].toInt()
-            val padded = (size + 511) / 512 * 512
-            if ((type == '0'.code || type == 0) && size > 0) {
-                require(size <= MaxDataBytes) { "Olam data is too large" }
-                val bytes = ByteArray(size.toInt())
-                var offset = 0
-                while (offset < bytes.size) {
-                    val count = input.read(bytes, offset, bytes.size - offset)
-                    if (count < 0) break
-                    offset += count
-                }
-                return String(bytes, 0, offset, Charsets.UTF_8)
-            }
-            var left = padded
-            while (left > 0) left -= input.skip(left).takeIf { it > 0 } ?: (if (input.read() < 0) left else 1)
-        }
+        val size = openFirstTarFile(input, "Not an Olam dataset")
+        require(size <= MaxDataBytes) { "Olam data is too large" }
+        return BoundedInputStream(input, size).readBytes().toString(Charsets.UTF_8)
     }
 
     private fun partOfSpeech(type: String): PartOfSpeech = when (type.trim().trim('{', '}')) {
@@ -81,6 +58,36 @@ internal object OlamPack {
 
     private const val MinEntries = 1_000
     private const val MaxDataBytes = 128L * 1024 * 1024
+}
+
+/** Moves [input], an unpacked tar, to the content of its first regular file and returns that file's size. */
+internal fun openFirstTarFile(input: InputStream, otherwise: String): Long {
+    val header = ByteArray(512)
+    while (true) {
+        var read = 0
+        while (read < 512) {
+            val count = input.read(header, read, 512 - read)
+            if (count < 0) throw IllegalArgumentException(otherwise)
+            read += count
+        }
+        if (header.all { it == 0.toByte() }) throw IllegalArgumentException(otherwise)
+        val size = String(header, 124, 12, Charsets.US_ASCII).trim(Char(0), ' ').toLongOrNull(8) ?: 0L
+        val type = header[156].toInt()
+        if ((type == '0'.code || type == 0) && size > 0) return size
+        var left = (size + 511) / 512 * 512
+        while (left > 0) left -= input.skip(left).takeIf { it > 0 } ?: (if (input.read() < 0) left else 1)
+    }
+}
+
+/** The next [left] bytes of [input]. */
+internal class BoundedInputStream(private val input: InputStream, private var left: Long) : InputStream() {
+    override fun read(): Int = if (left <= 0) -1 else input.read().also { if (it >= 0) left-- }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (left <= 0) return -1
+        return input.read(buffer, offset, minOf(length.toLong(), left).toInt()).also { if (it > 0) left -= it }
+    }
 }
 
 /** FreeDict's freedict-database.json: each dictionary with its StarDict release (URL, size, SHA-512). */

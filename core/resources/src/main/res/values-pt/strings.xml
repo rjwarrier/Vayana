@@ -1589,6 +1589,8 @@
     <string name="dictionary_error_not_dictionary">Este arquivo não é um dicionário que o Vayana consiga ler</string>
     <string name="dictionary_error_checksum">O download veio danificado. Tente de novo.</string>
     <string name="reader_dictionary_also_in">Em %1$s</string>
+    <string name="dictionary_kurup_name">E.K. Kurup (inglês → malaiala)</string>
+    <string name="dictionary_kurup_about">Significados em malaiala por acepção, o mais comum primeiro · CC BY-SA 4.0</string>
     <string name="dictionary_olam_name">Olam (inglês → malaiala)</string>
     <string name="dictionary_olam_about">Significados em malaiala de palavras em inglês · ODbL</string>
     <string name="dictionary_freedict_about">Dicionário bilíngue do FreeDict</string>
