@@ -14,24 +14,33 @@ local json = require("json")
 local lfs = require("libs/libkoreader-lfs")
 
 local directory = debug.getinfo(1, "S").source:match("^@(.+)/[^/]+$")
+-- A module that is only read from disk and compiled when something in it is first used: most KOReader starts go
+-- straight to a book and never open these pages.
+local function lazy(name)
+    local dofile, loaded = dofile
+    return setmetatable({}, { __index = function(_, key)
+        loaded = loaded or dofile(directory .. "/" .. name .. ".lua")
+        return loaded[key]
+    end })
+end
 local Protocol = dofile(directory .. "/protocol.lua")
 local CFI = dofile(directory .. "/cfi.lua")
 local VERSION = dofile(directory .. "/_meta.lua").version
 local SELFTEST_VERSION = "0.1.0-preview"
 local Library = dofile(directory .. "/library.lua")
-local Home = dofile(directory .. "/home.lua")
+local Home = lazy("home")
 local Desk
 local AutoSync = dofile(directory .. "/autosync.lua")
 local ReadingTime = dofile(directory .. "/readingtime.lua")
 local Goal = dofile(directory .. "/goal.lua")
 local ReadingStyle = dofile(directory .. "/readingstyle.lua")
-local Dictionaries = dofile(directory .. "/dictionaries.lua")
-local MalayalamFonts = dofile(directory .. "/malayalamfonts.lua")
-local WordLookup = dofile(directory .. "/wordlookup.lua")
+local Dictionaries = lazy("dictionaries")
+local MalayalamFonts = lazy("malayalamfonts")
+local WordLookup = lazy("wordlookup")
 local PinLock = dofile(directory .. "/pinlock.lua")
-local ReadingStats = dofile(directory .. "/readingstats.lua")
-local HighlightList = dofile(directory .. "/highlightlist.lua")
-local DeskHistory = dofile(directory .. "/deskhistory.lua")
+local ReadingStats = lazy("readingstats")
+local HighlightList = lazy("highlightlist")
+local DeskHistory = lazy("deskhistory")
 local Battery = dofile(directory .. "/battery.lua")
 -- The page layouts (redesign.lua), loaded once: parsing it on every page open is slow on a Kindle.
 local redesign_module
@@ -41,9 +50,9 @@ local BATTERY_EVERY = 15 * 60
 local Connection = dofile(directory .. "/connection.lua")
 local Covers = dofile(directory .. "/covers.lua")
 local SliceCache = dofile(directory .. "/slicecache.lua")
-local About = dofile(directory .. "/about.lua")
+local About = lazy("about")
 local Highlights = dofile(directory .. "/highlights.lua")
-local Placement = dofile(directory .. "/placement.lua")
+local Placement = lazy("placement")
 local Bulk = dofile(directory .. "/bulk.lua")
 local shared_settings, shared_bindings, position_queue, time_queue
 -- Highlight sync state lives in its own settings file: Goodreads quotes make it larger than the rest.
@@ -64,6 +73,8 @@ local launch_checked = false
 local LAUNCH_FLAG = "vayana-open-library"
 local LAUNCH_MAX_AGE = 120
 local parts_cleaned = false
+-- The synced Desk history (desk-history.json), shared by the plugin instances: { path, history }.
+local desk_history_cache
 -- The decoded library.json, shared by the plugin instances, while the file is unchanged.
 local library_cache
 -- Shared in process by the file manager and reader plugin instances; never serialized.
@@ -2708,7 +2719,7 @@ function Vayana:applyLibraryState(state,redraw)
     self.settings:saveSetting("last_library_sync",os.time())
     if state.desk_history then
         self:saveReadingHistory(state.desk_history)
-        self.settings:saveSetting("desk_synced_history",state.desk_history)
+        self:saveSyncedHistory(state.desk_history)
     end
     self:save()
     if redraw~=false then
@@ -3365,9 +3376,42 @@ function Vayana:rememberReadingDay(today)
     if type(streak)~="table" or type(streak.day)~="string" or streak.day<today.day then self:updateStreak() end
 end
 
+-- What the last library sync said about Desk's two weeks. In a file of its own: the settings are written every
+-- half minute while reading, and this only changes with a sync.
+function Vayana:syncedHistoryPath() return self.cache_dir and self.cache_dir.."/desk-history.json" end
+
+function Vayana:saveSyncedHistory(history)
+    local path=self:syncedHistoryPath()
+    local ok=path and pcall(function()
+        mkdir(self.cache_dir)
+        writeAtomic(path,json.encode(history),"Could not save the Desk history")
+    end)
+    -- Without the file the settings still hold it, as they did before.
+    if ok then
+        desk_history_cache={path=path,history=history}
+        if self.settings:readSetting("desk_synced_history")~=nil then self.settings:saveSetting("desk_synced_history",nil) end
+    else
+        self.settings:saveSetting("desk_synced_history",history)
+    end
+end
+
+function Vayana:syncedHistory()
+    -- From before it had a file, or when that could not be written: always the newest there is.
+    local kept=self.settings:readSetting("desk_synced_history")
+    if kept then return kept end
+    local path=self:syncedHistoryPath()
+    if not path then return end
+    if desk_history_cache and desk_history_cache.path==path then return desk_history_cache.history end
+    if lfs.attributes(path,"mode")~="file" then return end
+    local ok,history=pcall(function()return json.decode(read(path,4*1024*1024))end)
+    if not ok or type(history)~="table" then return end
+    desk_history_cache={path=path,history=history}
+    return history
+end
+
 -- The synced and local Desk history, only when they belong to this library and device name.
 function Vayana:deskHistories()
-    local remote=self.settings:readSetting("desk_synced_history")
+    local remote=self:syncedHistory()
     local own=self.settings:readSetting("desk_local_history",{})
     local repository,device=self.settings:readSetting("repository_key"),self:deviceName()
     if not remote or remote.repository~=repository or remote.device~=device then remote=nil end

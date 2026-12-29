@@ -25,7 +25,9 @@ local H = {}
 -- neither checks every download on flash again nor re-sorts a view it has already sorted.
 -- Opening the library again (after a download, removal or sync) starts a new one.
 function H.show(controller, books, library, memo)
-    local state=controller.library_view or {filter="all",sort="recent",query="",page=1,layout="grid"}
+    local state=controller.library_view or {filter="all",query="",page=1,layout="grid"}
+    -- Desk and the statistics page open Library with only a filter.
+    state.sort=state.sort or "added";state.layout=state.layout or "grid"
     controller.library_view=state
     local Page=controller.panel_class or fullScreen()
     if not memo or memo.books~=books then
@@ -106,7 +108,7 @@ function H.show(controller, books, library, memo)
         UIManager:show(input);input:onShowKeyboard()
     end
     local function nextSort()
-        state.sort=library.nextSort and library.nextSort(state.sort) or (state.sort=="recent" and "title" or "recent")
+        state.sort=library.nextSort and library.nextSort(state.sort) or (state.sort=="added" and "title" or "added")
         state.page=1;redraw()
     end
 
@@ -148,10 +150,10 @@ function H.show(controller, books, library, memo)
         local pending=controller.statusSync and controller:statusSync() or ""
         if pending~="" then status=pending.." · "..status end
         local syncLabel=controller.librarySyncLabel and controller:librarySyncLabel() or "Sync"
-        local short_sort={recent="Recent",title="Title A-Z",rating="Top rated",series="By series"}
+        local short_sort={added="Last added",recent="Last read",title="Title A-Z",rating="Top rated",series="By series"}
         local shown_page
         local model={subtitle=subtitle,query=state.query,tag=state.tag,layout=state.layout,on_clear_search=clearSearch,
-            sort_label=short_sort[state.sort] or (library.SORT_LABELS and library.SORT_LABELS[state.sort]) or "Recent",
+            sort_label=short_sort[state.sort] or (library.SORT_LABELS and library.SORT_LABELS[state.sort]) or "Last added",
             on_search=search,on_sort=nextSort,
             on_layout=function(layout)state.layout=layout;state.page=1;redraw()end,
             -- About opens over Library, which stays underneath.
@@ -255,7 +257,7 @@ function H.show(controller, books, library, memo)
     local search_row={button(search_text,search)}
     -- While searching, ✕ sits beside the search, in the same row.
     if searching then search_row[#search_row+1]=button("✕ Clear",clearSearch) end
-    search_row[#search_row+1]=button(library.SORT_LABELS and library.SORT_LABELS[state.sort] or "Recent first",nextSort)
+    search_row[#search_row+1]=button(library.SORT_LABELS and library.SORT_LABELS[state.sort] or "Recently added",nextSort)
     search_row[#search_row+1]=button(state.layout=="grid" and "List view" or "Grid view",function()
         state.layout=state.layout=="grid" and "list" or "grid";state.page=1;redraw()
     end)

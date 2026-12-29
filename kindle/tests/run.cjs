@@ -110,6 +110,7 @@ code("io.open = io.open or function() return nil end");
 execute(path.join(__dirname, 'autosync_lifecycle_test.lua'));
 execute(path.join(__dirname, 'launch_test.lua'));
 execute(path.join(__dirname, 'deskstats_test.lua'));
+execute(path.join(__dirname, 'deskhistoryfile_test.lua'));
 execute(path.join(__dirname, 'connectiondialog_test.lua'));
 execute(path.join(__dirname, 'readingstylecontroller_test.lua'));
 execute(path.join(__dirname, 'wordcard_test.lua'));

@@ -83,8 +83,9 @@ local function hasTag(book, wanted)
     return false
 end
 
-L.SORTS = { "recent", "title", "rating", "series" }
-L.SORT_LABELS = { recent = "Recent first", title = "Title A-Z", rating = "Top rated", series = "By series" }
+-- "added" is the order the Android library opens in; "recent" is by last read, unread books by when they were added.
+L.SORTS = { "added", "recent", "title", "rating", "series" }
+L.SORT_LABELS = { added = "Recently added", recent = "Recently read", title = "Title A-Z", rating = "Top rated", series = "By series" }
 function L.nextSort(sort)
     for i, name in ipairs(L.SORTS) do if name == sort then return L.SORTS[i % #L.SORTS + 1] end end
     return L.SORTS[1]
@@ -115,9 +116,10 @@ function L.select(books, state, downloaded, bindings, path_for)
         end
     end
     -- Sort keys computed once per book, not on every comparison.
-    local stamp, title, rating, series, number = {}, {}, {}, {}, {}
+    local stamp, added, title, rating, series, number = {}, {}, {}, {}, {}, {}
     for _, book in ipairs(result) do
         stamp[book] = tonumber(book.lastReadAt) or 0
+        added[book] = tonumber(book.createdAt) or 0
         title[book] = (book.title or ""):lower()
         rating[book] = tonumber(book.goodreadsRating) or tonumber(book.rating) or 0
         series[book] = seriesKey(book)
@@ -134,6 +136,7 @@ function L.select(books, state, downloaded, bindings, path_for)
             if qa ~= qb then return qa < qb end
         end
         if sort == "recent" and stamp[a] ~= stamp[b] then return stamp[a] > stamp[b] end
+        if (sort == "added" or sort == "recent") and added[a] ~= added[b] then return added[a] > added[b] end
         if sort == "rating" and rating[a] ~= rating[b] then return rating[a] > rating[b] end
         if sort == "series" then
             -- Books in a series first, grouped by series and in reading order; the rest by title.

@@ -82,8 +82,15 @@ test("rating and series sorts",function()
  assert(r[1].syncId=="r2" and r[2].syncId=="r1","top rated first")
  local s=Library.select(list,{sort="series"},{},{},path)
  assert(s[1].syncId=="s1" and s[2].syncId=="s2" and s[3].title=="A","series grouped in reading order, then the rest by title")
- assert(Library.nextSort("recent")=="title" and Library.nextSort("series")=="recent" and Library.nextSort(nil)=="recent")
+ assert(Library.nextSort("added")=="recent" and Library.nextSort("recent")=="title" and Library.nextSort("series")=="added" and Library.nextSort(nil)=="added")
  assert(Library.SORT_LABELS.rating=="Top rated")
+end)
+test("recently added and recently read",function()
+ local list={{syncId="old",title="A",createdAt=1000,lastReadAt=9000},{syncId="new",title="Z",createdAt=3000},
+  {syncId="mid",title="M",createdAt=2000},{syncId="undated",title="B"}}
+ local function order(sort)local ids={};for _,b in ipairs(Library.select(list,{sort=sort},{},{},path))do ids[#ids+1]=b.syncId end;return table.concat(ids," ")end
+ assert(order("added")=="new mid old undated",order("added"))
+ assert(order("recent")=="old new mid undated",order("recent"))
 end)
 test("next in series",function()
  local list={{title="Rama",series="Rama",seriesNumber="1"},{title="Rama II",series="Rama",seriesNumber="2"},

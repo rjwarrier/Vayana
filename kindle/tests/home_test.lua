@@ -68,6 +68,16 @@ home.show(full_controller,many,Library)
 book_rows=0
 for _,row in ipairs(made.buttons)do if row[1].text and row[1].text:find("^Book ") then book_rows=book_rows+1 end end
 assert(book_rows==6,"Expected six list rows (130 high) in 800, got "..book_rows)
+-- Desk opens Library with only a filter: it still starts with the books added last, as a grid.
+do
+ local dated={{syncId="a",title="Aaa",format="EPUB",createdAt=1},{syncId="z",title="Zzz",format="EPUB",createdAt=2}}
+ local filtered={bindings={},library_view={filter="all",page=1,query=""},bookPath=function(_,b)return b.syncId end,isDownloaded=function()return false end,
+  currentBinding=function()return nil end,panel_class=FakePage,onReadingResumed=function()end,bookDetails=function()end}
+ home.show(filtered,dated,Library)
+ local first
+ for _,row in ipairs(made.buttons)do local text=row[1].text;if not first and text and (text:find("^Aaa") or text:find("^Zzz")) then first=text:sub(1,3) end end
+ assert(first=="Zzz" and filtered.library_view.sort=="added" and filtered.library_view.layout=="grid",tostring(first))
+end
 -- Page flips and filters redraw from the same screen's memo: downloads are checked once, views sorted once.
 do
  local checks,sorts=0,0

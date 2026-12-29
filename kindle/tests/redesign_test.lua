@@ -499,7 +499,7 @@ local count=0;for id in pairs(page.taps)do if id:match("^book%-")then count=coun
 page.taps["chip-all"]();page=shown[#shown];page.taps["layout-list"]();page=shown[#shown]
 assert(lib.library_view.layout=="list" and page.taps["layout-grid"] and not page.taps["layout-list"])
 checkFits(page,"Library list")
-page.taps["library-sort"]();assert(lib.library_view.sort=="title")
+page.taps["library-sort"]();assert(lib.library_view.sort=="recent")
 page=shown[#shown];page.taps["library-search"]();inputs[#inputs].buttons[1][2].callback()
 assert(lib.library_view.query=="second");page=shown[#shown]
 -- While searching, the field has an ✕ and the dialog a Clear search button: one tap back to everything.

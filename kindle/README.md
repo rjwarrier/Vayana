@@ -154,7 +154,7 @@ Desk and Library follow the new Kindle design: a serif title bar, large covers, 
   - **Read next** card: up to two queued books with covers (tap one for its page) and **See all**. With an empty queue it shows **Browse library**.
   - The sync pill in the header shows **Synced 17:02**, or what is waiting ("2 unsent", "Syncing… 40%"). Tap it for the quick panel. ✕ closes Desk.
 - **Library.**
-  - Search box, sort button (Recent, Title A-Z, Top rated, By series) and a grid/list switch on one row.
+  - Search box, sort button (Last added, Last read, Title A-Z, Top rated, By series) and a grid/list switch on one row.
   - Filter chips: All · count, Reading, Downloaded, Read next, Finished.
   - A grey **Continue** strip with **Resume**. While a Vayana book is open it also has **Resume cloud position** and **Send Kindle position**.
   - Book cards in two columns: cover, title, author, a progress bar and a status line ("Reading · 63%", "Finished ✓", or the format, plus "On Kindle" when downloaded). The list view shows one book per row.
@@ -229,7 +229,7 @@ The tile writes `koreader/settings/vayana-open-library` with the time it was tap
 - **End of a book.** Reaching the end of a Vayana book shows Vayana's prompt in place of KOReader's pop-up: **Mark finished** (KOReader's own status; the finish date uploads with your position), **Next in series**, which marks the book finished first, **Vayana library**, and **More options** for KOReader's own end-of-book pop-up. It appears only when KOReader is set to ask (Settings → Document → End of document action → Ask with popup dialog), as by default.
 - **Light switch in the quick panel.** **Light off** / **Light on** turns the light off, or on at your Reading light level (10 with Don't change).
 - **Daytime hours.** **Reading light → Daytime hours** sets when the light goes off on opening a book, in whole hours; a start after the end spans midnight.
-- **Library tabs and sorting.** New **Read next** (your queue from the Android app, pinned first, unfinished only) and **Finished** tabs. The sort button cycles **Recent first**, **Title A-Z**, **Top rated** (Goodreads rating) and **By series** (each series in reading order, then the rest by title).
+- **Library tabs and sorting.** New **Read next** (your queue from the Android app, pinned first, unfinished only) and **Finished** tabs. The sort button cycles **Recently added** (the order Library opens in), **Recently read** (unread books after those, newest first), **Title A-Z**, **Top rated** (Goodreads rating) and **By series** (each series in reading order, then the rest by title).
 - **Remove finished downloads.** In Vayana settings and Connection: removes the downloaded files of finished books after showing how many and how much space they free. The open book is skipped; reading progress and highlights are kept.
 - **Sharper covers on a book's page.** Opening a book's page fetches a 360 × 540 cover for it in the background and redraws the page. The 40 most recent are kept.
 - **Book page crash safety.** If the page cannot be drawn, it closes and shows the same details in a plain dialog instead of taking KOReader down.
