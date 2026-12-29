@@ -1,6 +1,7 @@
 // Kotlin <-> foliate-js glue. Exposes window.VayanaReader for Android to call via
 // evaluateJavascript, and forwards foliate-js events to Android via the injected
 // `AndroidBridge` @JavascriptInterface (see FoliateBookEngine.kt).
+import './compat.js'
 import './foliate/view.js'
 import { Overlayer } from './foliate/overlayer.js'
 import { collapse as collapseCFI, compare as compareCFI } from './foliate/epubcfi.js'

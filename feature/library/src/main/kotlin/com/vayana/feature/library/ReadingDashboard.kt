@@ -28,7 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
@@ -50,7 +49,7 @@ import com.vayana.core.designsystem.theme.DisplayProfile
 import com.vayana.core.filesystem.ResolvedBooks
 import com.vayana.core.resources.R
 import com.vayana.core.wear.WearSyncRules
-import com.vayana.core.wear.companionConnection
+import com.vayana.core.wear.CompanionLink
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
 import java.time.LocalDate
@@ -76,9 +75,12 @@ class ReadingDashboardViewModel @Inject constructor(
     private val syncScheduler: com.vayana.core.sync.progress.ReadingStateSyncScheduler,
     dispatchers: DispatcherProvider,
     kelviAvailability: com.vayana.core.kelvi.KelviAvailability,
+    companionLink: CompanionLink,
 ) : ViewModel() {
     internal val kelviInstalled = kelviAvailability.installed
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    /** Cold: the composable collects it only while started, so the watch is polled in the foreground only. */
+    val watchConnection = companionLink.connection(WearSyncRules.WATCH)
     val enabled = settings.observe(SettingsRegistry.TodayCardEnabled)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     internal val heroPreferences = combine(
@@ -222,9 +224,7 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
     var showingSessions by rememberSaveable { mutableStateOf(false) }
     val loadedState by viewModel.today.collectAsStateWithLifecycle()
     val state = if (showContinue) loadedState else loadedState.copy(current = null)
-    val context = LocalContext.current.applicationContext
-    val watchConnection = remember(context) { companionConnection(context, WearSyncRules.WATCH) }
-    val watchConnected by watchConnection.collectAsStateWithLifecycle(initialValue = false)
+    val watchConnected by viewModel.watchConnection.collectAsStateWithLifecycle(initialValue = false)
     var optionsExpanded by remember { mutableStateOf(false) }
     val controlSize = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget
     val hasGoal = state.goal > 0

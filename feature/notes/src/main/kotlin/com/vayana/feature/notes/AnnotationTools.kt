@@ -20,9 +20,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.vayana.core.database.model.*
 import com.vayana.core.database.model.Annotation
 import com.vayana.core.database.repository.*
@@ -34,8 +31,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.UUID
 import javax.inject.Inject
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -46,6 +41,7 @@ class AnnotationToolsViewModel @Inject constructor(
     private val settings: SettingsRepository,
     val exporter: AutomaticNotebookExport,
     @param:ApplicationContext private val context: Context,
+    private val photoText: PhotoTextRecognizer,
 ) : ViewModel() {
     val physicalBooks = resolved.all.map { books -> books.filter { it.format == BookFormat.PHYSICAL } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -64,17 +60,7 @@ class AnnotationToolsViewModel @Inject constructor(
         settings.update(SettingsRegistry.NotebookExportFolder, uri?.toString().orEmpty())
         if (uri != null) exporter.export()
     }
-    suspend fun recognize(uri: Uri): String = withContext(Dispatchers.IO) {
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        try {
-            val image = InputImage.fromFilePath(context, uri)
-            suspendCancellableCoroutine { continuation ->
-                recognizer.process(image).addOnSuccessListener { result ->
-                    if (continuation.isActive) continuation.resume(result.text)
-                }.addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWithException(error) }
-            }
-        } finally { recognizer.close() }
-    }
+    suspend fun recognize(uri: Uri): String = withContext(Dispatchers.IO) { photoText.recognize(uri) }
     suspend fun savePhoto(bookId: Long, text: String, page: Int?, chapterTitle: String?) {
         require(text.isNotBlank() && text.length <= 20_000 && (page == null || page > 0))
         require(physicalBooks.value.any { it.id == bookId })

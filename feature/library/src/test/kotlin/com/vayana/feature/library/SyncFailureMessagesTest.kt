@@ -39,6 +39,7 @@ class SyncFailureMessagesTest {
             IOException("timeout") to R.string.sync_error_timeout,
             IOException("Connection reset") to R.string.sync_error_connection_lost,
             IllegalStateException("boom") to R.string.sync_error_failed,
+            javax.crypto.AEADBadTagException("Tag mismatch") to R.string.sync_error_asset_passphrase,
         )
         cases.forEach { (failure, reason) ->
             assertEquals(UiText.Res(reason), failure.syncFailureMessage().syncFailureHeadline(), failure.toString())

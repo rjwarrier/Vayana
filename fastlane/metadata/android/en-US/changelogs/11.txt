@@ -1,0 +1,4 @@
+Fix Gutenberg downloads with outdated catalogue sizes and remove catalogue requests at app launch.
+Support older WebViews with EPUB compatibility helpers and the legacy PDF renderer.
+Keep the reading position steady on rotation and prevent narrow-screen header overlap.
+Report failed cover decryption during sync and disclose Google Images cover searches.

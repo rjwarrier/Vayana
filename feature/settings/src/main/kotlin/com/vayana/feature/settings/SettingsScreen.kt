@@ -159,7 +159,7 @@ fun SettingsRoute(
         pendingCloudDeletions = pendingCloudDeletions,
         readerFontImportState = readerFontImportState,
         manualUpdateCheck = manualUpdateCheck,
-        onCheckUpdatesNow = viewModel::checkForUpdatesNow,
+        onCheckUpdatesNow = if (viewModel.updateChecksAvailable) viewModel::checkForUpdatesNow else null,
         onBack = onBack,
         onOpenLibrary = onOpenLibrary,
         onHelpClick = onHelpClick,
@@ -209,7 +209,8 @@ private fun SettingsScreen(
     pendingCloudDeletions: Int,
     readerFontImportState: ReaderFontImportState,
     manualUpdateCheck: ManualUpdateCheckState,
-    onCheckUpdatesNow: () -> Unit,
+    /** Null when this build doesn't check for updates itself (foss); the update controls are then hidden. */
+    onCheckUpdatesNow: (() -> Unit)?,
     onBack: () -> Unit,
     onOpenLibrary: () -> Unit,
     onHelpClick: () -> Unit,

@@ -191,20 +191,16 @@ class GutenbergClient @Inject constructor(
         val target = File(directory, "pg$id$suffix.epub")
         val part = File(directory, "${target.name}.part")
         // Fetched a moment ago and not yet cleared (the import skipped it, or it's tried again): no need to fetch twice.
-        if (edition.sizeBytes != null && target.length() == edition.sizeBytes) return@withContext target
+        if (target.isFile && target.length() > 0) return@withContext target
         if (target.exists()) target.delete()
-        if (part.length() > MaxBookBytes || edition.sizeBytes?.let { part.length() > it } == true) part.delete()
-        if (edition.sizeBytes != null && part.length() == edition.sizeBytes) {
-            if (!part.renameTo(target)) throw IOException("Could not save the book")
-            return@withContext target
-        }
+        if (part.length() > MaxBookBytes) part.delete()
         val requestedOffset = part.length().takeIf { it > 0L }
         withConnection(edition.url, rangeStart = requestedOffset) { connection ->
-            val resumed = requestedOffset != null && connection.responseCode == HttpURLConnection.HTTP_PARTIAL &&
-                connection.getHeaderField("Content-Range")?.startsWith("bytes $requestedOffset-") == true
-            val start = if (resumed) requestedOffset else 0L
-            val responseBytes = connection.contentLengthLong.takeIf { it > 0 }
-            val total = edition.sizeBytes ?: responseBytes?.let { it + start } ?: -1L
+            val length = GutenbergDownloadLength.fromResponse(requestedOffset, connection.responseCode,
+                connection.contentLengthLong, connection.getHeaderField("Content-Range"))
+            val start = length.start
+            val resumed = start > 0
+            val total = length.total ?: -1L
             if (total > MaxBookBytes) {
                 part.delete()
                 throw IOException("Book is too large")
@@ -231,11 +227,10 @@ class GutenbergClient @Inject constructor(
                     }
                 }
             }
-        }
-        if (edition.sizeBytes != null && part.length() != edition.sizeBytes) {
-            // A short response is useful on retry and remains resumable; an oversized one is corrupt.
-            if (part.length() > edition.sizeBytes) part.delete()
-            throw IOException("Incomplete book download")
+            if (length.total != null && part.length() != length.total) {
+                if (part.length() > length.total) part.delete()
+                throw IOException("Incomplete book download")
+            }
         }
         if (!part.renameTo(target)) throw IOException("Could not save the book")
         target

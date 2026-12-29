@@ -115,7 +115,7 @@ const getVisibleRange = (doc, start, end, mapRect) => {
         if (node.nodeType === 1) {
             const { left, right } = mapRect(node.getBoundingClientRect())
             // no need to check child nodes if it's completely out of view
-            if (right < start || left > end) return FILTER_REJECT
+            if (right <= start || left >= end) return FILTER_REJECT
             // elements must be completely in view to be considered visible
             // because you can't specify offsets for elements
             if (left >= start && right <= end) return FILTER_ACCEPT
@@ -130,7 +130,7 @@ const getVisibleRange = (doc, start, end, mapRect) => {
             range.selectNodeContents(node)
             const { left, right } = mapRect(range.getBoundingClientRect())
             // it's visible if any part of it is in view
-            if (right >= start && left <= end) return FILTER_ACCEPT
+            if (right > start && left < end) return FILTER_ACCEPT
         }
         return FILTER_SKIP
     }
@@ -148,7 +148,7 @@ const getVisibleRange = (doc, start, end, mapRect) => {
         : bisectNode(doc, from, (a, b) => {
             const p = mapRect(getBoundingClientRect(a))
             const q = mapRect(getBoundingClientRect(b))
-            if (p.right < start && q.left > start) return 0
+            if (p.right <= start && q.left > start) return 0
             return q.left > start ? -1 : 1
         })
     const endOffset = to.nodeType === 1 ? 0
@@ -1258,8 +1258,20 @@ export class Paginator extends HTMLElement {
         const range = this.#getVisibleRange()
         this.#lastVisibleRange = range
         // don't set new anchor if relocation was to scroll to anchor
-        if (reason !== 'selection' && reason !== 'navigation' && reason !== 'anchor')
-            this.#anchor = range
+        if (reason !== 'selection' && reason !== 'navigation' && reason !== 'anchor') {
+            // Keep one insertion point across reflow, not a range spanning the old page's lines.
+            // Its trailing rectangles may move to a preceding column during a resize.
+            this.#anchor = range.cloneRange()
+            this.#anchor.collapse(true)
+            // A caret exactly at a line/column break can belong to the previous column.
+            // Anchor inside the first visible glyph rather than on that shared boundary.
+            const node = this.#anchor.startContainer
+            const offset = this.#anchor.startOffset
+            if (node.nodeType === 3 && offset < node.length) {
+                this.#anchor.setStart(node, offset + (node.data.codePointAt(offset) > 0xFFFF ? 2 : 1))
+                this.#anchor.collapse(true)
+            }
+        }
         else this.#justAnchored = true
 
         const index = this.#index

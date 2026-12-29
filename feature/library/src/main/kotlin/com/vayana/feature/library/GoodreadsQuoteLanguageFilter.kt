@@ -1,22 +1,16 @@
 package com.vayana.feature.library
 
-import com.google.mlkit.nl.languageid.LanguageIdentification
-import com.google.mlkit.nl.languageid.LanguageIdentificationOptions
 import com.vayana.core.common.ParsedQuote
 import com.vayana.core.common.quoteMatchKey
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.resume
-import kotlinx.coroutines.suspendCancellableCoroutine
 
-private const val LanguageConfidenceThreshold = 0.5f
-
-private val goodreadsLanguageIdentifier by lazy {
-    LanguageIdentification.getClient(
-        LanguageIdentificationOptions.Builder()
-            .setConfidenceThreshold(LanguageConfidenceThreshold)
-            .build(),
-    )
+/**
+ * Names the language of a quote as a BCP 47 tag (`en`, `ml`), or null/`und` when unsure. The play build asks ML Kit;
+ * the foss build uses [ScriptLanguageIdentifier].
+ */
+fun interface QuoteLanguageIdentifier {
+    suspend fun identify(text: String): String?
 }
 
 /** Languages detected in this exact batch; undetermined quotes are never eligible for import. */
@@ -34,7 +28,7 @@ data class GoodreadsQuoteLanguages(
 internal suspend fun detectGoodreadsQuoteLanguages(
     quotes: List<ParsedQuote>,
     onProgress: (GoodreadsQuoteProgress) -> Unit = {},
-    identifyLanguage: suspend (String) -> String? = ::identifyGoodreadsQuoteLanguage,
+    identifyLanguage: suspend (String) -> String?,
 ): GoodreadsQuoteLanguages {
     val unique = quotes.filter { hasGoodreadsQuoteMinimumLength(it.quoteText) }
         .distinctBy { quoteMatchKey(it.quoteText) }
@@ -50,14 +44,4 @@ internal suspend fun detectGoodreadsQuoteLanguages(
         if (tag != null) grouped.getOrPut(tag) { mutableListOf() }.add(quote)
     }
     return GoodreadsQuoteLanguages(grouped, languages.count { it == null })
-}
-
-private suspend fun identifyGoodreadsQuoteLanguage(text: String): String? = suspendCancellableCoroutine { continuation ->
-    goodreadsLanguageIdentifier.identifyLanguage(text)
-        .addOnSuccessListener { language ->
-            if (continuation.isActive) continuation.resume(language)
-        }
-        .addOnFailureListener {
-            if (continuation.isActive) continuation.resume(null)
-        }
 }

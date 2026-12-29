@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
@@ -1423,7 +1424,8 @@ private fun ReaderScreen(
                 headerGap = headerGap,
             )
             ReaderSessionHeader(
-                modifier = Modifier.align(Alignment.TopStart),
+                modifier = Modifier.align(Alignment.TopStart)
+                    .sizeIn(maxWidth = ((LocalConfiguration.current.screenWidthDp - 48) / 3).coerceAtLeast(1).dp),
                 activeReadingSessionSeconds = activeReadingSessionSeconds,
                 headerGap = headerGap,
             )
@@ -1431,7 +1433,8 @@ private fun ReaderScreen(
 
         if (showReadingInfo && uiState is ReaderUiState.Loaded && settings.readerShowHeaders) {
             ReaderTimeLeftHeader(
-                modifier = Modifier.align(Alignment.TopEnd),
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .sizeIn(maxWidth = ((LocalConfiguration.current.screenWidthDp - 48) / 3).coerceAtLeast(1).dp),
                 locator = uiState.currentLocator,
                 showBookTime = footerShowsBookTime,
                 paceFactor = paceFactor,
@@ -1955,6 +1958,8 @@ private fun ReaderTimeLeftHeader(
     ) {
         Text(
             text = stringResource(labelRes, formatMinutes(minutesLeft)),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
         )

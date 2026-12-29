@@ -61,4 +61,5 @@ include(":dictionary:stardict")
 include(":dictionary:online")
 
 include(":core:wear")
+include(":core:wear-gms")
 include(":wear")

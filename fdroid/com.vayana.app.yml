@@ -1,0 +1,45 @@
+AntiFeatures:
+  NonFreeNet:
+    en-US: Optional Goodreads lookups, Google Images cover searches, and sync through
+      GitHub.
+Categories:
+  - Ebook Reader
+License: GPL-3.0-or-later
+AuthorName: Ranjith Jayadevan
+WebSite: https://ranjithj.in/vayana/
+SourceCode: https://github.com/rjwarrier/Vayana
+IssueTracker: https://github.com/rjwarrier/Vayana/issues
+Changelog: https://github.com/rjwarrier/Vayana/releases
+Donate: https://www.buymeacoffee.com/ranjithj
+
+AutoName: Vayana
+
+RepoType: git
+Repo: https://github.com/rjwarrier/Vayana.git
+
+Builds:
+  - versionName: 0.97.3
+    versionCode: 11
+    commit: v0.97.3
+    subdir: app
+    gradle:
+      - foss
+    rm:
+      - core/wear-gms
+      - wear
+      - app/src/play
+    prebuild:
+      - sed -i -e '/include(":core:wear-gms")/d' -e '/include(":wear")/d' ../settings.gradle.kts
+      - sed -i '/"playImplementation"/d' build.gradle.kts
+      - sed -i -e '/toolchain {/,/}/d' -e '/import org.gradle.jvm.toolchain.JavaLanguageVersion/d'
+        ../build-logic/convention/build.gradle.kts ../build-logic/convention/src/main/kotlin/KotlinJvmConventionPlugin.kt
+      - sed -i '/configure<JavaPluginExtension> {/i\            configure<org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension>
+        { compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        }' ../build-logic/convention/src/main/kotlin/KotlinJvmConventionPlugin.kt
+    gradleprops:
+      - vayana.abiSplits=false
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+CurrentVersion: 0.97.3
+CurrentVersionCode: 11

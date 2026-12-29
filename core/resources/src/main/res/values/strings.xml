@@ -1786,6 +1786,7 @@
     <string name="sync_error_concurrent_save">Another device saved changes while this sync was uploading. Your uploads are safe - sync again to finish.</string>
     <string name="sync_error_request_failed">GitHub request failed</string>
     <string name="sync_error_failed">GitHub sync failed</string>
+    <string name="sync_error_asset_passphrase">Could not unlock a synced book or cover. Check that the sync passphrase matches your other devices; the downloaded file may also be damaged.</string>
     <string name="sync_failure_explained">%1$s\n%2$s</string>
     <string name="sync_failure_details">Details</string>
     <string name="sync_failure_details_hint">GitHub\'s own message, for troubleshooting</string>
