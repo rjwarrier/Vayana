@@ -5,7 +5,6 @@ Vayana builds in two flavors. F-Droid builds **foss**; the GitHub release is **p
 | | play (GitHub release) | foss (F-Droid) |
 |---|---|---|
 | Wear OS watch sync | Google Play services Wearable Data Layer | Not included |
-| Photo highlights | ML Kit text recognition | Tesseract, English model downloaded on first use |
 | Goodreads quote languages | ML Kit language identification | `ScriptLanguageIdentifier` (script, then common words) |
 | Update check | GitHub releases, from About | Off; F-Droid updates the app |
 | Release signing | Required (`verifyReleaseSigning`) | Unsigned; F-Droid signs it |

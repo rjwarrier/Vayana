@@ -1,12 +1,8 @@
 package com.vayana.app.distribution
 
 import android.content.Context
-import android.net.Uri
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.languageid.LanguageIdentificationOptions
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.vayana.core.wear.CompanionLink
 import com.vayana.core.wear.companionConnection
 import com.vayana.feature.library.QuoteLanguageIdentifier
@@ -18,10 +14,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-/** The play build: Google Play services for the watch link, ML Kit for photo text and quote languages. */
+/** The play build: Google Play services for the watch link, ML Kit for quote languages, Tesseract for photo text. */
 @Module
 @InstallIn(SingletonComponent::class)
 object PlayServicesModule {
@@ -30,17 +25,7 @@ object PlayServicesModule {
         CompanionLink { capability -> companionConnection(context, capability) }
 
     @Provides
-    fun photoTextRecognizer(@ApplicationContext context: Context): PhotoTextRecognizer = PhotoTextRecognizer { uri: Uri ->
-        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        try {
-            val image = InputImage.fromFilePath(context, uri)
-            suspendCancellableCoroutine { continuation ->
-                recognizer.process(image).addOnSuccessListener { result ->
-                    if (continuation.isActive) continuation.resume(result.text)
-                }.addOnFailureListener { error -> if (continuation.isActive) continuation.resumeWithException(error) }
-            }
-        } finally { recognizer.close() }
-    }
+    fun photoTextRecognizer(recognizer: TesseractPhotoTextRecognizer): PhotoTextRecognizer = recognizer
 
     @Provides
     @Singleton

@@ -223,7 +223,7 @@ On Windows:
 .\gradlew.bat :app:assembleDebug
 ```
 
-The app builds in two flavors: **play**, the GitHub release, with Wear OS watch sync and ML Kit text recognition
+The app builds in two flavors: **play**, the GitHub release, with Wear OS watch sync and ML Kit language detection
 (both need Google Play services), and **foss**, free software only, which F-Droid builds (see [docs/FDROID.md](docs/FDROID.md)).
 `assembleDebug` builds both; `assemblePlayDebug` or `assembleFossDebug` builds one. The debug APKs are written under
 `app/build/outputs/apk/<flavor>/debug/`.

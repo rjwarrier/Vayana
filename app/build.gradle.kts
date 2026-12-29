@@ -39,9 +39,9 @@ android {
         versionName = "0.97.4"
     }
 
-    // play: the GitHub release, with the parts that need Google Play services (Wear OS watch sync; ML Kit for photo
-    // highlights and Goodreads quote languages) and its own check for new GitHub releases.
-    // foss: free software only, for F-Droid: Tesseract reads photos, a script/common-word guess names quote languages,
+    // play: the GitHub release, with the parts that need Google Play services (Wear OS watch sync; ML Kit for
+    // Goodreads quote languages) and its own check for new GitHub releases.
+    // foss: free software only, for F-Droid: a script/common-word guess names quote languages,
     // no watch sync, and no update check (the store updates it). Same application ID, so either replaces the other
     // when signed with the same key.
     flavorDimensions += "distribution"
@@ -160,11 +160,9 @@ tasks.configureEach {
 dependencies {
     implementation(project(":core:wear"))
     "playImplementation"(project(":core:wear-gms"))
-    "playImplementation"(libs.mlkit.text.recognition)
     "playImplementation"(libs.mlkit.language.id)
-    "fossImplementation"(project(":format:ocr"))
-    // The debug-only adb trigger for text recognition (OcrSpikeReceiver); the feature itself comes in with the reader.
-    debugImplementation(project(":format:ocr"))
+    // Photo highlights, and the debug-only adb trigger for text recognition (OcrSpikeReceiver).
+    implementation(project(":format:ocr"))
     testImplementation(kotlin("test"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:resources"))
