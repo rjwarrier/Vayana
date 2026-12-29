@@ -15,6 +15,8 @@ export const isLetterKey = (event: KeyboardEvent) => /^[tsf/bhn1-4]$/i.test(even
 
 export function actionOf(event: KeyboardEvent): ReaderAction | null {
   if (event.altKey || event.isComposing) return null
+  // The keyboards of an iPad have no Escape.
+  if (event.metaKey && event.key === '.') return 'close'
   if (event.ctrlKey || event.metaKey) return event.key.toLowerCase() === 'f' && !event.shiftKey ? 'search' : null
   if (event.key === ' ') return event.shiftKey ? 'previous' : 'next'
   // Shift with an arrow key selects text.

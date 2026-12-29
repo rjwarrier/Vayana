@@ -139,7 +139,17 @@ export function toBook(record: JsonRecord): Book {
   }
 }
 
-function toNote(record: JsonRecord): Note {
+/** Makes something of each record only once. Records are never changed, only replaced, and what is made of them is not changed either. */
+function once<T extends object>(make: (record: JsonRecord) => T): (record: JsonRecord) => T {
+  const made = new WeakMap<JsonRecord, T>()
+  return record => {
+    let one = made.get(record)
+    if (!one) made.set(record, one = make(record))
+    return one
+  }
+}
+
+const toNote = once((record: JsonRecord): Note => {
   const type = words(record.type) as NoteType
   const color = words(record.colorKey)
   const locator = words(record.locator)
@@ -158,7 +168,19 @@ function toNote(record: JsonRecord): Note {
     updatedAt: count(record.updatedAt),
     popular: type === 'UNDERLINE' && color === 'popular' && /^(goodreads-)?quote:/.test(locator),
   }
-}
+})
+
+const toSession = once((record: JsonRecord): ReadingSession => ({
+  id: words(record.syncId),
+  bookId: words(record.bookSyncId),
+  startedAt: count(record.startedAt),
+  endedAt: count(record.endedAt),
+  seconds: count(record.durationSeconds),
+  listened: count(record.listenedSeconds),
+  device: words(record.deviceName),
+  ...typeof record.activeIntervals === 'string' && { intervals: record.activeIntervals },
+  ...typeof record.startPage === 'number' && typeof record.endPage === 'number' && { startPage: record.startPage, endPage: record.endPage },
+}))
 
 // ---- Details the user can change ----
 
@@ -228,17 +250,7 @@ export function viewLibrary({ snapshot, settings }: Pick<Library, 'snapshot' | '
       books: (members.get(words(record.syncId)) ?? []).flatMap(member => byId.get(words(member.bookSyncId)) ?? []),
     })).sort((a, b) => compare(a.name.toLowerCase(), b.name.toLowerCase())),
     notes,
-    sessions: snapshot.readingSessions.map(record => ({
-      id: words(record.syncId),
-      bookId: words(record.bookSyncId),
-      startedAt: count(record.startedAt),
-      endedAt: count(record.endedAt),
-      seconds: count(record.durationSeconds),
-      listened: count(record.listenedSeconds),
-      device: words(record.deviceName),
-      ...typeof record.activeIntervals === 'string' && { intervals: record.activeIntervals },
-      ...typeof record.startPage === 'number' && typeof record.endPage === 'number' && { startPage: record.startPage, endPage: record.endPage },
-    })),
+    sessions: snapshot.readingSessions.map(toSession),
     cards: toCards(snapshot.vocabularyCards),
     lookups: toLookups(snapshot.wordLookupCounters, snapshot.tombstones),
     deleted: snapshot.books.filter(record => record.isDeleted === true && words(record.syncId) && !purged.has(`purge:${words(record.syncId)}`))

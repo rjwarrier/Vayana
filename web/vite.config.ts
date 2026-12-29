@@ -56,12 +56,15 @@ const serviceWorker: Plugin = {
         .filter(path => !path.startsWith('dictionary/')).sort()
       const built = Object.keys(bundle).filter(path => !HostFiles.includes(path)).sort()
       const script = readFileSync('src/sw.js', 'utf8')
-      const hash = createHash('sha256').update(script)
+      const sha256 = (content: string | Uint8Array) => createHash('sha256').update(content).digest('hex')
+      const hashes: Record<string, string> = {}
       for (const path of built) {
         const file = bundle[path]!
-        hash.update(path).update(file.type === 'chunk' ? file.code : file.source)
+        hashes[path] = sha256(file.type === 'chunk' ? file.code : file.source)
       }
-      for (const path of shared) hash.update(path).update(readFileSync(`public/${path}`))
+      for (const path of shared) hashes[path] = sha256(readFileSync(`public/${path}`))
+      const version = sha256(script + JSON.stringify([hashes, securityHeaders])).slice(0, 16)
+      if (hashes['index.html']) hashes['./'] = hashes['index.html']
       const isPdf = (path: string) => /(^|\/)pdf/.test(path)
       const list = (paths: string[]) => JSON.stringify(paths)
       this.emitFile({
@@ -69,7 +72,9 @@ const serviceWorker: Plugin = {
         // The app is asked for as the folder it is in.
         source: `const Files = ${list(['./', ...built, ...shared.filter(path => !isPdf(path))])}
 const PdfFiles = ${list(shared.filter(isPdf))}
-const Version = '${hash.digest('hex').slice(0, 16)}'
+const Hashes = ${JSON.stringify(hashes)}
+const Policy = ${JSON.stringify(securityHeaders)}
+const Version = '${version}'
 ${script}`,
       })
     },

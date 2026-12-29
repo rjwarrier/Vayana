@@ -33,6 +33,12 @@ export interface Waiting { id: string; change: Change }
 /** A change to one field of a book. */
 export type Edit = Extract<Change, { kind: 'detail' }>
 const MaxEdits = 500
+/** The pages of each chapter of a book, as the engine counted them for one layout. */
+export interface CountedLayout { layout: string; counts: unknown[] }
+/** Counts of another build of the app or browser, by [stamp], are not used: either can lay a book out differently. */
+interface CountedBook { book: string; stamp: string; layouts: CountedLayout[] }
+const MostCountedBooks = 50
+const MostLayouts = 4
 export interface SavedLibrary extends SavedHead { manifest: string; documents: Map<string, string> }
 
 const result = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
@@ -227,6 +233,22 @@ export class Store {
     await this.write(repository, [], async store => {
       const edits: Edit[] = await result(store('meta').get('edits')) ?? []
       store('meta').put(edits.filter(edit => !keys.has(`${keyOf(edit)} ${edit.at}`)), 'edits')
+    })
+  }
+
+  async pageCounts(book: string, stamp: string): Promise<CountedLayout[]> {
+    const all = await this.run(['meta'], 'readonly', async store => await result<CountedBook[] | undefined>(store('meta').get('pageCounts')) ?? [])
+    return all.find(one => one.book === book && one.stamp === stamp)?.layouts ?? []
+  }
+
+  /** The books and layouts used last are kept. */
+  async putPageCounts(repository: string, book: string, stamp: string, counted: CountedLayout): Promise<void> {
+    await this.write(repository, [], async store => {
+      const all = await result<CountedBook[] | undefined>(store('meta').get('pageCounts')) ?? []
+      const old = all.find(one => one.book === book && one.stamp === stamp)?.layouts ?? []
+      const layouts = [counted, ...old.filter(({ layout }) => layout !== counted.layout)].slice(0, MostLayouts)
+      const others = all.filter(one => one.book !== book && one.stamp === stamp)
+      store('meta').put([{ book, stamp, layouts }, ...others].slice(0, MostCountedBooks), 'pageCounts')
     })
   }
 

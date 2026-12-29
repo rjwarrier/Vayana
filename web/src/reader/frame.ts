@@ -1,4 +1,5 @@
 // Runs inside reader.html. The bridge must exist before the engine is loaded: bridge.js reports `ready` on import.
+import { isAppleTouch } from '../device.ts'
 import { builtInFaces } from './faces.ts'
 import { createInput } from './input.ts'
 import { supplyPageColors } from './recolor.ts'
@@ -28,5 +29,8 @@ window.fetch = async (input, init) => {
   const json = await window.recognized?.page(Number(page)) ?? null
   return new Response(json, { status: json === null ? 404 : 200 })
 }
+// An iPad or iPhone closes a page that takes too much memory, without a word. There one page is drawn ahead instead of
+// three, also on the screen of an iPad Pro, and a page zoomed far in is a little less sharp.
+if (isAppleTouch) window.VayanaPdfLimits = { canvasPixels: 8_000_000, aheadPixels: 6_000_000, pagesAhead: 1 }
 const engine = `${import.meta.env.BASE_URL}engine/bridge.js`
 await import(/* @vite-ignore */ engine)

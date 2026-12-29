@@ -5,8 +5,10 @@ import { sends } from '../flags.ts'
 import { lock, resume, type Session } from '../sync/connection.ts'
 import { Here, localSession } from '../sync/local.ts'
 import { onLanguage, startLanguage } from '../language.ts'
+import { canBadge } from '../badge.ts'
 import { startOffline } from '../offline.ts'
 import type { Library } from '../sync/library.ts'
+import { startLaunchScreens } from '../launch.ts'
 import { text } from '../text.ts'
 import { applyTheme, readTheme } from '../theme.ts'
 import { ConnectScreen, suggestedName, UnlockScreen, WelcomeScreen } from './connect.tsx'
@@ -64,6 +66,7 @@ function App({ api }: { api?: string }) {
   async function disconnect() {
     await store.current!.wipe()
     localStorage.clear()
+    if (canBadge) void navigator.clearAppBadge().catch(() => undefined)
     readTheme()
     void readFontsAgain(store.current!)
     history.replaceState(null, '', location.pathname + location.search)
@@ -115,5 +118,6 @@ function App({ api }: { api?: string }) {
 
 export function start(root: HTMLElement, api?: string): void {
   applyTheme()
+  startLaunchScreens()
   void startLanguage().then(() => render(<App api={api} />, root))
 }

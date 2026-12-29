@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { Note } from '../library/books.ts'
 import type { ReaderEvents } from '../reader/engine.ts'
 import { readingPresets, type Preset } from '../library/plans.ts'
+import { isAppleTouch } from '../device.ts'
 import { sends } from '../flags.ts'
 import { Families, ownFamily, ownFont, mostBeside, pageColors, Ranges, readerSettings, sideMargins, Themes, type BuiltInFont, type ReaderSettings } from '../reader/style.ts'
 import type { JsonRecord } from '../sync/snapshot.ts'
@@ -468,6 +469,7 @@ export function Style({ settings, fixed, forBook, changed, presets, page, change
       {sends.has('annotation') && flag('autoMark', names.autoMark, names.autoMarkHint)}
       {flag('personalPace', names.personalPace, names.personalPaceHint)}
       {'wakeLock' in navigator && flag('keepAwake', names.keepAwake, names.keepAwakeHint)}
+      {sends.has('annotation') && isAppleTouch && flag('pencil', names.pencil, names.pencilHint)}
       {flag('letterKeys', names.letterKeys, names.letterKeysHint)}
       {changed && <button type="button" class="quiet" onClick={() => change(null)}>{names.reset}</button>}
     </div>

@@ -95,3 +95,22 @@ test('a snapshot from before slices is read from the index itself', () => {
   const snapshot = assembleSnapshot(manifest, new Map())
   assert.deepEqual([snapshot.books.length, snapshot.shelves.length, snapshot.tombstones.length], [1, 1, 0])
 })
+
+test('a library with changes reads the same whether or not the unchanged lists were read before', () => {
+  const manifest = parseManifest(manifestText)
+  const parts = parseParts(manifest, slices)
+  const before = assembleSnapshot(manifest, parts)
+  const again = assembleSnapshot(manifest, parts)
+  assert.deepEqual(again, before)
+  assert.equal(again.annotations, before.annotations, 'unchanged lists are not made again')
+
+  const session = before.readingSessions[0]!
+  const tombstones = [...(parts.get('tombstones')?.tombstones as JsonRecord[] | undefined ?? []), { entityType: 'reading_session', syncId: session.syncId, deletedAt: 9e12 }]
+  const annotations = [...parts.get('annotations')!.annotations as JsonRecord[], { syncId: 'new-note', bookSyncId: 'reading' }]
+  const changed = new Map(parts).set('tombstones', { ...parts.get('tombstones'), tombstones }).set('annotations', { annotations })
+  const after = assembleSnapshot(manifest, changed)
+  assert.deepEqual(after, assembleSnapshot(manifest, structuredClone(changed)))
+  assert.equal(after.readingSessions.length, before.readingSessions.length - 1)
+  assert.equal(after.annotations.length, before.annotations.length + 1)
+  assert.deepEqual(assembleSnapshot(manifest, parts), before)
+})

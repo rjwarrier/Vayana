@@ -45,6 +45,8 @@ export interface ReaderSettings {
   /** Only for this browser: phones show one column anyway. */
   oneColumn: boolean
   letterKeys: boolean
+  /** Drawing over words with a pencil highlights them. */
+  pencil: boolean
   /** Above and below the text, in pixels. The small signs of the reader lie there. */
   top: number
   bottom: number
@@ -110,6 +112,7 @@ const Known: { [K in keyof ReaderSettings]: [key: string | null, read: (value: u
   fitWidth: ['reader.pdf_fit_width', flag(false)],
   oneColumn: [null, flag(false)],
   letterKeys: [null, flag(true)],
+  pencil: [null, flag(true)],
   top: ['reader.top_margin_dp', within(Ranges.top, 48)],
   bottom: ['reader.bottom_margin_dp', within(Ranges.bottom, 48)],
   linked: ['reader.link_vertical_margins', flag(true)],

@@ -24,7 +24,7 @@ export interface ReaderEvents {
   storyEnd: unknown
   fontSizeStep: { direction: number }
   /** From frame.ts, not from the engine. */
-  action: ReaderAction | { letter: ReaderAction } | { edge: 'left' | 'right' }
+  action: ReaderAction | { letter: ReaderAction } | { pencil: 'draws' | 'lifted' } | { edge: 'left' | 'right' }
   externalLink: { href: string }
   /** Answers a call that was made with a [requestId]. */
   reply: { requestId: number } & Record<string, unknown>
@@ -88,5 +88,11 @@ export interface RecognizedPages {
 }
 
 declare global {
-  interface Window { VayanaReader: VayanaReader; AndroidBridge: AndroidBridge; recognized?: RecognizedPages }
+  interface Window {
+    VayanaReader: VayanaReader; AndroidBridge: AndroidBridge; recognized?: RecognizedPages
+    /** Whether drawing over words with a pencil highlights them. */
+    pencil?: boolean
+    /** Read by pdf.js of the engine when it is loaded. */
+    VayanaPdfLimits?: { canvasPixels: number; aheadPixels: number; pagesAhead: number }
+  }
 }

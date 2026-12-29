@@ -1,6 +1,8 @@
 /** The app once it is unlocked: the pages of the library, and keeping it up to date. */
 import type { ComponentChildren, TargetedSubmitEvent } from 'preact'
 import { useContext, useEffect, useMemo, useState } from 'preact/hooks'
+import { badgeOn, canBadge, setBadge, useBadge } from '../badge.ts'
+import { canGoHome } from '../device.ts'
 import { sends } from '../flags.ts'
 import { allNotes, canOpen, everything, viewLibrary, type Note, type Selection } from '../library/books.ts'
 import { Covers } from '../library/covers.ts'
@@ -176,6 +178,7 @@ export function LibraryScreen({ store, session, api, library: first, watched, on
   const sync = useSync(store, session, first, watched)
   const { library, busy, problem } = sync
   const view = useMemo(() => library && viewLibrary(library), [library])
+  useBadge(view?.cards)
   const covers = useMemo(() => new Covers(store, session), [store, session])
   if (library) covers.commit = library.commit
   useEffect(() => () => covers.close(), [covers])
@@ -240,6 +243,7 @@ export function LibraryScreen({ store, session, api, library: first, watched, on
       {onUpdate && (
         <p class="note" role="status">{text.update.ready} <button type="button" class="quiet" onClick={onUpdate}>{text.update.use}</button></p>
       )}
+      {canGoHome && view && path === '/' && <GoHome sync={sync} />}
       {offline && view ? <p class="note" role="status">{text.offline}</p> : <Problem error={problem} />}
       {problem instanceof GitHubError && ['token', 'read-only'].includes(problem.reason) && !path.startsWith('/settings') &&
         <p><a href="#/settings/connection">{text.token.replace}</a></p>}
@@ -328,6 +332,28 @@ export function LibraryScreen({ store, session, api, library: first, watched, on
       {syncing}
       {undo}
     </LibraryContext.Provider>
+  )
+}
+
+const HomeKey = 'vayana.home-hint'
+/** On an iPad or iPhone, in Safari. An app on the Home Screen has a storage of its own there, which has to be said. */
+function GoHome({ sync }: { sync: Sync }) {
+  const words = text.install
+  const [shown, setShown] = useState(() => localStorage.getItem(HomeKey) !== 'off')
+  if (!shown) return null
+  return (
+    <section class="panel go-home" aria-labelledby="go-home">
+      <h2 id="go-home">{words.title}</h2>
+      <p>{words.body}</p>
+      <p>{sync.local ? words.local : sync.waiting ? words.waiting : words.synced}</p>
+      <div class="actions">
+        {sync.local && <a class="button" href="#/settings/connection">{text.local.setUp}</a>}
+        <button type="button" class="quiet" onClick={() => {
+          localStorage.setItem(HomeKey, 'off')
+          setShown(false)
+        }}>{words.dismiss}</button>
+      </div>
+    </section>
   )
 }
 
@@ -509,6 +535,24 @@ function Theme() {
         ))}
       </div>
       <p class="hint">{words.iconInstalled}</p>
+      {canBadge && sends.has('word') && <Badge />}
+    </>
+  )
+}
+
+function Badge() {
+  const words = text.theme
+  const [on, setOn] = useState(badgeOn)
+  const [refused, setRefused] = useState(false)
+  return (
+    <>
+      <label class="switch"><span>{words.badge}<small>{words.badgeHint}</small></span>
+        <input type="checkbox" role="switch" checked={on} onChange={async () => {
+          const done = await setBadge(!on).catch(() => false)
+          setRefused(!done)
+          setOn(badgeOn())
+        }} /></label>
+      <Status>{refused && words.badgeRefused}</Status>
     </>
   )
 }

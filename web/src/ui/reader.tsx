@@ -21,7 +21,7 @@ import type { Session } from '../sync/connection.ts'
 import type { Change } from '../sync/draft.ts'
 import type { Library } from '../sync/library.ts'
 import { readingPresets } from '../library/plans.ts'
-import { useDark, useTheme } from '../theme.ts'
+import { colorBars, useDark, useTheme } from '../theme.ts'
 import { text } from '../text.ts'
 import { useLibrary } from './books.tsx'
 import { Lookup } from './lookup.tsx'
@@ -35,7 +35,12 @@ import { bookLink, goBack, passageInAddress } from './router.ts'
 import { quoteCard, ShareCard } from './share.tsx'
 import type { Sync } from './sync.ts'
 
+declare const __VERSION__: string
+declare const __COMMIT__: string
+
 const words = text.reader
+/** The builds of the app and the browser: another one can lay a book out differently. */
+const CountStamp = `${__VERSION__} ${__COMMIT__} ${navigator.userAgent}`
 /** What was chosen for single books, by their id. */
 const BooksKey = 'vayana.reader.books'
 /** What a book can have of its own on Android. */
@@ -45,6 +50,10 @@ const OfBook = ['fontSize', 'lineHeight', 'font', 'margin', 'left', 'right', 'ro
 /** How long the signs stay after a tap. */
 const SignsShown = 7_000
 const VoiceKey = 'vayana.voice'
+/** Which list is beside the book. */
+const SideKey = 'vayana.reader.side'
+/** How long the engine may take to say what a pencil went over. */
+const PencilWait = 1_500
 const Tick = 5_000
 /** A place and a session that end this close together come from the same device. */
 const SameSitting = 10 * 60_000
@@ -128,6 +137,10 @@ export function ReaderScreen({ book, store, session, library, sync }: {
   const [corrections, setCorrections] = useState(() => savedCorrections(book.id))
   const pace = useRef(savedPace())
   const tracker = useRef(new PaceTracker())
+  /** While a pencil draws, and until the words under it are known. */
+  const pencil = useRef<'off' | 'draws' | 'lifted'>('off')
+  const drawnOver = useRef<Passage | null>(null)
+  const [side, setSide] = useState(() => localStorage.getItem(SideKey) === 'contents' ? 'contents' : 'notes')
   /** Said once by the engine, and asked once nothing else is open. */
   const [ended, setEnded] = useState(false)
   const [wasFinished] = useState(() => statusOf(book, view.finishedFrom) === 'finished')
@@ -338,16 +351,29 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     })
     reader.on('action', action => {
       if (typeof action === 'string') actNow.current(action)
-      else if ('edge' in action) {
+      else if ('pencil' in action) {
+        pencil.current = action.pencil
+        if (action.pencil === 'draws') drawnOver.current = null
+        else if (drawnOver.current) markDrawn(drawnOver.current)
+        else setTimeout(() => { if (pencil.current === 'lifted') pencil.current = 'off' }, PencilWait)
+      } else if ('edge' in action) {
         if (latest.current.settings.taps === 'THREE_ZONE') actNow.current(action.edge)
       } else if (latest.current.settings.letterKeys) actNow.current(action.letter)
     })
+    function markDrawn(passage: Passage) {
+      pencil.current = 'off'
+      drawnOver.current = null
+      if (canMark) void markNow.current('HIGHLIGHT', color.current, passage)
+      else setPassage(passage)
+    }
     reader.on('annotationTapped', ({ annotationId }) => {
       const note = latest.current.notes.find(({ id }) => id === annotationId)
       if (note) setSheet({ kind: 'note', id: note.id })
     })
     reader.on('selection', selected => {
       const passage = selected?.cfi ? selected : null
+      if (pencil.current === 'draws') return void (drawnOver.current = passage)
+      if (pencil.current === 'lifted' && passage) return markDrawn(passage)
       setPassage(passage)
       if (!passage) autoMarked.current = null
       // A single word is there to be looked up, as on Android.
@@ -365,6 +391,10 @@ export function ReaderScreen({ book, store, session, library, sync }: {
       if (message.startsWith('Search')) setSearch(({ query }) => ({ query, busy: false, results: null, failed: true }))
     })
     reader.on('fontSizeStep', ({ direction }) => change({ fontSize: latest.current.settings.fontSize + Ranges.fontSize.step * direction }))
+    reader.on('pageCounts', ({ book: counted, layout, counts }) => {
+      // The address of a font of the user's own is new each time, so such a layout would never be found again.
+      if (!layout.includes('blob:')) void store.putPageCounts(session.github.id, counted, CountStamp, { layout, counts }).catch(() => undefined)
+    })
     reader.on('pdfPasswordRequired', ({ incorrect }) => setSheet({ kind: 'password', incorrect }))
 
     /** A scanned page can be read before its words are here. They are laid over it as soon as they are. */
@@ -376,10 +406,12 @@ export function ReaderScreen({ book, store, session, library, sync }: {
       reader.mark(latest.current.marks)
     }
     async function open() {
-      const [file, fonts] = await Promise.all([bookFile(store, session, book, library.commit), ownFonts(store)])
+      const [file, fonts, layouts] = await Promise.all([
+        bookFile(store, session, book, library.commit), ownFonts(store), store.pageCounts(book.fileHash, CountStamp).catch(() => []),
+      ])
       if (gone) return
       const isPdf = file.type === 'application/pdf'
-      const result = await reader.open(file, null, null, isPdf ? { key: book.fileHash, page: async index => await recognized?.(index) ?? null } : undefined).catch(() => { throw new Error(words.broken) })
+      const result = await reader.open(file, null, book.fileHash ? { book: book.fileHash, layouts } : null, isPdf ? { key: book.fileHash, page: async index => await recognized?.(index) ?? null } : undefined).catch(() => { throw new Error(words.broken) })
       if (gone) return
       const { settings, colors, slide, marks } = latest.current
       // Double clicks zoom a PDF page. In other books they select a word, which the browser does by itself.
@@ -459,8 +491,13 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     if (opened) host.current?.mark(marks)
   }, [opened, marks])
 
+  useEffect(() => {
+    colorBars(colors.background)
+    return () => colorBars(null)
+  }, [colors.background])
+
   const beside = Boolean(opened) && wide && settings.notesOpen
-  const listed = beside || sheet?.kind === 'notes' || sheet?.kind === 'bookmarks'
+  const listed = beside && side === 'notes' || sheet?.kind === 'notes' || sheet?.kind === 'bookmarks'
   useEffect(() => {
     if (!listed || opened!.fixedLayout) return
     void host.current?.lost(notes.filter(({ popular }) => !popular)).then(setLost)
@@ -631,7 +668,20 @@ export function ReaderScreen({ book, store, session, library, sync }: {
         </>
       )}
       </div>
-      {beside && <aside aria-label={words.notes}><h2>{words.notes}</h2>{showNotes(false)}</aside>}
+      {beside && (
+        <aside aria-label={side === 'notes' ? words.notes : words.contents}>
+          <div class="tabs chips" role="group" aria-label={words.besideBook}>
+            {(['notes', 'contents'] as const).map(name => (
+              <button key={name} type="button" class="quiet small" aria-pressed={side === name} onClick={() => {
+                localStorage.setItem(SideKey, name)
+                setSide(name)
+              }}>{words[name]}</button>
+            ))}
+          </div>
+          {side === 'notes' ? showNotes(false) : opened!.toc.length
+            ? <Contents entries={opened!.toc} here={place?.tocHref ?? null} pages={tocPages.current} go={go} beside /> : <p>{words.noContents}</p>}
+        </aside>
+      )}
       {panel && (
         <Tools panel={panel} title={book.title || text.book.untitled} bookmarked={Boolean(bookmark)} onPanel={openTools} onLeave={leave} onClose={close}
           onBookmark={canMark ? toggleBookmark : null} onReturn={origin ? () => {
@@ -758,16 +808,22 @@ function NewNote({ passage, onSave }: { passage: Passage; onSave: (note: string)
   )
 }
 
-function Contents({ entries, here, pages, go }: { entries: TocEntry[]; here: string | null; pages: Record<string, number>; go: (href: string) => void }) {
+function Contents({ entries, here, pages, go, beside = false }: {
+  entries: TocEntry[]; here: string | null; pages: Record<string, number>; go: (href: string) => void; /** It then follows the reading, and leaves the keys to the book. */ beside?: boolean
+}) {
   const list = useRef<HTMLUListElement>(null)
-  useLayoutEffect(() => list.current!.querySelector<HTMLElement>('[aria-current]')?.focus(), [])
+  useLayoutEffect(() => {
+    const current = list.current!.querySelector<HTMLElement>('[aria-current]')
+    if (beside) current?.scrollIntoView({ block: 'nearest' })
+    else current?.focus()
+  }, [beside && here])
   return (
     <ul class="toc" ref={list}>
       {entries.map((entry, index) => (
         <li key={index}>
           <button type="button" aria-current={entry.href === here ? 'true' : undefined} disabled={!entry.href}
             onClick={() => go(entry.href)}><span>{entry.label}</span>{pages[entry.href] && <span class="hint">{pages[entry.href]}</span>}</button>
-          {entry.children.length > 0 && <Contents entries={entry.children} here={here} pages={pages} go={go} />}
+          {entry.children.length > 0 && <Contents entries={entry.children} here={here} pages={pages} go={go} beside={beside} />}
         </li>
       ))}
     </ul>

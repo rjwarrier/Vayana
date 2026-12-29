@@ -192,3 +192,24 @@ test('storage made by the first version is kept when covers are added to it', as
     return [await store.document('path'), (await store.cover('cover'))?.length]
   })).toEqual(['kept', 2])
 })
+
+test('page counts are kept for the books and layouts used last, and for this build only', async ({ context }) => {
+  const page = await tab(context)
+  expect(await page.evaluate(async () => {
+    const store = window.harness.store!
+    const repository = 'reader/library@main'
+    await store.useRepository(repository)
+    const put = (book: string, layout: string, stamp = 'now') => store.putPageCounts(repository, book, stamp, { layout, counts: [[0, 3]] })
+    const layouts = async (book: string, stamp = 'now') => (await store.pageCounts(book, stamp)).map(({ layout }) => layout)
+    for (const layout of ['a', 'b', 'c', 'd', 'a', 'e']) await put('one', layout)
+    const kept = await layouts('one')
+    const other = await layouts('one', 'later')
+    for (let index = 0; index < 50; index++) await put(`book ${index}`, 'a')
+    const crowded = [await layouts('one'), await layouts('book 0')]
+    await put('new', 'a', 'later')
+    const updated = await layouts('book 49')
+    const refused = await store.putPageCounts('another', 'one', 'now', { layout: 'a', counts: [] }).then(() => false, () => true)
+    await store.useRepository('another')
+    return [kept, other, ...crowded, updated, refused, await layouts('new', 'later')]
+  })).toEqual([['e', 'a', 'd', 'c'], [], [], ['a'], [], true, []])
+})

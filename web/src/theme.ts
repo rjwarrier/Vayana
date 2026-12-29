@@ -122,6 +122,14 @@ export function readTheme(): void {
 }
 calm.addEventListener('change', readTheme)
 
+export function onTheme(listener: () => void): void { listeners.add(listener) }
+/** While a book is open the bar of the system goes with its page. Null: as the app itself again. */
+export function colorBars(color: string | null): void {
+  document.body.style.background = color ?? ''
+  if (!color) return applyTheme()
+  for (const bar of document.querySelectorAll<HTMLMetaElement>('meta[name=theme-color]')) bar.content = color
+}
+
 /** What is chosen, on every part of the page that shows it. */
 const chosenNow = () => [appTheme(), appColor(), appIcon(), appMotion(), appFont(), textSize(), menuLabels(), dateStyle()] as const
 export function useTheme() {

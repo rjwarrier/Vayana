@@ -1,3 +1,4 @@
+import { isAppleTouch } from '../device.ts'
 import type { Chunk, SpokenBook } from './aloud.ts'
 import type { OwnFamily } from '../fonts.ts'
 import type { EngineAnnotation, ReaderEventName, ReaderEvents, RecognizedPages, VayanaReader } from './engine.ts'
@@ -79,6 +80,7 @@ export class ReaderHost {
     engine.applyStyle(bookCss(settings, colors, own), settings.margin, settings.top, settings.bottom,
       settings.left === null || settings.right === null ? undefined : [settings.left, settings.right])
     engine.setBionicReading(settings.bionic)
+    this.frame.contentWindow!.pencil = isAppleTouch && settings.pencil
     engine.setPageTurnAnimation(slide)
     engine.setPageColors(colors.background, colors.ink)
     engine.setPdfLayout({ cropMargins: settings.cropMargins, fitWidth: settings.fitWidth, darken: settings.bold, rotationDegrees: settings.rotation })

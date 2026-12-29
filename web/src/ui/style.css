@@ -1,5 +1,10 @@
 /* The colours of the Android app's light and dark schemes (core/designsystem Palette.kt). */
 :root { color-scheme: light dark; }
+/* What the bars, the notch and the home indicator of an iPad or iPhone lie over. Nothing elsewhere. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px); --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px);
+}
 :root, [data-color=teal] {
   --page: light-dark(#f4fbf8, #0e1513);
   --ink: light-dark(#161d1b, #dde4e1);
@@ -102,7 +107,9 @@ button[data-font] { font-family: var(--font); }
 [data-size=small] { font-size: 90%; }
 [data-size=large] { font-size: 112.5%; }
 [data-size=larger] { font-size: 125%; }
-body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.5 var(--font); }
+body { margin: 0; padding: var(--safe-top) var(--safe-right) 0 var(--safe-left); background: var(--page); color: var(--ink); font: 1rem/1.5 var(--font); }
+/* A plain ground behind the clock and battery, so that nothing scrolls through under them. */
+body::before { content: ''; position: fixed; inset: 0 0 auto; z-index: 5; height: var(--safe-top); background: inherit; pointer-events: none; }
 main { min-width: 0; max-width: 34rem; margin-inline: auto; padding: clamp(1.5rem, 6vh, 4rem) 1.25rem 3rem; }
 h1 { margin: 1rem 0 .5rem; font-size: 1.875rem; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
 h1:focus { outline: none; }
@@ -209,10 +216,11 @@ ul { margin: 1rem 0 0; padding: 0; list-style: none; }
 /* As in the app: a rail at the side, or on a phone four of its screens in a bar where a thumb reaches them. */
 .app.with-rail { padding-inline-start: 6rem; }
 nav {
-  position: fixed; inset: auto 0 0; z-index: 3; display: flex; padding: 0 .25rem env(safe-area-inset-bottom); background: var(--panel);
+  position: fixed; inset: auto 0 0; z-index: 3; display: flex; padding: 0 calc(.25rem + var(--safe-right)) var(--safe-bottom) calc(.25rem + var(--safe-left)); background: var(--panel);
 }
 .with-rail nav {
-  inset: 0 auto 0 0; flex-direction: column; gap: .5rem; width: 6rem; overflow: auto; padding: .75rem .25rem;
+  inset: 0 auto 0 0; flex-direction: column; gap: .5rem; width: calc(6rem + var(--safe-left)); overflow: auto;
+  padding: calc(.75rem + var(--safe-top)) .25rem calc(.75rem + var(--safe-bottom)) calc(.25rem + var(--safe-left));
   border-inline-end: 1px solid color-mix(in srgb, var(--line) 35%, transparent); background: var(--page);
 }
 nav a {
@@ -248,12 +256,12 @@ nav a[aria-current] .pill { background: var(--chosen); color: var(--on-chosen); 
 @keyframes turn { to { transform: rotate(1turn); } }
 main.wide, .pane { container-type: inline-size; }
 /* Two pages beside each other, each with its own place. */
-main.full { display: flex; flex-direction: column; max-width: none; height: 100dvh; padding: 0; }
+main.full { display: flex; flex-direction: column; max-width: none; height: calc(100dvh - var(--safe-top)); padding: 0; }
 main.full > :not(.panes) { flex: none; margin-inline: 1.25rem; }
 .panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 38fr 62fr; }
 .panes.library { grid-template-columns: minmax(26rem, 32.5rem) 1fr; }
 .panes.settings-panes { grid-template-columns: 42fr 58fr; }
-.pane { overflow: auto; padding: 1.25rem 1.25rem 3rem; }
+.pane { overflow: auto; padding: 1.25rem 1.25rem calc(3rem + var(--safe-bottom)); }
 .pane + .pane { border-inline-start: 1px solid color-mix(in srgb, var(--line) 35%, transparent); }
 .pane .title { font-size: 1.5rem; }
 .rows a[aria-current], .covers a[aria-current] { background: var(--chosen); }
@@ -316,7 +324,8 @@ summary { display: list-item; width: fit-content; min-height: 2.75rem; margin-in
 .gone { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; padding: .5rem; }
 .gone button { flex: none; }
 .rows .pick input { position: static; flex: none; }
-.picked { position: sticky; top: 0; z-index: 2; margin: 1rem 0; padding: .75rem 1rem; border-radius: .75rem; background: var(--panel); }
+.pane .picked { top: 0; }
+.picked { position: sticky; top: var(--safe-top); z-index: 2; margin: 1rem 0; padding: .75rem 1rem; border-radius: .75rem; background: var(--panel); }
 .picked .actions { align-items: end; margin-top: .5rem; }
 .picked > p { margin: 0; }
 .shelf-list label { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; overflow-wrap: anywhere; }
@@ -609,8 +618,9 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
 .actions > .button { margin-top: 0; }
 .button.quiet { background: var(--chosen); color: var(--on-chosen); }
 /* The one thing most done on a page, always in reach. */
+.go-home { margin-bottom: 1.5rem; }
 .fab {
-  position: sticky; bottom: 1.25rem; z-index: 2; display: flex; align-items: center; gap: .75rem; width: fit-content; min-height: 3.5rem; margin: 1.5rem 0 0 auto; padding: 1rem 1.25rem 1rem 1rem;
+  position: sticky; bottom: calc(1.25rem + var(--safe-bottom)); z-index: 2; display: flex; align-items: center; gap: .75rem; width: fit-content; min-height: 3.5rem; margin: 1.5rem 0 0 auto; padding: 1rem 1.25rem 1rem 1rem;
   border-radius: 1rem; background-color: var(--raised-accent); color: var(--on-raised-accent); font-weight: 600; text-decoration: none; box-shadow: 0 .125rem .375rem #0003, 0 .25rem .75rem #0002;
 }
 .reader {
@@ -619,13 +629,15 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
   --accent: var(--deep-accent);
   --chosen: color-mix(in srgb, var(--accent) 22%, var(--page));
   --on-chosen: var(--ink);
-  position: fixed; inset: 0; display: grid; background: var(--page); color: var(--ink);
+  position: fixed; inset: 0; display: grid; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); background: var(--page); color: var(--ink);
 }
 .reader {
   /* Beside its notes, as on a tablet. */
   &.beside { grid-template-columns: 65fr 35fr; }
   .stage { position: relative; overflow: hidden; }
   aside { overflow-y: auto; padding: 1.25rem; background: color-mix(in srgb, var(--ink) 4%, var(--page)); }
+  aside .toc { margin-top: .75rem; }
+  aside .tabs + * { margin-top: .75rem; }
   .edge {
     position: absolute; top: 50%; inset-inline-end: 0; translate: 0 -50%; width: 1.5rem; min-height: 3.5rem; padding: 0;
     border-radius: 1rem 0 0 1rem; background: var(--panel); color: var(--accent);
@@ -678,7 +690,7 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
   .recap p { margin: .25rem 0 0; }
   .recap .short { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
   /* Over the page, under whatever can be pressed. */
-  .warm { position: absolute; inset: 0; background: #ff8f1f; pointer-events: none; }
+  .warm { position: fixed; inset: 0; background: #ff8f1f; pointer-events: none; }
   .dim { background: #000; }
   .page-picture { display: block; max-width: 9rem; max-height: 12rem; margin: 0 auto .75rem; border: 1px solid var(--line); }
   .chapter-words { display: flex; flex-wrap: wrap; gap: .5rem; }
@@ -691,7 +703,7 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
   .tools { width: 100%; max-width: min(44rem, 100%); max-height: none; margin: auto auto 0; border-width: 1px 0 0; border-radius: 1.75rem 1.75rem 0 0; overflow: hidden; }
   /* The page behind it stays as it is: that is where a change of style shows. */
   .tools::backdrop { background: none; }
-  .tools .sheet { padding-bottom: env(safe-area-inset-bottom); }
+  .tools .sheet { padding-bottom: var(--safe-bottom); }
   .handle { display: block; width: 4rem; min-height: 1.5rem; margin: 0 auto; padding: 0; background: none; }
   .handle::before { content: ''; display: block; width: 3rem; height: .25rem; margin: auto; border-radius: 1rem; background: color-mix(in srgb, var(--ink) 40%, transparent); }
   .tools-title, .tools-row { display: flex; align-items: center; justify-content: space-between; }
@@ -756,11 +768,12 @@ main.pages { width: 100%; height: 100%; max-width: none; padding: 0; overflow: h
 .sheet-title h2 { margin: 0; font-size: 1.25rem; line-height: 1.3; overflow-wrap: anywhere; }
 .sheet-title .hint { margin: 0; }
 .sheet .sheet-title .tool { flex: none; align-self: start; min-height: 2.75rem; padding: .6875rem; border-radius: 50%; background: var(--panel); color: var(--accent); }
+.side .sheet { padding-top: var(--safe-top); padding-bottom: calc(1.25rem + var(--safe-bottom)); }
 .side { max-width: min(30rem, 100% - 2rem); height: 100dvh; max-height: none; margin: 0 0 0 auto; border-width: 0; border-radius: 1.75rem 0 0 1.75rem; }
 /* On a phone it comes from below, where a thumb reaches it. */
 @media (width < 37.5rem) {
   .framed:not(.side) { max-width: none; margin: auto 0 0; border-width: 1px 0 0; border-radius: 1.75rem 1.75rem 0 0; }
-  .framed:not(.side) .sheet { padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)); }
+  .framed:not(.side) .sheet { padding-bottom: calc(1.25rem + var(--safe-bottom)); }
 }
 .sheet form { padding-top: .25rem; }
 .passage {
@@ -846,8 +859,8 @@ main .appearance .switch { margin-top: 0; }
   .about .actions > * { padding-inline: .75rem; }
   .picked .actions { flex-wrap: nowrap; overflow-x: auto; }
   .picked button { flex: none; }
-  main.wide { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
-  .fab { bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
+  main.wide { padding-bottom: calc(6rem + var(--safe-bottom)); }
+  .fab { bottom: calc(5.25rem + var(--safe-bottom)); }
   .covers { grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 1.25rem .875rem; }
 }
 td.long { overflow-wrap: anywhere; }

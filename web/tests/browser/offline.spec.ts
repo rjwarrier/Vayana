@@ -127,24 +127,14 @@ test('a book has the built-in fonts with the network off, and its page counts ar
   page.on('request', request => {
     if (/^http.*\/fonts\//.test(request.url()) && request.frame().url().startsWith('blob:')) asked.push(request.url())
   })
-  // The app keeps no page counts yet, so they are kept here, as Android does it.
   await page.addInitScript(() => {
-    type Reader = Window['VayanaReader']
-    const saved = () => JSON.parse(localStorage.getItem('counts') ?? '[]') as object[]
-    let reader: Reader
-    if (location.pathname.endsWith('/reader.html')) {
-      Object.defineProperty(window, 'VayanaReader', {
-        get: () => reader,
-        set: (engine: Reader) => { reader = { ...engine, open: (url, cfi) => engine.open(url, cfi, { book: 'tale', layouts: saved() }) } },
-      })
-    }
     addEventListener('message', ({ data }) => {
-      if (data?.type === 'pageCounts') localStorage.setItem('counts', JSON.stringify([...saved(), data.payload]))
+      if (data?.type === 'pageCounts') localStorage.setItem('measured', String(Number(localStorage.getItem('measured')) + 1))
       if (data?.type === 'relocate') document.documentElement.dataset.counted = String(!data.payload.totalPagesEstimated)
     })
   })
   const counted = () => expect(page.locator('html')).toHaveAttribute('data-counted', 'true', { timeout: 15_000 })
-  const measured = () => page.evaluate(() => JSON.parse(localStorage.getItem('counts') ?? '[]').length as number)
+  const measured = () => page.evaluate(() => Number(localStorage.getItem('measured')))
   const loaded = () => page.frames().find(frame => frame.url().startsWith('blob:') && frame.parentFrame()!.url().endsWith('/reader.html'))!
     .evaluate(() => [...document.fonts].filter(({ status }) => status === 'loaded').map(({ family, weight, style }) => `${family.replaceAll(/['"]/g, '')} ${weight} ${style}`))
     .catch(() => [])
@@ -194,6 +184,10 @@ test('a new version waits until the user agrees', async () => {
   const worker = join(folder, 'site', 'sw.js')
   const script = await readFile(worker, 'utf8')
   await writeFile(worker, script.replace(/const Version = '\w+'/, "const Version = 'next'"))
+  // It has not changed, so the new version takes the copy that is here and does not ask for it.
+  const font = join(folder, 'site', 'fonts', 'Literata.woff2')
+  const { length } = await readFile(font)
+  await writeFile(font, 'not a font')
   await page.evaluate(() => navigator.serviceWorker.getRegistration().then(registration => registration!.update()).then(() => undefined))
   const caches = () => page.evaluate(() => window.caches.keys())
   await expect(page.getByText('A new version of Vayana is ready.')).toBeVisible({ timeout: 15_000 })
@@ -204,4 +198,9 @@ test('a new version waits until the user agrees', async () => {
   await expect(page.getByRole('heading', { level: 1, name: 'Desk' })).toBeVisible()
   await expect(page.getByText('A new version of Vayana is ready.')).toHaveCount(0)
   await expect.poll(caches).toEqual(['vayana-next'])
+  expect(await page.evaluate(async () => {
+    const cache = await window.caches.open('vayana-next')
+    const kept = (await cache.keys()).find(({ url }) => url.endsWith('/fonts/Literata.woff2'))!
+    return (await (await cache.match(kept))!.arrayBuffer()).byteLength
+  })).toBe(length)
 })

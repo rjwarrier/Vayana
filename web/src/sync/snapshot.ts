@@ -108,14 +108,33 @@ export function parseParts(manifest: Manifest, sliceTexts: ReadonlyMap<string, s
   }))
 }
 
-/** Every record of the library, with the reading positions laid over the books and without what was deleted. The records in [parts] stay as they are. */
+/**
+ * What was worked out from lists that have not changed since. A change replaces the lists it is about and leaves the
+ * others as they are, so that showing it need not go through all of a large library. Held only as long as the lists.
+ */
+const joined = new WeakMap<object, { lists: readonly unknown[]; records: JsonRecord[] }>()
+const marksIn = new WeakMap<JsonRecord[], Map<string, number>>()
+const sessionsLeft = new WeakMap<JsonRecord[], { marks: Map<string, number>; records: JsonRecord[] }>()
+
+function join(lists: readonly unknown[][]): JsonRecord[] {
+  const [first] = lists
+  if (!first) return []
+  const last = joined.get(first)
+  if (last && last.lists.length === lists.length && last.lists.every((list, index) => list === lists[index])) return last.records
+  const records = lists.flatMap(list => list.filter(isRecord))
+  joined.set(first, { lists, records })
+  return records
+}
+
+/** Every record of the library, with the reading positions laid over the books and without what was deleted. The records in [parts] stay as they are, and nobody may change the lists of the result. */
 export function assembleSnapshot(manifest: Manifest, parts: Parts): Snapshot {
   const snapshot = {} as Snapshot
+  const lists = new Map<RecordArray, unknown[][]>()
   const append = (array: RecordArray, records: unknown) => {
     if (!Array.isArray(records)) throw new SnapshotError('damaged', `The library has no list of ${array}`)
-    const target = snapshot[array] ??= []
-    for (const record of records) if (isRecord(record)) target.push(record)
-    if (target.length > MaxRecords[array]) throw new SnapshotError('damaged', `The library has too many ${array}`)
+    const same = lists.get(array)
+    if (same) same.push(records)
+    else lists.set(array, [records])
   }
   const progress: JsonRecord[] = []
   for (const [key, document] of parts) {
@@ -126,13 +145,22 @@ export function assembleSnapshot(manifest: Manifest, parts: Parts): Snapshot {
   }
   // Snapshots from before slices keep their records in the manifest itself.
   for (const array of Object.keys(MaxRecords) as RecordArray[]) {
-    if (!snapshot[array]) append(array, manifest.document[array] ?? [])
+    if (!lists.has(array)) append(array, manifest.document[array] ?? [])
+    snapshot[array] = join(lists.get(array)!)
+    if (snapshot[array].length > MaxRecords[array]) throw new SnapshotError('damaged', `The library has too many ${array}`)
   }
   snapshot.books = snapshot.books.map(book => ({ ...book }))
   overlayProgress(snapshot.books, progress)
-  const marks = new Map(snapshot.tombstones.map(({ entityType, syncId, deletedAt }) => [`${entityType}:${syncId}`, Number(deletedAt) || 0]))
-  const deletedAt = (mark: string) => marks.get(mark) ?? 0
+  let marks = marksIn.get(snapshot.tombstones)
+  if (!marks) marksIn.set(snapshot.tombstones, marks = new Map(snapshot.tombstones.map(({ entityType, syncId, deletedAt }) => [`${entityType}:${syncId}`, Number(deletedAt) || 0])))
+  const deletedAt = (mark: string) => marks!.get(mark) ?? 0
   snapshot.books = snapshot.books.map(book => settleBook(book, deletedAt)).filter(book => book !== null)
-  snapshot.readingSessions = snapshot.readingSessions.filter(session => !isSessionGone(session, deletedAt))
+  const all = snapshot.readingSessions
+  const left = sessionsLeft.get(all)
+  if (left?.marks === marks) snapshot.readingSessions = left.records
+  else {
+    snapshot.readingSessions = all.filter(session => !isSessionGone(session, deletedAt))
+    sessionsLeft.set(all, { marks, records: snapshot.readingSessions })
+  }
   return snapshot
 }
