@@ -35,8 +35,8 @@ android {
 
     defaultConfig {
         applicationId = "com.vayana.app"
-        versionCode = 11
-        versionName = "0.97.3"
+        versionCode = 12
+        versionName = "0.97.4"
     }
 
     // play: the GitHub release, with the parts that need Google Play services (Wear OS watch sync; ML Kit for photo

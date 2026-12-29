@@ -265,7 +265,8 @@ internal class OfflineDictionaryRepository @Inject constructor(
                     }
                 }
                 closeDictionary(id)
-                file.delete()
+                SqliteDictionary(staging).close()
+                // Same-directory rename replaces atomically; failure leaves the old file intact.
                 failUnless(staging.renameTo(file), R.string.dictionary_error_finish_install)
                 File(staging.path + "-journal").delete()
                 val built = runCatching { SqliteDictionary(file).also { it.close() } }.getOrNull()

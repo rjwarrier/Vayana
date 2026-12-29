@@ -2,6 +2,18 @@ package com.vayana.feature.gutenberg
 
 import java.io.IOException
 
+/** Retry an expired/complete partial file once from byte zero, never in an endless 416 loop. */
+internal class GutenbergRangeRequest(start: Long?) {
+    var start: Long? = start
+        private set
+
+    fun restartAfter(status: Int): Boolean {
+        if (status != 416 || start == null) return false
+        start = null
+        return true
+    }
+}
+
 /** Catalogue sizes are hints only: the HTTP response describes the bytes being downloaded now. */
 internal data class GutenbergDownloadLength(val start: Long, val total: Long?) {
     companion object {

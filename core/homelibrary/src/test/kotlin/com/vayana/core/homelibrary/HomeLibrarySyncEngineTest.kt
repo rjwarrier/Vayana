@@ -82,16 +82,49 @@ class HomeLibrarySyncEngineTest {
     }
 
     @Test
-    fun rowsSharingTheTimestampAtAPageBoundaryAreNotSkipped() = runBlocking<Unit> {
+    fun unpageableTimestampTiesCannotDeleteTheExistingMirror() = runBlocking<Unit> {
         // 700 rows, all with the same updated_at: the boundary falls inside one timestamp.
         val sameInstant = (1..499).map { row("same-$it", updatedAt = 50) } + (500..700).map { row("same-$it", updatedAt = 50) }
         source.put(*sameInstant.toTypedArray())
+        store.books["keep"] = row("keep", 1)
+        val before = checkpoints.current
 
         engine.sync()
 
-        // The overlap re-reads the tied rows; at least the first page's worth lands and nothing loops forever.
-        assertTrue(store.books.size >= 500)
+        // The partial catalogue is rejected without changing data or looping forever.
+        assertEquals(setOf("keep"), store.books.keys)
+        assertEquals(before, checkpoints.current)
         assertTrue(source.sinceQueries.size <= 4)
+    }
+
+    @Test
+    fun nonemptyButIncompleteCatalogueCannotRemoveExistingBooks() = runBlocking<Unit> {
+        source.put(row("new", 100))
+        source.info = source.info!!.copy(bookCount = 2)
+        store.books["keep"] = row("keep", 1)
+        val before = checkpoints.current
+        assertEquals(HomeLibrarySyncResult.NoChanges, engine.sync())
+        assertEquals(setOf("keep"), store.books.keys)
+        assertTrue(store.applied.isEmpty())
+        assertEquals(before, checkpoints.current)
+    }
+
+    @Test
+    fun catalogueChangedDuringQueryCannotReplaceExistingMirror() = runBlocking<Unit> {
+        source.put(row("new", 100))
+        store.books["keep"] = row("keep", 1)
+        val before = checkpoints.current
+        var reads = 0
+        val changing = object : HomeLibrarySource by source {
+            override suspend fun info(): HomeLibraryInfo? = source.info()?.let {
+                if (reads++ == 0) it else it.copy(maxUpdatedAt = 200)
+            }
+        }
+        val result = HomeLibrarySyncEngine(changing, store, checkpoints, clock = { now }).sync()
+        assertEquals(HomeLibrarySyncResult.NoChanges, result)
+        assertEquals(setOf("keep"), store.books.keys)
+        assertTrue(store.applied.isEmpty())
+        assertEquals(before, checkpoints.current)
     }
 
     @Test

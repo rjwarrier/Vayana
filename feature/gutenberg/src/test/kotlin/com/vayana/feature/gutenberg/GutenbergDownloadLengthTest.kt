@@ -4,8 +4,20 @@ import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 class GutenbergDownloadLengthTest {
+    @Test fun aRejectedResumeRestartsOnceWithoutARangeHeader() {
+        val request = GutenbergRangeRequest(136759)
+        assertFalse(request.restartAfter(200))
+        assertEquals(136759L, request.start)
+        assertTrue(request.restartAfter(416))
+        assertNull(request.start)
+        assertFalse(request.restartAfter(416))
+        assertFalse(GutenbergRangeRequest(null).restartAfter(416))
+    }
     @Test fun responseLengthWinsOverAnOutdatedCatalogue() {
         assertEquals(GutenbergDownloadLength(0, 136759), GutenbergDownloadLength.fromResponse(null, 200, 136759, null))
     }

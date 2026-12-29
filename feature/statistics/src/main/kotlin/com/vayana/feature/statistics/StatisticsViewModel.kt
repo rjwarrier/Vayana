@@ -196,10 +196,18 @@ class StatisticsViewModel @Inject constructor(
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     private val summaryCalculator = StatisticsSummaryCalculator()
+    private val calendar = kotlinx.coroutines.flow.flow {
+        while (true) {
+            val zone = ZoneId.systemDefault()
+            emit(LocalDate.now(zone) to zone)
+            kotlinx.coroutines.delay(30_000)
+        }
+    }.distinctUntilChanged()
     val summary: StateFlow<StatisticsSummary> = combine(
         coreInputs,
         vocabularyCards,
-    ) { inputs, vocabularyCards ->
+        calendar,
+    ) { inputs, vocabularyCards, calendar ->
         summaryCalculator.calculate(
             books = inputs.books,
             annotations = inputs.annotations,
@@ -211,6 +219,7 @@ class StatisticsViewModel @Inject constructor(
             finishedThreshold = inputs.settings.finishedThreshold,
             firstDayOfWeek = inputs.settings.firstDayOfWeek,
             includeKelviInDailyTime = inputs.settings.includeKelviInDailyTime,
+            today = calendar.first, zone = calendar.second,
         )
     }
         // Cached domains still do CPU work when their own inputs change; keep that work off the main thread.
@@ -242,9 +251,8 @@ class StatisticsViewModel @Inject constructor(
     fun selectPeriod(period: StatsPeriod) { _period.value = period }
 
     /** The hero and the cards about the selected week, month, year or all time. */
-    val periodStats: StateFlow<PeriodStats> = combine(resolvedBooks.all, sessions, summarySettings, _period) { books, sessions, settings, period ->
-        val zone = ZoneId.systemDefault()
-        periodStats(period, sessions, books, settings.firstDayOfWeek, LocalDate.now(zone), zone)
+    val periodStats: StateFlow<PeriodStats> = combine(resolvedBooks.all, sessions, summarySettings, _period, calendar) { books, sessions, settings, period, calendar ->
+        periodStats(period, sessions, books, settings.firstDayOfWeek, calendar.first, calendar.second)
     }
         .flowOn(Dispatchers.Default)
         .distinctUntilChanged()

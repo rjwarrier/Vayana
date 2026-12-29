@@ -18,9 +18,9 @@ RepoType: git
 Repo: https://github.com/rjwarrier/Vayana.git
 
 Builds:
-  - versionName: 0.97.3
-    versionCode: 11
-    commit: v0.97.3
+  - versionName: 0.97.4
+    versionCode: 12
+    commit: v0.97.4
     subdir: app
     gradle:
       - foss
@@ -41,5 +41,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: 0.97.3
-CurrentVersionCode: 11
+CurrentVersion: 0.97.4
+CurrentVersionCode: 12

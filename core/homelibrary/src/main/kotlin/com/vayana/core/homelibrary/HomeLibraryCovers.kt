@@ -94,17 +94,24 @@ class HomeLibraryCovers @Inject constructor(
     }
 
     private suspend fun fetch(book: BookEntity, uuid: String) {
-        val bytes = source.openCover(uuid)?.use { it.readBytes() }?.takeIf { it.isNotEmpty() } ?: return
+        val bytes = source.openCover(uuid)?.use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                require(output.size().toLong() + count <= 8L * 1024 * 1024) { "Cover exceeds size limit" }
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        }?.takeIf { it.isNotEmpty() } ?: return
         val extension = bytes.imageExtension()
         val file = File(storageRoots.coversDir, "${coverFilePrefix(uuid, book.sourceUpdatedAt)}.$extension")
         val temporary = File(file.parentFile, "${file.name}.part")
         temporary.writeBytes(CoverImages.compact(bytes, extension, maxEdgePx = MaxEdgePx, thresholdBytes = ShrinkAboveBytes))
         if (!temporary.renameTo(file)) {
-            file.delete()
-            if (!temporary.renameTo(file)) {
-                temporary.delete()
-                return
-            }
+            temporary.delete()
+            return
         }
         val previous = book.coverPath
         bookDao.setHomeLibraryCover(book.id, storageRoots.relativize(file))

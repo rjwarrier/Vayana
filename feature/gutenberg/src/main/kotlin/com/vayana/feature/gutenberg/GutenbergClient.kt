@@ -21,7 +21,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Job
+import com.vayana.core.common.closeOnCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
@@ -232,6 +232,7 @@ class GutenbergClient @Inject constructor(
                 throw IOException("Incomplete book download")
             }
         }
+        if (part.length() == 0L) throw IOException("Empty book download")
         if (!part.renameTo(target)) throw IOException("Could not save the book")
         target
     }
@@ -310,7 +311,9 @@ class GutenbergClient @Inject constructor(
         block: suspend (HttpURLConnection) -> T,
     ): T {
         var current = url
-        repeat(MaxRedirects + 1) {
+        var redirects = 0
+        val range = GutenbergRangeRequest(rangeStart)
+        repeat(MaxRedirects + 2) {
             currentCoroutineContext().ensureActive()
             if (!GutenbergFeeds.isGutenbergUrl(current)) throw IOException("Not a Gutenberg address")
             val connection = (URL(current).openConnection() as HttpURLConnection).apply {
@@ -318,19 +321,21 @@ class GutenbergClient @Inject constructor(
                 readTimeout = TimeoutMillis
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", UserAgent)
-                rangeStart?.let { setRequestProperty("Range", "bytes=$it-") }
+                range.start?.let { setRequestProperty("Range", "bytes=$it-") }
             }
             // responseCode and InputStream reads block. Disconnecting makes both return promptly when the owner job
             // is cancelled by a new search/filter, instead of holding an IO thread until the network timeout.
-            val closeOnCancel = currentCoroutineContext()[Job]?.invokeOnCompletion { connection.disconnect() }
+            val closeOnCancel = closeOnCancellation { connection.disconnect() }
             try {
                 when (val status = connection.responseCode) {
                     HttpURLConnection.HTTP_OK, HttpURLConnection.HTTP_PARTIAL -> return block(connection)
                     in RedirectCodes -> {
+                        if (redirects++ >= MaxRedirects) throw IOException("Too many redirects")
                         val location = connection.getHeaderField("Location")
                         current = URI(current).resolve(location ?: throw IOException("Redirect without a location")).toString()
                     }
                     HttpURLConnection.HTTP_NOT_FOUND -> throw NotFoundException()
+                    416 -> if (!range.restartAfter(status)) throw IOException("HTTP $status")
                     else -> throw IOException("HTTP $status")
                 }
             } catch (error: IOException) {
@@ -339,7 +344,7 @@ class GutenbergClient @Inject constructor(
                 currentCoroutineContext().ensureActive()
                 throw error
             } finally {
-                closeOnCancel?.dispose()
+                closeOnCancel.close()
                 connection.disconnect()
             }
         }

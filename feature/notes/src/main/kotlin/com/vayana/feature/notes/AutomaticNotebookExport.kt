@@ -87,6 +87,23 @@ class AutomaticNotebookExport @Inject constructor(
             val library = books.observeAll().first().associateBy { it.id }
             val notebooks = annotations.observeAll().first().filterNot { it.isDeleted }.groupBy { it.bookId }
             // DocumentFile.findFile lists the entire directory. Inventory it once, instead of once per book.
+            // A provider may reject both promotion and rollback. Recover the old name on the next run.
+            val inventory = destination.listFiles()
+            val names = inventory.mapNotNull { it.name }.toSet()
+            inventory.filter { it.name?.startsWith(".vayana-backup-book-") == true }.forEach { saved ->
+                val original = saved.name!!.removePrefix(".vayana-backup-")
+                if (original !in names) check(saved.renameTo(original)) { "Notebook recovery needed: ${saved.name}" }
+                else {
+                    val current = inventory.first { it.name == original }
+                    val identity = original.removePrefix("book-").removeSuffix(".md")
+                    val marker = "<!-- Vayana generated notebook: $identity -->\n"
+                    val owned = context.contentResolver.openInputStream(current.uri)?.bufferedReader()?.use { reader ->
+                        marker.all { reader.read() == it.code }
+                    } == true
+                    check(owned) { "Foreign notebook; recovery copy retained as ${saved.name}" }
+                    check(saved.delete()) { "Could not finish notebook recovery: ${saved.name}" }
+                }
+            }
             val files = destination.listFiles().associateBy { it.name }
             val activeNames = mutableSetOf<String>()
             for ((id, book) in library) {
@@ -121,10 +138,11 @@ class AutomaticNotebookExport @Inject constructor(
                     if (existing == null) require(staged.renameTo(name))
                     else {
                         require(existing.isFile && existing.canWrite())
-                        require(existing.renameTo(".vayana-backup-${UUID.randomUUID()}.md"))
+                        require(existing.renameTo(".vayana-backup-$name"))
                         if (!staged.renameTo(name)) {
-                            existing.renameTo(name)
-                            error("Folder provider cannot replace a notebook")
+                            val recoveryName = existing.name
+                            check(existing.renameTo(name)) { "Notebook recovery needed: original retained as $recoveryName in $ExportDirectory" }
+                            error("Folder provider cannot replace a notebook; original restored")
                         }
                         existing.delete()
                     }
