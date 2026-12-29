@@ -24,6 +24,17 @@ class PageCountStoreTest {
     }
 
     @Test
+    fun `a partial count grows and never replaces a fuller one`() {
+        val store = PageCountStore(dir, "v1")
+        store.save(book, "small", JSONArray("[[0,10]]"))
+        store.save(book, "small", JSONArray("[[0,10],[1,5]]"))
+        store.save(book, "small", JSONArray("[[0,10]]"))
+        val layouts = store.load(book).getJSONArray("layouts")
+        assertEquals(1, layouts.length())
+        assertEquals("[[0,10],[1,5]]", layouts.getJSONObject(0).getJSONArray("counts").toString())
+    }
+
+    @Test
     fun `old layouts are dropped past the limit and another build's counts are ignored`() {
         val store = PageCountStore(dir, "v1")
         repeat(10) { store.save(book, "layout$it", JSONArray("[[0,$it]]")) }

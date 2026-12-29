@@ -22,7 +22,8 @@ const textLayers = new WeakMap()
 // Vayana: page document -> { generation, task } of its latest render. A zoom or a resize can start a render while an
 // older one is still drawing; the older one is cancelled, and never replaces the newer canvas if it finishes first.
 const pageRenders = new WeakMap()
-const MaxPdfCanvasPixels = 12_000_000
+// A host that has less memory for a page says so before this is loaded (the web app, on an iPad or iPhone).
+const MaxPdfCanvasPixels = globalThis.VayanaPdfLimits?.canvasPixels ?? 12_000_000
 const MaxPdfCanvasDimension = 8_192
 
 /** Physical pixels per CSS pixel, bounded so a high zoom or unusually large page cannot kill the WebView renderer. */
@@ -54,7 +55,11 @@ let lastZoom = null
 let drawing = Promise.resolve()
 // Drawing ahead holds a canvas per page kept; past a screenful of pixels (zoomed in) pages are drawn on demand only.
 // ponytail: fixed budget, scale it with the device's memory class if large tablets need ahead-drawing when zoomed.
-const MaxPrerenderPixels = 5_000_000
+const MaxPrerenderPixels = globalThis.VayanaPdfLimits?.aheadPixels ?? 5_000_000
+// WebKit frees the pixels of a canvas that is no longer used late, unless it is made empty.
+const emptyCanvas = canvas => { if (canvas) canvas.width = canvas.height = 0 }
+// page document -> the canvas in it
+const shownCanvases = new WeakMap()
 const renderKey = scale => [scale, pageRotationDegrees, pageColors?.background, pageColors?.foreground].join('|')
 
 // Vayana: pdf.js draws a long page in slices paced by animation frames, and frames stop with the screen off or the app
@@ -308,6 +313,8 @@ const render = async (page, doc, zoom) => {
         if (pageRenders.get(doc)?.generation !== generation) return
     }
     doc.querySelector('#canvas').replaceChildren(doc.adoptNode(canvas))
+    emptyCanvas(shownCanvases.get(doc))
+    shownCanvases.set(doc, canvas)
 
     // Vayana: build the text layer once per page document and rescale it on later renders (zoom, colours). Its text
     // nodes then outlive a zoom, so selections, marks and read-aloud ranges held on them stay valid.
@@ -436,11 +443,12 @@ export const makePDF = async file => {
         if (!Number.isInteger(index)) return
         const revision = ++prefetchRevision
         clearTimeout(prefetchTimer)
-        const neighbours = adjacentPageIndexes(index, pdf.numPages)
+        const neighbours = adjacentPageIndexes(index, pdf.numPages).slice(0, globalThis.VayanaPdfLimits?.pagesAhead)
         const keep = new Set([index, ...neighbours].map(candidate => candidate + 1))
-        for (const [pageNumber, { task }] of prerendered) {
+        for (const [pageNumber, { task, canvas }] of prerendered) {
             if (keep.has(pageNumber)) continue
             task.cancel()
+            canvas.then(emptyCanvas)
             prerendered.delete(pageNumber)
         }
         for (const [pageNumber, page] of shownPages) {

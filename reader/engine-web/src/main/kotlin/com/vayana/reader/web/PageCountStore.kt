@@ -21,11 +21,14 @@ internal class PageCountStore(private val dir: File, private val stamp: String) 
     /** The `savedPageCounts` argument of bridge.js's open(): `{ book, layouts: [{ layout, counts }] }`. */
     fun load(book: String): JSONObject = JSONObject().put("book", book).put("layouts", synchronized(lock) { read(book) })
 
+    /** [counts] may still lack chapters. Saves can arrive out of order, so fewer never replace more. */
     fun save(book: String, layout: String, counts: JSONArray) {
         if (!BookKeyPattern.matches(book)) return
         synchronized(lock) {
             val layouts = JSONArray().put(JSONObject().put("layout", layout).put("counts", counts))
             val previous = read(book)
+            val saved = (0 until previous.length()).mapNotNull(previous::optJSONObject).firstOrNull { it.optString("layout") == layout }
+            if ((saved?.optJSONArray("counts")?.length() ?: 0) > counts.length()) return
             for (index in 0 until previous.length()) {
                 if (layouts.length() >= MaxLayoutsPerBook) break
                 val entry = previous.optJSONObject(index) ?: continue

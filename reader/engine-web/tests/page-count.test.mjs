@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { readFile } from 'node:fs/promises'
 
 const source = await readFile(new URL('../src/main/assets/page-count.js', import.meta.url), 'utf8')
-const { layoutPageCounts, measureBookPages, pageLayoutKey } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const { isCompleteCount, layoutPageCounts, measureBookPages, pageLayoutKey } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 
 function fixture() {
     let index = -1, destroyed = false, removed = false
@@ -111,6 +111,36 @@ test('a cancelled count leaves no saved layout behind', async () => {
     const result = await layoutPageCounts(cache, 'layout', async () => null)
     assert.deepEqual(result, { counts: null, measured: false })
     assert.equal(cache.size, 0)
+})
+
+test('an interrupted count goes on from the chapters it finished', async () => {
+    const cache = new Map()
+    const sections = [{}, { linear: 'no' }, {}]
+    const isComplete = counts => isCompleteCount(sections, counts)
+    const run = async (isCancelled, visited) => {
+        const f = fixture()
+        const goTo = f.counter.goTo
+        f.counter.goTo = target => { visited.push(target.index); return goTo(target) }
+        return layoutPageCounts(cache, 'layout', known => measureBookPages(f.renderer, sections, isCancelled,
+            async () => {}, () => {}, known, counts => cache.set('layout', new Map(counts))), isComplete)
+    }
+    const first = []
+    assert.deepEqual(await run(() => cache.has('layout'), first), { counts: null, measured: false })
+    assert.deepEqual([...cache.get('layout')], [[0, 2]])
+    const second = []
+    const { counts, measured } = await run(() => false, second)
+    assert.equal(measured, true)
+    assert.deepEqual([...counts], [[0, 2], [2, 7]])
+    assert.deepEqual([first, second], [[0], [2]], 'each chapter was laid out once')
+    const third = []
+    assert.equal((await run(() => false, third)).measured, false)
+    assert.deepEqual(third, [])
+})
+
+test('a page of one column is a layout of its own, and two columns keep earlier keys', () => {
+    const before = pageLayoutKey('', 10, 1200, 800, false)
+    assert.equal(pageLayoutKey('', 10, 1200, 800, false, [48, 48], 2), before)
+    assert.notEqual(pageLayoutKey('', 10, 1200, 800, false, [48, 48], 1), before)
 })
 
 test('switching to a dark theme keeps the layout key; layout changes still change it', () => {
