@@ -5,6 +5,7 @@ import { expect, test, type BrowserContext, type BrowserType, type Page } from '
 import { preview, type PreviewServer } from 'vite'
 import { FakeGitHub } from '../fake-github.ts'
 import { epub, hostileBook, pdf } from './books.ts'
+import { starDict, tarGz } from '../stardict.ts'
 import { passphrase, publish, setupFile, tool, upload, ready } from './connected.ts'
 
 // A server of its own, so that it can be switched off and can publish a new version of the app.
@@ -108,6 +109,13 @@ test('kept books open with the network off, after a restart', async ({ playwrigh
   await expect(later.locator('.file-state.inCloud')).toHaveCount(4)
   // A printed book is in neither place.
   await expect(later.locator('.covers li')).toHaveCount(5)
+  // First use of the dictionary worker must also work when the server is gone.
+  await go(later, '#/settings/dictionary')
+  await later.locator('input[type=file]').setInputFiles({
+    name: 'offline-dictionary.tar.gz', mimeType: 'application/gzip',
+    buffer: tarGz(starDict('Train dictionary', [['train', 'A railway vehicle.']])),
+  })
+  await expect(later.getByText('Installed: Train dictionary', { exact: true })).toBeVisible()
 })
 
 test('a book has the built-in fonts with the network off, and its page counts are used again', async () => {

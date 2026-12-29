@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { readAtMost, type Bytes } from '../bytes.ts'
 import { language } from '../language.ts'
-import { Folder, MostBytes, offerOf, Offers, readDictionaries, type Offered } from '../library/dictionaries.ts'
+import { Folder, MostBytes, offerOf, Offers, type Offered } from '../library/dictionaries.ts'
+import { importDictionaries } from '../library/import-dictionary.ts'
 import { DictionaryError, type About } from '../library/pack.ts'
 import type { Store } from '../store/db.ts'
 import { text } from '../text.ts'
@@ -59,7 +60,7 @@ async function download({ file, bytes }: Offered): Promise<Bytes> {
   }
 }
 async function install(store: Store, files: ReadonlyMap<string, Bytes>): Promise<string[]> {
-  const packs = await readDictionaries(files)
+  const packs = await importDictionaries(files)
   await store.putDictionaries(packs)
   changed()
   return packs.map(({ about }) => titleOf(about.name))

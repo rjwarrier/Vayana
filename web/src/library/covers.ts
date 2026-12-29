@@ -44,6 +44,7 @@ export class Covers {
   private readonly waiting: { asset: AssetReference; signal: AbortSignal; done: (address: string | null) => void }[] = []
   private running = 0
   private pausedUntil = 0
+  private closed = false
 
   constructor(store: Store, session: Session) {
     this.store = store
@@ -57,6 +58,7 @@ export class Covers {
 
   /** Null when the cover cannot be had now, or was scrolled away before its turn came. */
   load(asset: AssetReference, signal: AbortSignal): Promise<string | null> {
+    if (this.closed || signal.aborted) return Promise.resolve(null)
     return new Promise(done => {
       this.waiting.push({ asset, signal, done })
       void this.work()
@@ -64,6 +66,8 @@ export class Covers {
   }
 
   close(): void {
+    this.closed = true
+    for (const { done } of this.waiting.splice(0)) done(null)
     for (const address of this.addresses.values()) URL.revokeObjectURL(address)
     this.addresses.clear()
   }
@@ -81,7 +85,8 @@ export class Covers {
       let loading = this.loading.get(asset.id)
       if (!loading) this.loading.set(asset.id, loading = this.fetch(asset))
       try {
-        done(await loading)
+        const address = await loading
+        done(this.closed || signal.aborted ? null : address)
       } catch (error) {
         // The book keeps its plain cover, and is tried again when it next comes on the screen.
         if (error instanceof GitHubError) this.pausedUntil = error.retryAt ?? this.pausedUntil
@@ -106,6 +111,7 @@ export class Covers {
       small = await thumbnail(isEnvelope(envelope) ? await decryptAsset(envelope, asset, passphrase!) : envelope)
       await this.store.putCover(github.id, asset.id, small)
     }
+    if (this.closed) throw new DOMException('The library was closed', 'AbortError')
     const address = URL.createObjectURL(new Blob([small], { type: 'image/jpeg' }))
     this.addresses.set(asset.id, address)
     return address

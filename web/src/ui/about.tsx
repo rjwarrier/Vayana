@@ -5,6 +5,8 @@ import { Icon, Mark, NewTabLink, Problem, Status, useWork } from './parts.tsx'
 
 /** The commit this was built from. Vite writes it in. */
 declare const __COMMIT__: string
+/** The app version from package.json, matching the Android release name. */
+declare const __VERSION__: string
 
 const words = text.about
 const Links = {
@@ -48,6 +50,7 @@ export const About = () => (
       <p class="app-name">vayana</p>
       <p class="hint">{words.tagline}</p>
       <p>{words.what}</p>
+      <p class="badge">v{__VERSION__}</p>
       <p class="badge">{words.build} {__COMMIT__}</p>
       <div class="actions">
         {(['source', 'guide', 'releases'] as const).map(name => <NewTabLink key={name} href={Links[name]}>{words[name]}</NewTabLink>)}

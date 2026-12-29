@@ -435,6 +435,8 @@ export const text = {
     ofText: 'Reader text', ofPage: 'Reader page', ofControls: 'Reader controls',
     custom: 'Custom fonts', customHint: 'Import font files for book text. Supports TTF, OTF, WOFF, and WOFF2.',
     customFaces: 'Choose the regular, bold and italic files of a font together. They stay in this browser.',
+    malayalamFonts: 'Malayalam fonts (optional)',
+    malayalamFontsHint: 'Open a download page in a new tab, save a font file (unzip it if needed), then choose Import font. Nothing is downloaded until you choose it.',
     importFont: 'Import font', importing: 'Importing font…', importFailed: 'Could not import this font', unnamedFont: 'Imported font', removeFont: 'Remove %1$s',
     fontSize: 'Font size', lineHeight: 'Line height', left: 'Left margin', right: 'Right margin', linkedSides: 'Link left and right', top: 'Top margin', bottom: 'Bottom margin', pixels: '%1$d dp',
     linked: 'Link top and bottom', linkedHint: 'Change both margins together.',

@@ -6,6 +6,8 @@ import { defineConfig, type Plugin } from 'vite'
 import { securityHeaders } from './csp.ts'
 import { Folder, Offers } from './src/library/dictionaries.ts'
 
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
+
 /** What hosts read, not browsers. */
 const HostFiles = ['_headers', '.htaccess']
 /** Only for hosts: always HTTPS, for a year. Only this address, as the user's other sites are not ours to decide on. */
@@ -104,7 +106,7 @@ export default defineConfig(({ mode }) => ({
   appType: 'mpa', // unknown paths must be 404: the engine probes /page-cache/ and /ocr/
   plugins: [headersFile, serviceWorker, mode === 'test' && fakeGitHub],
   // The tests answer for the dictionaries themselves.
-  define: { __COMMIT__: JSON.stringify(commit()), __DICTIONARIES__: JSON.stringify(Offers.map(({ file }) => file).filter(file => mode === 'test' || existsSync(`public/${Folder}${file}`))) },
+  define: { __VERSION__: JSON.stringify(version), __COMMIT__: JSON.stringify(commit()), __DICTIONARIES__: JSON.stringify(Offers.map(({ file }) => file).filter(file => mode === 'test' || existsSync(`public/${Folder}${file}`))) },
   build: {
     target: 'es2023',
     // The first with light-dark(). For older ones it is rewritten in a way that ignores the theme of the reader.

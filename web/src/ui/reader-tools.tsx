@@ -12,7 +12,7 @@ import { useDark } from '../theme.ts'
 import { useLibrary } from './books.tsx'
 import { addFonts, removeFont, useOwnFonts } from './fonts.ts'
 import { farewell } from './motion.ts'
-import { clock, Icon, Problem, Sheet, useWork } from './parts.tsx'
+import { clock, Icon, NewTabLink, Problem, Sheet, useWork } from './parts.tsx'
 import { ownPresets, removePreset, savePreset, SettingsKey, stored } from './reader-store.ts'
 
 const words = text.reader
@@ -253,6 +253,14 @@ export function Recap({ readAt, chapter, notes, journal, due, onClose }: {
 const Aligns = { LEFT: 'M4 6h16M4 10h10M4 14h16M4 18h10', CENTER: 'M4 6h16M7 10h10M4 14h16M7 18h10', RIGHT: 'M4 6h16M10 10h10M4 14h16M10 18h10', JUSTIFIED: 'M4 6h16M4 10h16M4 14h16M4 18h16' } as const
 type Flags = { [K in keyof ReaderSettings]: ReaderSettings[K] extends boolean ? K : never }[keyof ReaderSettings]
 
+const MalayalamFonts = [
+  ['Rachana', 'https://smc.org.in/fonts/rachana/'],
+  ['Meera', 'https://smc.org.in/fonts/meera/'],
+  ['Manjari', 'https://smc.org.in/fonts/manjari/'],
+  ['Noto Serif Malayalam', 'https://fonts.google.com/noto/specimen/Noto+Serif+Malayalam'],
+  ['Gayathri', 'https://smc.org.in/fonts/gayathri/'],
+] as const
+
 /** A choice that the user made, and can take away. */
 const Removable = ({ name, pressed, style, onClick, onRemove }: { name: string; pressed?: boolean; style?: Record<string, string>; onClick: () => void; onRemove: () => void }) => (
   <span class="removable">
@@ -298,6 +306,13 @@ function Fonts({ settings, change }: { settings: ReaderSettings; change: (change
           input.value = '' // so that the same file can be chosen again
           if (files.length) void run(async () => change({ font: ownFont(await addFonts(store, files)) }))
         }} />
+        <details>
+          <summary>{names.malayalamFonts}</summary>
+          <p class="hint">{names.malayalamFontsHint}</p>
+          <div class="actions">
+            {MalayalamFonts.map(([name, href]) => <NewTabLink key={name} href={href}>{name}</NewTabLink>)}
+          </div>
+        </details>
       </div>
     </>
   )

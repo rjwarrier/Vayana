@@ -9,13 +9,17 @@ const addressOf = path => new URL(path, registration.scope).href
 const known = new Set([...Files, ...PdfFiles].map(addressOf))
 
 async function fill(cache, paths) {
-  await Promise.all(paths.map(async path => {
-    const address = addressOf(path)
-    const response = await fetch(address, { cache: 'no-cache' })
-    if (!response.ok) throw new Error(`${path}: ${response.status}`)
-    // A page may not be answered with a response that was redirected, as some hosts do for .html addresses.
-    const { status, headers } = response
-    await cache.put(address, response.redirected ? new Response(response.body, { status, headers }) : response)
+  // Especially for PDF's many small files: leave connections and memory for the book being read.
+  const waiting = paths.values()
+  await Promise.all(Array.from({ length: Math.min(6, paths.length) }, async () => {
+    for (const path of waiting) {
+      const address = addressOf(path)
+      const response = await fetch(address, { cache: 'no-cache' })
+      if (!response.ok) throw new Error(`${path}: ${response.status}`)
+      // A page may not be answered with a response that was redirected, as some hosts do for .html addresses.
+      const { status, headers } = response
+      await cache.put(address, response.redirected ? new Response(response.body, { status, headers }) : response)
+    }
   }))
 }
 /** The first file is stored last: with it, all of them are there. */
@@ -24,6 +28,7 @@ async function fillPdf(cache) {
   await fill(cache, PdfFiles.slice(0, 1))
 }
 const hasPdf = async cache => PdfFiles.length > 0 && Boolean(await cache.match(addressOf(PdfFiles[0])))
+let fillingPdf = null
 
 addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(Name)
@@ -45,7 +50,10 @@ addEventListener('message', event => {
   if (event.data !== 'pdf') return
   event.waitUntil((async () => {
     const cache = await caches.open(Name)
-    if (!await hasPdf(cache)) await fillPdf(cache)
+    if (!await hasPdf(cache)) {
+      fillingPdf ??= fillPdf(cache).finally(() => { fillingPdf = null })
+      await fillingPdf
+    }
   })().then(() => event.ports[0].postMessage(true), () => event.ports[0].postMessage(false)))
 })
 

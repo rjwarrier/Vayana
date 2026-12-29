@@ -178,12 +178,15 @@ async function book(page: Page): Promise<void> {
 
 test('the offline dictionary explains a word without sending it anywhere', async ({ context }) => {
   const { page, asked } = await read(context, () => ({ status: 200, json: { en: [{ partOfSpeech: 'Noun', definitions: [{ definition: 'From Wiktionary.' }] }] } }))
+  const workers: string[] = []
+  page.on('worker', worker => workers.push(worker.url()))
   // Even with Wiktionary on, the word stays here.
   await page.evaluate(() => { localStorage.setItem('vayana.wiktionary', 'on'); location.hash = '/settings/dictionary' })
   await page.locator('input[type=file]').setInputFiles({ name: 'x.zip', mimeType: 'application/zip', buffer: Buffer.from('no zip') })
   await expect(page.getByRole('alert').filter({ hasText: 'isn’t a dictionary Vayana can read' })).toBeVisible()
   await page.locator('input[type=file]').setInputFiles(asFile(dictionary))
   await expect(list(page)).toHaveText(/English1 words · Open English WordNet, CC BY 4.0Remove/)
+  expect(workers.filter(address => address.includes('dictionary-worker'))).toHaveLength(2)
 
   await page.evaluate(() => { location.hash = '/read/b' })
   await ready(page)
