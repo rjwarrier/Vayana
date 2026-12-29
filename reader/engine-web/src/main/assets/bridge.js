@@ -5,7 +5,7 @@ import './compat.js'
 import './foliate/view.js'
 import { Overlayer } from './foliate/overlayer.js'
 import { collapse as collapseCFI, compare as compareCFI } from './foliate/epubcfi.js'
-import { DEFAULT_BLOCK_MARGIN, layoutPageCounts, measureBookPages, pageLayoutKey } from './page-count.js'
+import { DEFAULT_BLOCK_MARGIN, isCompleteCount, layoutPageCounts, measureBookPages, pageLayoutKey } from './page-count.js'
 
 const DefaultAnnotationColor = '#6366f1'
 
@@ -85,7 +85,9 @@ async function waitForReaderIdle(isCancelled) {
 // estimate; a background layout pass replaces it with measured counts for every chapter.
 // Page turns then reuse the same prefix totals for the footer, contents and page jump.
 // Measured counts are kept per layout, and Kotlin saves them per book, so reopening the book or
-// returning to an earlier layout (the read-aloud panel closing) reuses them without laying out again.
+// returning to an earlier layout (the read-aloud panel closing) reuses them without laying out again. An interrupted
+// count keeps the chapters it finished, and goes on from there next time.
+const PartialCountSaveMillis = 3000
 let sectionByteSizes = null
 let measuredPageCounts = new Map()
 let pageCountBook = null
@@ -114,14 +116,27 @@ function schedulePageCount() {
     // Captured now: a count finishing after another book opens must not land in that book's cache.
     const cache = measuredPageCounts
     const book = pageCountBook
+    const { innerWidth, innerHeight } = window
     const layout = pageLayoutKey(appliedReaderStyles.get(view.renderer), readerSideMarginPercent,
-        window.innerWidth, window.innerHeight, bionicReadingEnabled, usedBlockMargins(window.innerHeight))
+        innerWidth, innerHeight, bionicReadingEnabled, usedBlockMargins(innerHeight), maxColumnsOf(view.renderer))
+    const { sections } = view.book
+    const isComplete = counts => isCompleteCount(sections, counts)
     pageCountTimer = setTimeout(async () => {
+        // The size too: a chapter measured just before the resize event must not be kept for the old layout.
         const cancelled = () => generation !== pageCountGeneration || currentView !== view
+            || window.innerWidth !== innerWidth || window.innerHeight !== innerHeight
+        let savedAt = Date.now()
+        const keepProgress = counts => {
+            if (cancelled()) return
+            cache.set(layout, new Map(counts))
+            if (!book || Date.now() - savedAt < PartialCountSaveMillis || isComplete(counts)) return
+            savedAt = Date.now()
+            post('pageCounts', { book, layout, counts: [...counts] })
+        }
         try {
-            const { counts, measured } = await layoutPageCounts(cache, layout, () => measureBookPages(
-                currentView.renderer, currentView.book.sections,
-                cancelled, () => waitForReaderIdle(cancelled), applyBionicReadingToDoc))
+            const { counts, measured } = await layoutPageCounts(cache, layout, known => measureBookPages(
+                currentView.renderer, sections, cancelled, () => waitForReaderIdle(cancelled), applyBionicReadingToDoc,
+                known, keepProgress), isComplete)
             if (measured && book) post('pageCounts', { book, layout, counts: [...counts] })
             if (!counts || cancelled()) return
             const sizes = bookSectionSizes()
@@ -1310,6 +1325,9 @@ function applyReaderMargin(percent) {
 }
 
 const appliedReaderStyles = new WeakMap()
+// How many columns a page may have. Android leaves the paginator's own two; the web app can ask for one.
+let readerMaxColumns = 2
+const maxColumnsOf = renderer => Number(renderer?.getAttribute?.('max-column-count')) || 2
 
 // The margins the page is laid out with: the paginator caps each at a quarter of the height (25vh), so settings
 // that end up the same size on this screen share their saved page counts.
@@ -1344,7 +1362,10 @@ function applyStyle(css, sideMarginPercent, topMarginPx, bottomMarginPx) {
     const top = topMarginPx === undefined ? readerTopMarginPx : clampBlockMargin(topMarginPx)
     const bottom = bottomMarginPx === undefined ? readerBottomMarginPx : clampBlockMargin(bottomMarginPx)
     const blockChanged = applyBlockMargins(top, bottom)
-    if (!cssChanged && !blockChanged && readerSideMarginPercent === margin) return
+    const maxColumns = maxColumnsOf(renderer)
+    const columnsChanged = readerMaxColumns !== maxColumns
+    readerMaxColumns = maxColumns
+    if (!cssChanged && !blockChanged && !columnsChanged && readerSideMarginPercent === margin) return
     // Font/line-height changes invalidate every sampled bytes-per-page density: a chapter
     // measured under the old layout no longer reflects how many pages it takes now.
     resetPageEstimate()
