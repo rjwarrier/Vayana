@@ -1,0 +1,8 @@
+<resources>
+    <string name="desk_dashboard_last_session">Última sesión</string>
+    <string name="desk_dashboard_less_minute">&lt;1 min</string>
+    <string name="desk_chart_this_device">Este dispositivo</string>
+    <string name="desk_chart_all_devices">Todos los dispositivos</string>
+    <string name="desk_chart_synced_hint">La lectura de otros dispositivos se actualiza al sincronizar.</string>
+    <string name="desk_chart_unknown_device_hint">La lectura sin nombre de dispositivo solo aparece en Todos los dispositivos.</string>
+</resources>

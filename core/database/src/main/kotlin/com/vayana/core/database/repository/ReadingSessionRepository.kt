@@ -2,7 +2,10 @@ package com.vayana.core.database.repository
 
 import com.vayana.core.database.model.ReadingSession
 import com.vayana.core.database.model.PhysicalReadingSessionSummary
+import com.vayana.core.database.model.ReadingSessionTiming
+import com.vayana.core.database.model.countsTowardDailyTime
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 data class CloudReadingSessionRecord(
     val syncId: String,
@@ -36,6 +39,12 @@ interface ReadingSessionRepository {
 
     /** Includes sessions that began before the window and continued into it. */
     fun observeOverlappingSince(since: Long): Flow<List<ReadingSession>>
+
+    /** A compact history projection; avoids loading session text and book metadata for dashboard figures. */
+    fun observeTimings(before: Long, includeKelvi: Boolean): Flow<List<ReadingSessionTiming>> = observeAll().map { rows ->
+        rows.filter { it.startedAt < before && it.durationSeconds > 0 && it.countsTowardDailyTime(includeKelvi) }
+            .map { ReadingSessionTiming(it.startedAt, it.endedAt, it.durationSeconds) }
+    }
 
     /** Aggregate without loading or mapping the session rows. Same start-time boundary as [observeSince]. */
     fun observeSecondsSince(since: Long): Flow<Long>

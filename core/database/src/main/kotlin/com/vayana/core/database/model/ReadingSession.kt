@@ -5,6 +5,9 @@ data class PhysicalReadingSessionSummary(val sessionCount: Long = 0, val totalSe
     val averageSeconds: Long get() = if (sessionCount > 0) totalSeconds / sessionCount else 0
 }
 
+/** Only the timing columns needed for dashboard streaks and the most recent session. */
+data class ReadingSessionTiming(val startedAt: Long, val endedAt: Long, val durationSeconds: Long)
+
 data class ReadingSession(
     val id: Long,
     val syncId: String,

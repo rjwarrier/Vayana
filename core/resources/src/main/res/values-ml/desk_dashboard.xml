@@ -1,0 +1,8 @@
+<resources>
+    <string name="desk_dashboard_last_session">അവസാന വായന</string>
+    <string name="desk_dashboard_less_minute">1 മിനിറ്റിൽ താഴെ</string>
+    <string name="desk_chart_this_device">ഈ ഉപകരണം</string>
+    <string name="desk_chart_all_devices">എല്ലാ ഉപകരണങ്ങളും</string>
+    <string name="desk_chart_synced_hint">മറ്റ് ഉപകരണങ്ങളിലെ വായന സമന്വയിപ്പിക്കുമ്പോൾ പുതുക്കും.</string>
+    <string name="desk_chart_unknown_device_hint">ഉപകരണപ്പേരില്ലാത്ത വായന എല്ലാ ഉപകരണങ്ങളും എന്നതിൽ മാത്രം കാണിക്കും.</string>
+</resources>

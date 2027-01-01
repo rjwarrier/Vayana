@@ -1,0 +1,8 @@
+<resources>
+    <string name="desk_dashboard_last_session">Dernière session</string>
+    <string name="desk_dashboard_less_minute">&lt;1 min</string>
+    <string name="desk_chart_this_device">Cet appareil</string>
+    <string name="desk_chart_all_devices">Tous les appareils</string>
+    <string name="desk_chart_synced_hint">La lecture sur les autres appareils est actualisée lors de la synchronisation.</string>
+    <string name="desk_chart_unknown_device_hint">La lecture sans nom d’appareil apparaît uniquement dans Tous les appareils.</string>
+</resources>

@@ -6,6 +6,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import com.vayana.core.designsystem.theme.isMonochromeEink
 import com.vayana.core.designsystem.theme.vayanaTween
 import com.vayana.core.designsystem.tokens.*
@@ -46,30 +49,51 @@ import com.vayana.core.resources.R
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 
-/** One data set, three saved views. The full chart remains the accessible view-switching target. */
+/** Saved device scope and chart style; tapping the plot also cycles the available styles. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: Dp = Spacing.xs,
-    extraHeight: Dp = 0.dp, splitKelviTime: Boolean = false) {
+    extraHeight: Dp = 0.dp, splitKelviTime: Boolean = false,
+    thisDeviceDays: List<DeskReadingDay> = emptyList(), unassignedDays: List<DeskReadingDay> = emptyList()) {
     if (days.size != 7) return
     var mode by rememberSaveable { mutableIntStateOf(0) }
-    val shownMode = if (splitKelviTime) 0 else mode
+    var localOnly by rememberSaveable { mutableStateOf(false) }
+    val canFilter = thisDeviceDays.size == 7 && thisDeviceDays.map { it.date } == days.map { it.date }
+    val chartDays = if (localOnly && canFilter) thisDeviceDays else days
+    val shownMode = if (splitKelviTime && mode == 2) 0 else mode
+    val modeCount = if (splitKelviTime) 2 else 3
     val labels = listOf(R.string.statistics_chart_line, R.string.statistics_chart_bars, R.string.desk_chart_heatmap)
     val locale = LocalConfiguration.current.locales[0]
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEE, d MMM", locale) }
-    val descriptions = days.map {
+    val descriptions = chartDays.map {
         if (splitKelviTime) stringResource(R.string.desk_chart_source_summary, it.date.format(dateFormat), it.vayanaMinutes, it.kelviMinutes)
         else stringResource(R.string.desk_chart_day_summary, it.date.format(dateFormat), it.minutes)
     }
     val hint = stringResource(R.string.desk_chart_hint)
-    val averageMinutes = (days.sumOf { it.seconds } / 7.0 / 60.0).roundToInt()
+    val averageMinutes = (chartDays.sumOf { it.seconds } / 7.0 / 60.0).roundToInt()
     val averageLabel = stringResource(R.string.desk_chart_average, averageMinutes)
     val goalLabel = if (goal > 0) stringResource(R.string.desk_chart_goal, goal) else ""
     val view = stringResource(labels[shownMode])
-    val splitDescription = stringResource(R.string.desk_chart_split_description)
+    val scope = stringResource(if (localOnly && canFilter) R.string.desk_chart_this_device else R.string.desk_chart_all_devices)
+    val unknownReading = unassignedDays.any { if (splitKelviTime) it.vayanaSeconds > 0 || it.kelviSeconds > 0 else it.seconds > 0 }
     val chartHeight = maxOf(96.dp, 64.dp * LocalDensity.current.fontScale) + extraHeight.coerceAtLeast(0.dp)
-    val next = { mode = (mode + 1) % labels.size }
+    val next = { mode = (shownMode + 1) % modeCount }
+    val touchTarget = if (isMonochromeEink()) Sizes.touchTargetEink else Sizes.touchTarget
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(verticalGap)) {
+        if (canFilter) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            listOf(R.string.desk_chart_this_device, R.string.desk_chart_all_devices).forEachIndexed { index, label ->
+                FilterChip(selected = localOnly == (index == 0), onClick = { localOnly = index == 0 },
+                    leadingIcon = if (localOnly == (index == 0)) ({ Icon(Icons.Default.Check, contentDescription = null) }) else null,
+                    label = { Text(stringResource(label)) }, modifier = Modifier.heightIn(min = touchTarget))
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            labels.take(modeCount).forEachIndexed { index, label ->
+                FilterChip(selected = shownMode == index, onClick = { mode = index },
+                    leadingIcon = if (shownMode == index) ({ Icon(Icons.Default.Check, contentDescription = null) }) else null,
+                    label = { Text(stringResource(label)) }, modifier = Modifier.heightIn(min = touchTarget))
+            }
+        }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(verticalGap)) {
             Text(if (splitKelviTime) stringResource(R.string.desk_chart_split_heading, stringResource(R.string.desk_last_seven_days))
@@ -79,7 +103,7 @@ internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: D
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 DeskChartGuideLabel(stringResource(R.string.desk_chart_vayana_source), MaterialTheme.colorScheme.primary, dotted = false, solid = true)
                 DeskChartGuideLabel(stringResource(R.string.desk_chart_kelvi_source), MaterialTheme.colorScheme.secondary, dotted = false)
-            } else if (mode != 2) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            } else if (shownMode != 2) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 DeskChartGuideLabel(stringResource(R.string.desk_chart_average_compact, averageMinutes),
                     MaterialTheme.colorScheme.tertiary, dotted = true)
@@ -93,31 +117,45 @@ internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: D
                 MaterialTheme.colorScheme.outline,
             ),
             modifier = Modifier.fillMaxWidth()
-                .then(if (splitKelviTime) Modifier else Modifier.clickable(onClickLabel = hint, onClick = next))
+                .clickable(onClickLabel = hint, onClick = next)
                 .semantics {
-                contentDescription = if (splitKelviTime) splitDescription else
-                    descriptions.joinToString("; ") + ". " + averageLabel + ". " + goalLabel + ". " + hint
-                stateDescription = view
+                contentDescription = descriptions.joinToString("; ") + ". " +
+                    (if (splitKelviTime) "" else "$averageLabel. $goalLabel. ") + hint
+                stateDescription = if (canFilter) "$scope, $view" else view
             }) {
             Crossfade(targetState = shownMode, animationSpec = vayanaTween(), label = "DeskWeekChart") { chartMode ->
-                DeskWeekPlot(days, goal, chartMode, Modifier.fillMaxWidth().height(chartHeight)
+                DeskWeekPlot(chartDays, goal, chartMode, Modifier.fillMaxWidth().height(chartHeight)
                     .then(if (chartMode == 2) Modifier.padding(Spacing.sm) else Modifier), splitKelviTime)
             }
         }
-        Row(Modifier.fillMaxWidth()) {
-            days.forEachIndexed { index, day ->
-                Column(Modifier.weight(1f).then(if (splitKelviTime) Modifier.clearAndSetSemantics {
-                    contentDescription = descriptions[index]
-                } else Modifier), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(if (index == days.lastIndex) stringResource(R.string.desk_chart_today)
-                        else day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val todayLabel = stringResource(R.string.desk_chart_today)
+        val dayStyle = MaterialTheme.typography.labelSmall
+        val dayMeasurer = rememberTextMeasurer()
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cellWidth = with(LocalDensity.current) { (maxWidth / 7).roundToPx() }
+            val fullLabels = chartDays.mapIndexed { index, day ->
+                if (index == chartDays.lastIndex) todayLabel else day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+            }
+            val useNarrowLabels = fullLabels.any { dayMeasurer.measure(it, style = dayStyle, maxLines = 1).size.width > cellWidth }
+            Row(Modifier.fillMaxWidth()) {
+                chartDays.forEachIndexed { index, day ->
+                    Column(Modifier.weight(1f).clearAndSetSemantics {
+                        contentDescription = descriptions[index] + if (index == chartDays.lastIndex) ". $todayLabel" else ""
+                    }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (useNarrowLabels) day.date.dayOfWeek.getDisplayName(TextStyle.NARROW, locale) else fullLabels[index],
+                            style = dayStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
-        if (days.all { if (splitKelviTime) it.vayanaSeconds == 0L && it.kelviSeconds == 0L else it.seconds == 0L }) Text(stringResource(R.string.desk_chart_empty),
+        if (chartDays.all { if (splitKelviTime) it.vayanaSeconds == 0L && it.kelviSeconds == 0L else it.seconds == 0L }) Text(stringResource(R.string.desk_chart_empty),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (canFilter) {
+            Text(stringResource(R.string.desk_chart_synced_hint), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (unknownReading) Text(stringResource(R.string.desk_chart_unknown_device_hint),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -156,6 +194,7 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
         val leftEdge = if (mode == 2) 1.dp.toPx() else 0f
         val rightEdge = size.width - leftEdge
         val cell = (rightEdge - leftEdge) / 7
+        fun dayCenter(index: Int) = leftEdge + cell * (if (layoutDirection == LayoutDirection.Rtl) 6 - index + .5f else index + .5f)
         val layouts = labels.map { textMeasurer.measure(it, style = labelStyle,
             constraints = Constraints(maxWidth = (cell - 4.dp.toPx()).toInt().coerceAtLeast(1)),
             maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -211,7 +250,7 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
         when (mode) {
             0 -> {
                 fun sourcePoints(seconds: (DeskReadingDay) -> Long) = days.mapIndexed { index, day ->
-                    Offset(leftEdge + cell * (index + .5f), bottom - seconds(day) / plotMaximum * height)
+                    Offset(dayCenter(index), bottom - seconds(day) / plotMaximum * height)
                 }
                 val points = sourcePoints { if (splitKelviTime) it.vayanaSeconds else it.seconds }
                 val path = Path().apply {
@@ -250,21 +289,41 @@ private fun DeskWeekPlot(days: List<DeskReadingDay>, goal: Int, mode: Int, modif
                 }
             }
             1 -> {
-                days.forEachIndexed { index, day ->
-                    val barHeight = if (day.seconds > 0) maxOf(3.dp.toPx(), day.seconds / plotMaximum * height) else 0f
-                    if (barHeight > 0) drawRoundRect(accent, Offset(leftEdge + cell * index + cell * .23f, bottom - barHeight),
-                        Size(cell * .54f, barHeight), CornerRadius(3.dp.toPx()))
-                    else drawLine(grid, Offset(leftEdge + cell * (index + .3f), bottom), Offset(leftEdge + cell * (index + .7f), bottom), 3.dp.toPx())
+                fun barHeight(seconds: Long) = if (seconds > 0) maxOf(3.dp.toPx(), seconds / plotMaximum * height) else 0f
+                fun bar(x: Float, width: Float, seconds: Long, color: Color, outline: Boolean = false) {
+                    val h = barHeight(seconds)
+                    if (h > 0) {
+                        val origin = Offset(x - width / 2, bottom - h)
+                        val dimensions = Size(width, h)
+                        drawRoundRect(if (outline) paper else color, origin, dimensions, CornerRadius(3.dp.toPx()))
+                        if (outline) drawRoundRect(color, origin, dimensions, CornerRadius(3.dp.toPx()),
+                            style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 2.dp.toPx()))))
+                    } else drawLine(color, Offset(x - width / 2, bottom), Offset(x + width / 2, bottom), 2.dp.toPx())
                 }
-                goalGuide()
-                averageGuide()
                 days.forEachIndexed { index, day ->
-                    val barHeight = if (day.seconds > 0) maxOf(3.dp.toPx(), day.seconds / plotMaximum * height) else 0f
-                    dataLabel(index, leftEdge + cell * (index + .5f), bottom - barHeight)
+                    val x = dayCenter(index)
+                    if (splitKelviTime) {
+                        val direction = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
+                        bar(x - direction * cell * .16f, cell * .25f, day.vayanaSeconds, accent)
+                        bar(x + direction * cell * .16f, cell * .25f, day.kelviSeconds, kelviColor, outline = true)
+                    } else bar(x, cell * .54f, day.seconds, accent)
+                }
+                if (!splitKelviTime) { goalGuide(); averageGuide() }
+                days.forEachIndexed { index, day ->
+                    val x = dayCenter(index)
+                    if (splitKelviTime) {
+                        val y = bottom - barHeight(day.vayanaSeconds)
+                        val otherY = bottom - barHeight(day.kelviSeconds)
+                        val (vayanaTop, kelviTop) = deskSourceLabelTops(y, otherY,
+                            layouts[index].size.height.toFloat(), kelviLayouts[index].size.height.toFloat(),
+                            size.height - 2.dp.toPx(), 6.dp.toPx())
+                        dataLabel(index, x, y, ink = accent, topOverride = vayanaTop)
+                        dataLabel(index, x, otherY, ink = kelviColor, text = kelviLayouts[index], topOverride = kelviTop)
+                    } else dataLabel(index, x, bottom - barHeight(day.seconds))
                 }
             }
             else -> days.forEachIndexed { index, day ->
-                val center = Offset(leftEdge + cell * (index + .5f), size.height / 2)
+                val center = Offset(dayCenter(index), size.height / 2)
                 val radius = minOf(cell * .33f, size.height * .34f)
                 val fraction = (day.seconds / maximum).coerceIn(0f, 1f)
                 drawCircle(grid, radius, center, style = Stroke(1.5.dp.toPx()))

@@ -60,7 +60,9 @@ import kotlinx.coroutines.flow.*
 
 internal data class TodayState(val minutes: Int = 0, val goal: Int = 0, val words: Int = 0,
     val highlights: Int = 0, val current: Book? = null, val week: List<DeskReadingDay> = emptyList(), val plans: List<Pair<Book, FinishByPlan>> = emptyList(),
-    val vayanaMinutes: Int = 0, val kelviMinutes: Int = 0, val kelviIncludedInGoal: Boolean = false)
+    val vayanaMinutes: Int = 0, val kelviMinutes: Int = 0, val kelviIncludedInGoal: Boolean = false,
+    val dashboard: DeskDashboardFigures = DeskDashboardFigures(),
+    val thisDeviceWeek: List<DeskReadingDay> = emptyList(), val unassignedWeek: List<DeskReadingDay> = emptyList())
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -145,13 +147,23 @@ class ReadingDashboardViewModel @Inject constructor(
             todayLibraryState(all, plans, goal, day.date)
         }.flowOn(dispatchers.default)
         val weekStart = day.date.minusDays(6).atStartOfDay(day.zone).toInstant().toEpochMilli()
-        val readingWeek = combine(sessions.observeOverlappingSince(weekStart), includeKelviInDailyTime) { rows, include ->
-            deskReadingWeek(rows, day.date, day.zone, include) to include
+        val readingWeek = combine(sessions.observeOverlappingSince(weekStart), includeKelviInDailyTime,
+            settings.observe(SettingsRegistry.KindleDeviceName)) { rows, include, deviceName ->
+            deskReadingWeeks(rows, day.date, day.zone, include, deviceName) to include
         }.flowOn(dispatchers.default)
-        combine(library, readingWeek, reviewCounts) { state, reading, (h, w) ->
-            val (week, include) = reading
+        val sessionFigures = includeKelviInDailyTime.flatMapLatest { include ->
+            val before = day.date.plusDays(1).atStartOfDay(day.zone).toInstant().toEpochMilli()
+            sessions.observeTimings(before, include).map { deskSessionFigures(it, day.date, day.zone) as DeskSessionFigures? }
+        }.onStart { emit(null) }.catch { emit(null) }.flowOn(dispatchers.default)
+        val dashboardSettings = combine(sessionFigures, settings.observe(SettingsRegistry.WeekStart)) { figures, start -> figures to start.day }
+        combine(library, readingWeek, reviewCounts, dashboardSettings) { state, reading, counts, dashboard ->
+            val (h, w) = counts
+            val (weeks, include) = reading
+            val week = weeks.allDevices
             state.copy(minutes = week.last().minutes, week = week, words = w, highlights = h,
-                vayanaMinutes = week.last().vayanaMinutes, kelviMinutes = week.last().kelviMinutes, kelviIncludedInGoal = include)
+                thisDeviceWeek = weeks.thisDevice, unassignedWeek = weeks.unassigned,
+                vayanaMinutes = week.last().vayanaMinutes, kelviMinutes = week.last().kelviMinutes, kelviIncludedInGoal = include,
+                dashboard = deskDashboardFigures(week, dashboard.first, day.date, dashboard.second))
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TodayState())
     private val _error = MutableStateFlow(false)
@@ -274,9 +286,11 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
             }
             if (hasGoal) VayanaLinearWavyProgressIndicator(
                 progress = { (state.minutes.toFloat() / state.goal).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+            DeskDashboardStats(state.dashboard, onDetails)
             if (heroPreferences.showWeek) chartStateHolder.SaveableStateProvider("hero-week-chart") {
                 DeskWeekChart(state.week, state.goal, verticalGap = heroPreferences.verticalGapDp.dp,
-                    extraHeight = heroPreferences.extraHeightDp.dp, splitKelviTime = splitKelviTime)
+                    extraHeight = heroPreferences.extraHeightDp.dp, splitKelviTime = splitKelviTime,
+                    thisDeviceDays = state.thisDeviceWeek, unassignedDays = state.unassignedWeek)
             }
             if (!heroPreferences.showWeek && heroPreferences.extraHeightDp > 0) {
                 Spacer(Modifier.height(heroPreferences.extraHeightDp.dp))

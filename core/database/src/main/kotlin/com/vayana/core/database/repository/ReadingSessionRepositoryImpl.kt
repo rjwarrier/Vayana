@@ -11,6 +11,7 @@ import com.vayana.core.database.model.BookFormat
 import com.vayana.core.database.model.ReadingSession
 import com.vayana.core.database.model.StartedReadingSeconds
 import com.vayana.core.database.model.PhysicalReadingSessionSummary
+import com.vayana.core.database.model.ReadingSessionTiming
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -35,6 +36,9 @@ class ReadingSessionRepositoryImpl @Inject constructor(
 
     override fun observeOverlappingSince(since: Long): Flow<List<ReadingSession>> =
         readingSessionDao.observeOverlappingSince(since).map { entities -> entities.map { it.toDomain() } }
+
+    override fun observeTimings(before: Long, includeKelvi: Boolean): Flow<List<ReadingSessionTiming>> =
+        readingSessionDao.observeTimings(before, includeKelvi)
 
     override fun observeSecondsSince(since: Long): Flow<Long> = readingSessionDao.observeSecondsSince(since)
 

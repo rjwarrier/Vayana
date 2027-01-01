@@ -1,0 +1,8 @@
+<resources>
+    <string name="desk_dashboard_last_session">Last session</string>
+    <string name="desk_dashboard_less_minute">&lt;1m</string>
+    <string name="desk_chart_this_device">This device</string>
+    <string name="desk_chart_all_devices">All devices</string>
+    <string name="desk_chart_synced_hint">Other-device reading updates when you sync.</string>
+    <string name="desk_chart_unknown_device_hint">Reading without a device name appears only in All devices.</string>
+</resources>
