@@ -20,7 +20,7 @@ Repo: https://github.com/rjwarrier/Vayana.git
 Builds:
   - versionName: 0.97.4
     versionCode: 12
-    commit: v0.97.4
+    commit: c640ded1879fedc8ae76fb30f98b537b4bf7b1d9
     subdir: app
     gradle:
       - foss
@@ -30,12 +30,8 @@ Builds:
       - app/src/play
     prebuild:
       - sed -i -e '/include(":core:wear-gms")/d' -e '/include(":wear")/d' ../settings.gradle.kts
-      - sed -i '/"playImplementation"/d' build.gradle.kts
       - sed -i -e '/toolchain {/,/}/d' -e '/import org.gradle.jvm.toolchain.JavaLanguageVersion/d'
         ../build-logic/convention/build.gradle.kts ../build-logic/convention/src/main/kotlin/KotlinJvmConventionPlugin.kt
-      - sed -i '/configure<JavaPluginExtension> {/i\            configure<org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension>
-        { compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-        }' ../build-logic/convention/src/main/kotlin/KotlinJvmConventionPlugin.kt
     gradleprops:
       - vayana.abiSplits=false
 
