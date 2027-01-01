@@ -28,7 +28,6 @@ import com.vayana.core.homelibrary.HomeLibrarySync
 import com.vayana.core.designsystem.theme.pageKeyDirection
 import com.vayana.core.common.IncomingBookFiles
 import com.vayana.core.common.incomingBookUris
-import com.vayana.feature.gutenberg.GutenbergCacheWarmer
 import com.vayana.feature.library.PhysicalReadingTimerNotification
 import com.vayana.feature.library.PhysicalReadingTimerController
 import com.vayana.feature.library.PhysicalReadingTimerService
@@ -42,7 +41,6 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var incomingBookFiles: IncomingBookFiles
     @Inject lateinit var openBookRequests: OpenBookRequests
     @Inject lateinit var shortcutRequests: ShortcutRequests
-    @Inject lateinit var gutenbergCacheWarmer: GutenbergCacheWarmer
     @Inject lateinit var homeLibrarySync: HomeLibrarySync
     @Inject lateinit var kelviSync: com.vayana.core.kelvi.KelviSync
     @Inject lateinit var physicalReadingTimer: PhysicalReadingTimerController
@@ -66,7 +64,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             VayanaAppRoot()
         }
-        gutenbergCacheWarmer.start()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 physicalReadingTimer.session.collect { timer ->

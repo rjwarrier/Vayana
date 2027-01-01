@@ -56,6 +56,17 @@ function D.show(controller, books, library, memo)
         memo.stats=controller:deskReadingStats(os.time())
     end
     local all,current,queued,stats=memo.all,memo.current,memo.queued,memo.stats
+    -- Totals count this Kindle, or every synced device once a library sync has brought their time in.
+    local all_devices=stats.others_known and controller.deskTimeScope and controller:deskTimeScope()=="all" or false
+    local shown_days,split={},false
+    for i,day in ipairs(stats.days)do
+        local seconds=day.seconds
+        if all_devices and day.other then seconds=(seconds or 0)+day.other end
+        if all_devices and (day.other or 0)>=60 then split=true end
+        shown_days[i]={label=day.label,day=day.day,seconds=seconds,kindle=day.seconds,other=day.other}
+    end
+    local today=stats.today
+    if all_devices then today=(today or 0)+(stats.days[#stats.days].other or 0)end
     local function resume()
         panel=nil
         if controller.close_desk==close_handle then controller.close_desk=nil end
@@ -90,12 +101,13 @@ function D.show(controller, books, library, memo)
     end
     if Redesign then
         local week,known=0,0
-        for _,day in ipairs(stats.days)do if day.seconds~=nil then week=week+day.seconds;known=known+1 end end
+        for _,day in ipairs(shown_days)do if day.seconds~=nil then week=week+day.seconds;known=known+1 end end
         local hero
         if current then
             hero={book=current,title=current.title,author=current.author,percent=library.percent(current),
                 format=current.format,ready=ready(current),
                 time_left=controller.bookTimeLeftText and controller:bookTimeLeftText(current) or nil,
+                finish=controller.bookFinishText and controller:bookFinishText(current) or nil,
                 cover=(controller.largeCoverPath and controller:largeCoverPath(current)) or (controller.coverPath and controller:coverPath(current)),
                 on_open=function()
                     opening=true
@@ -129,9 +141,23 @@ function D.show(controller, books, library, memo)
             -- The sync menu opens over Desk: closing Desk first would leave KOReader's file browser behind it.
             on_sync_status=function()controller:quickPanel()end,
             on_close=function()close(true)end,close_callback=resume,hero=hero,
-            today=stats.today,session=stats.session,week=known>0 and week or nil,
-            goal_fraction=stats.goal_fraction,goal_text=stats.goal_text,
-            average=known>0 and week/known or nil,days=stats.days,
+            today=today,session=stats.session,week=known>0 and week or nil,
+            streak=stats.streak,
+            on_streak=controller.statsPage and function()controller:statsPage()end or nil,
+            -- The goal counts every device: its bar would mislead under this Kindle's minutes alone.
+            goal_fraction=(all_devices or not stats.others_known) and stats.goal_fraction or nil,
+            goal_space=stats.goal_fraction~=nil,
+            goal_text=(all_devices or not stats.others_known) and stats.goal_text or stats.goal_text_all,
+            average=known>0 and week/known or nil,days=shown_days,split=split,
+            others_as_of=all_devices and stats.others_as_of or nil,
+            today_scope=controller.setDeskTimeScope and (all_devices and "all" or "kindle") or nil,
+            on_today_scope=controller.setDeskTimeScope and function()
+                controller:setDeskTimeScope(all_devices and "kindle" or "all")
+                close(false);D.show(controller,books,library,memo)
+                if not stats.others_known then
+                    controller:message("Tap Sync once to bring in the reading time from your other devices.")
+                end
+            end or nil,
             scroll_y=controller.desk_scroll_y,on_scroll=function(y)controller.desk_scroll_y=y end,
             chart_style=controller.deskChartStyle and controller:deskChartStyle() or "bars",
             on_chart_style=controller.setDeskChartStyle and function(style)
@@ -197,14 +223,14 @@ function D.show(controller, books, library, memo)
     local hero={current and bookCard(current,"desk-current",true) or button(
         #all>0 and "YOUR NEXT READ\nChoose a book from your library" or "WELCOME TO VAYANA\nOpen Library to connect and get your books",
         action(function()openLibrary()end),{height=Screen:scaleBySize(100),text_font_size=21})}
-    local today_text="TODAY\n"..minutes(stats.today)
-    if (stats.goal or 0)>0 then today_text=today_text.." of "..stats.goal end
+    local today_text="TODAY\n"..minutes(today)
+    if (stats.goal or 0)>0 and (all_devices or not stats.others_known) then today_text=today_text.." of "..stats.goal end
     if (stats.streak or 0)>0 then today_text="TODAY · "..stats.streak.."-DAY STREAK"..today_text:sub(6) end
     local totals={button(today_text,nil,{height=Screen:scaleBySize(56),text_font_size=21}),
         button("THIS SESSION\n"..minutes(stats.session),nil,{height=Screen:scaleBySize(56),text_font_size=21})}
     local summary={}
-    for _,day in ipairs(stats.days)do summary[#summary+1]=day.label.." "..(day.seconds~=nil and minutes(day.seconds) or "—") end
-    local graph={button("LAST 7 DAYS · MINUTES ON THIS KINDLE\n"..table.concat(summary,"  "),nil,
+    for _,day in ipairs(shown_days)do summary[#summary+1]=day.label.." "..(day.seconds~=nil and minutes(day.seconds) or "—") end
+    local graph={button("LAST 7 DAYS · MINUTES ON "..(all_devices and "ALL DEVICES" or "THIS KINDLE").."\n"..table.concat(summary,"  "),nil,
         {id="desk-week",height=Screen:scaleBySize(150),text_font_size=14,text_font_bold=false})}
     local queueTitle={button("READ NEXT  ·  "..#queued.." queued",action(function()openLibrary("readnext")end),
         {height=Screen:scaleBySize(30),text_font_size=16})}
@@ -273,7 +299,7 @@ function D.show(controller, books, library, memo)
         end
         if panel.buttontable.button_by_id["desk-week"] then
             local ok,Chart=pcall(dofile,directory.."/deskchart.lua")
-            if ok then Chart.apply(panel.buttontable.button_by_id["desk-week"],stats.days) end
+            if ok then Chart.apply(panel.buttontable.button_by_id["desk-week"],shown_days,all_devices) end
         end
     end
     close_handle=function()close(false)end

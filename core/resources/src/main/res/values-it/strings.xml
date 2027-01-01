@@ -1122,6 +1122,15 @@
     <string name="settings_reader_custom_fonts_imported">%1$s importato.</string>
     <string name="settings_reader_custom_fonts_failed">Importazione del carattere non riuscita. %1$s</string>
     <string name="settings_reader_custom_fonts_use_builtin">Usa caratteri integrati</string>
+    <string name="settings_malayalam_fonts_title">Caratteri per il malayalam</string>
+    <string name="settings_malayalam_fonts_subtitle">Caratteri liberi per i libri in malayalam (SIL Open Font License). Scarica solo quelli che vuoi.</string>
+    <string name="settings_malayalam_font_rachana">Classico carattere da libro, scrittura tradizionale</string>
+    <string name="settings_malayalam_font_meera">Tratti uniformi, scrittura tradizionale</string>
+    <string name="settings_malayalam_font_manjari">Arrotondato e morbido</string>
+    <string name="settings_malayalam_font_noto_serif">Con grazie, come un libro stampato</string>
+    <string name="settings_malayalam_font_gayathri">Pulito e moderno</string>
+    <string name="settings_malayalam_font_download">Scarica %1$s</string>
+    <string name="settings_malayalam_font_failed">Controlla la connessione e riprova.</string>
     <string name="settings_reader_theme_title">Tema pagina</string>
     <string name="settings_reader_theme_subtitle">Scegli i colori della pagina durante la lettura.</string>
     <string name="settings_reader_theme_system">Sistema</string>
@@ -1319,6 +1328,8 @@
     <string name="reader_header_session_minutes">%1$d min</string>
     <string name="reader_footer_time_left_chapter">%1$s alla fine del capitolo</string>
     <string name="reader_footer_time_left_book">%1$s alla fine del libro</string>
+    <string name="reader_time_left_chapter_compact">%1$s capitolo</string>
+    <string name="reader_time_left_book_compact">%1$s libro</string>
     <string name="reader_duration_hours_minutes">%1$d h %2$d min</string>
     <string name="reader_duration_minutes">%1$d min</string>
     <string name="reader_read_aloud_play">Riproduci</string>
@@ -1590,6 +1601,8 @@
     <string name="dictionary_error_not_dictionary">Questo file non è un dizionario leggibile da Vayana</string>
     <string name="dictionary_error_checksum">Il download è danneggiato. Riprova.</string>
     <string name="reader_dictionary_also_in">In %1$s</string>
+    <string name="dictionary_kurup_name">E.K. Kurup (inglese → malayalam)</string>
+    <string name="dictionary_kurup_about">Significati in malayalam per accezione, prima il più comune · CC BY-SA 4.0</string>
     <string name="dictionary_olam_name">Olam (inglese → malayalam)</string>
     <string name="dictionary_olam_about">Significati in malayalam di parole inglesi · ODbL</string>
     <string name="dictionary_freedict_about">Dizionario bilingue di FreeDict</string>

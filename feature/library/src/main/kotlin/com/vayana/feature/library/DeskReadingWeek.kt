@@ -13,6 +13,25 @@ internal data class DeskReadingDay(val date: LocalDate, val seconds: Long,
     val kelviMinutes: Int get() = (kelviSeconds / 60).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
 
+internal data class DeskReadingWeeks(
+    val allDevices: List<DeskReadingDay>,
+    val thisDevice: List<DeskReadingDay>,
+    val unassigned: List<DeskReadingDay>,
+)
+
+/** Device names are the identity shared by the Android and companion sync records. */
+internal fun deskReadingWeeks(sessions: List<ReadingSession>, today: LocalDate, zone: ZoneId,
+    includeKelvi: Boolean, deviceName: String): DeskReadingWeeks {
+    val currentName = deviceName.trim().takeIf { it.isNotEmpty() }
+    val local = sessions.filter { currentName != null && it.deviceName?.trim() == currentName }
+    val unassigned = sessions.filter { it.deviceName.isNullOrBlank() }
+    return DeskReadingWeeks(
+        deskReadingWeek(sessions, today, zone, includeKelvi),
+        deskReadingWeek(local, today, zone, includeKelvi),
+        deskReadingWeek(unassigned, today, zone, includeKelvi),
+    )
+}
+
 /** Seven local calendar days, including today; split midnight sessions and exclude paused intervals. */
 internal fun deskReadingWeek(sessions: List<ReadingSession>, today: LocalDate, zone: ZoneId,
     includeKelvi: Boolean = true): List<DeskReadingDay> {

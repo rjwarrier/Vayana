@@ -57,6 +57,7 @@ class VayanaApp : Application() {
         else throw FileNotFoundException("Reading data is loading")
 
     override fun attachBaseContext(base: Context) {
+        com.vayana.core.common.RestoreJournal(java.io.File(base.noBackupFilesDir, "restore-journal.json")).recover()
         super.attachBaseContext(AppLanguage.wrap(base))
     }
 

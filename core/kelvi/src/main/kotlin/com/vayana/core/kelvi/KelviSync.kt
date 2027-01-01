@@ -166,7 +166,11 @@ class KelviSync @Inject internal constructor(
         importer.relocateCovers(legacy) { old ->
             runCatching {
                 val target = File(storageRoots.coversDir, "kelvi-${old.name}")
-                if (!target.isFile) old.copyTo(target)
+                if (!target.isFile || target.length() != old.length()) {
+                    val staging = File(target.path + ".part")
+                    old.copyTo(staging, overwrite = true)
+                    check(staging.renameTo(target)) { "Could not save migrated cover" }
+                }
                 storageRoots.relativize(target)
             }.getOrNull()
         }

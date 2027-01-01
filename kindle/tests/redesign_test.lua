@@ -52,6 +52,7 @@ function Text:getSize()
  if self.max_width then w=math.min(w,self.max_width)end
  return {w=w,h=math.floor(self.face.size*1.35)}
 end
+function Text:getBaseline()return math.floor(self.face.size*1.07+0.5)end
 local TextBox=class(Widget)
 function TextBox:init()self.line_height_px=math.floor(self.face.size*(1+self.line_height))end
 function TextBox:getSize()
@@ -128,11 +129,34 @@ checkFits(page,"Desk portrait")
 assert(shown_sections.stats and shown_sections.chart and shown_sections.queue,"Desk dropped a section on the Paperwhite screen")
 assert(ids(page)=="chart-bars,chart-line,desk-battery,desk-close,desk-current,desk-next-1,desk-next-2,desk-queue,desk-resume,desk-sync,tab-library,tab-settings,tab-sync",ids(page))
 page.taps["desk-battery"]();assert(events.battery,"Battery chip did not open battery stats")
+do
+ local function holder(w)
+  if type(w)~="table" then return end
+  if w.hold_callback then return w end
+  for _,child in ipairs(w)do local found=holder(child);if found then return found end end
+ end
+ local ui=package.loaded["ui/uimanager"]
+ local old_send,old_event=ui.sendEvent,package.loaded["ui/event"]
+ local sent
+ ui.sendEvent=function(_,event)sent=event.name end
+ package.loaded["ui/event"]={new=function(_,name)return {name=name}end}
+ local hold=holder(page)
+ assert(hold and hold.ges_events.HoldVayanaItem,"Desk title has no screenshot hold gesture")
+ local before=#closed
+ assert(hold:onHoldVayanaItem());assert(sent==nil,"Screenshot ran before the hold event finished")
+ ticks[#ticks]();assert(sent=="Screenshot" and #closed==before,"Screenshot closed Desk or sent the wrong event")
+ sent=nil;hold:onTapVayanaItem();assert(sent==nil,"A short title tap took a screenshot")
+ local picker=R.settingPicker{title="Font family",choices={"book","Custom Font"},current="book",
+  label=tostring,on_select=function()error("Screenshot selected an option")end}
+ sent=nil;before=#closed;holder(picker):onHoldVayanaItem();ticks[#ticks]()
+ assert(sent=="Screenshot" and #closed==before,"Screenshot closed the picker")
+ ui.sendEvent=old_send;package.loaded["ui/event"]=old_event
+end
 checkFits(R.desk(model{battery_text="100%",sync_text="Syncing library and reading history"}),"Desk battery and long sync status")
 -- Goal bar, goal and streak line, and time left beside the format: the page still fits.
 do
  local hero=model().hero;hero.time_left="About 3 h 10 min left"
- local goal_page,goal_shown=R.desk(model{goal_fraction=.4,goal_text="12 of 30 min today  ·  6-day streak",hero=hero})
+ local goal_page,goal_shown=R.desk(model{goal_fraction=.4,goal_text="12 of 30 min today",streak=6,hero=hero})
  checkFits(goal_page,"Desk with a goal and streak")
  assert(goal_shown.stats and goal_shown.queue,"The goal line pushed a section off Desk")
  local hit=false
@@ -218,6 +242,157 @@ local chart=find(page,0);assert(chart and #chart.points==7 and chart.points[3]==
 local painted=0
 chart:paintTo({paintRect=function()painted=painted+1 end},0,0);assert(painted>50,"The line was not drawn")
 page.taps["chart-bars"]();assert(styles[3]=="bars")
+-- All devices: one bar a day in two sections under the day's total. Kindle only: one plain bar. Both with an average line.
+do
+ local function texts(widget,out)
+  if type(widget)~="table" then return out end
+  if rawget(widget,"text") then out[#out+1]=widget.text end
+  for _,child in ipairs(widget)do texts(child,out)end
+  return out
+ end
+ local flips=0
+ local split={split=true,others_as_of="as of 28 Dec 14:38",today_scope="all",on_today_scope=function()flips=flips+1 end,days={{label="Sun"},{label="Mon",seconds=0,kindle=0,other=0},
+  {label="Tue",seconds=118,kindle=59,other=59},{label="Wed",seconds=2220,kindle=0,other=2220},{label="Thu",seconds=2460,kindle=2460,other=0},
+  {label="Fri",seconds=6060,kindle=6000,other=60},{label="Sat",seconds=5400,kindle=2580,other=2820}}}
+ -- Filled bars by column: walk the plot for rectangles as wide as a column.
+ local function bars(page)
+  local layered
+  local function seek(w)
+   if type(w)~="table" or layered then return end
+   if w.taps==nil and rawget(w,"id")=="chart-flip" then layered=w[1];return end
+   for _,child in ipairs(w)do seek(child)end
+  end
+  seek(page)
+  local columns={}
+  for _,cell in ipairs(layered[1])do if cell.dimen then
+   local found={}
+   local function walk(w)if rawget(w,"color") and rawget(w,"height") and w.height>0 and not w.text then found[#found+1]=w end;for _,child in ipairs(w)do walk(child)end end
+   walk(cell);columns[#columns+1]=found
+  end end
+  return columns,layered
+ end
+ for _,dims in ipairs({{1072,1448},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  local p,s=R.desk(model(split));p[1]:getSize();checkPaintable(p)
+  assert(p[1][1]:getSize().w<=W and p[1][1]:getSize().h==H,"Split chart does not fit "..W.."x"..H)
+  if s.stats then p.taps["desk-today-scope"]();assert(flips>0)end
+ end
+ W,H=1072,1448
+ local all=" "..table.concat(texts(R.desk(model(split)),{})," | ").." "
+ for _,text in ipairs({"TODAY · ALL DEVICES","This Kindle","Other devices as of 28 Dec 14:38"," 37 "," 41 "," 101 "," 90 "})do
+  assert(all:find(text,1,true),"Missing on Desk: "..text.." in "..all)end
+ split.average=2710;split.on_chart_style=function()end
+ local columns,layered=bars(R.desk(model(split)))
+ assert(#columns==7 and #columns[4]==1 and columns[4][1].color==170 and #columns[5]==1 and columns[5][1].color==0,"One-device days are not one plain bar")
+ assert(#columns[6]==2 and #columns[7]==2,"A day on both devices needs two sections in one bar")
+ local other,kindle=columns[7][1],columns[7][2]
+ assert(other.color==170 and kindle.color==0 and other.width==kindle.width and other.height>kindle.height,"Sections are not stacked by share")
+ assert(columns[6][1].height>=3,"A one-minute section vanished")
+ -- The average line: at its height, in dashes, never across a number.
+ local line=layered[#layered]
+ local tallest=columns[6][1].height+columns[6][2].height
+ assert(math.abs((line.height-line.level)-2710/6060*tallest)<=3,"The average is drawn at the wrong height")
+ local painted={}
+ line:paintTo({paintRect=function(_,x,y,w,h,color)if color==0 then painted[#painted+1]={x,y,w,h}end end},0,0)
+ assert(#painted>10)
+ assert(line.dark[#line.dark][3]==line.height-kindle.height,"Black bars are not known to the line")
+ line.dark={{0,line.width,0,line.height}};local white,black=0,0
+ line:paintTo({paintRect=function(_,_,_,_,_,color)if color==255 then white=white+1 else black=black+1 end end},0,0)
+ assert(white>=#painted and black==0,"The average is invisible on black bars");line.dark={};painted={}
+ line.skip={};line:paintTo({paintRect=function(_,x)painted[#painted+1]=x end},0,0)
+ line.skip={{100,300,0,line.height}};local before=#painted;painted={}
+ line:paintTo({paintRect=function(_,x,_,w,_,color)assert(x+w<=100 or x>=300,"The average crossed out a number");if color==0 then painted[#painted+1]=x end end},0,0)
+ assert(#painted>0 and #painted<before)
+ -- Kindle only: the same days without the other devices, one bar each.
+ local own={today_scope="kindle",on_today_scope=function()end,on_chart_style=function()end,average=1800,days={}}
+ for i,day in ipairs(split.days)do own.days[i]={label=day.label,seconds=day.kindle,kindle=day.kindle,other=day.other}end
+ local own_page=R.desk(model(own));columns,layered=bars(own_page)
+ for i,found in ipairs(columns)do assert(#found<=1 and (not found[1] or found[1].color==0),"Kindle only drew another device on day "..i)end
+ assert(#columns[7]==1 and #columns[4]==0 and layered[#layered].level,"Kindle only lost its bar or its average line")
+ all=table.concat(texts(own_page,{})," | ")
+ assert(not all:find("Other devices",1,true) and all:find("43",1,true) and not all:find("| 90 |",1,true),all)
+ own.average=0;columns,layered=bars(R.desk(model(own)));assert(#layered==1,"An average line without an average")
+ own.average=1800;own.chart_style="line";columns,layered=bars(R.desk(model(own)));assert(#layered==3 and layered[3].level,"The line chart has no average line")
+ split.average=nil
+ split.chart_style="line"
+ assert(table.concat(texts(R.desk(model(split)),{})," | "):find("Other devices as of 28 Dec 14:38",1,true),"The line hid how old the time is")
+ split.today_scope="kindle";split.others_as_of=nil
+ all=table.concat(texts(R.desk(model(split)),{})," | ")
+ assert(all:find("TODAY · KINDLE",1,true) and not all:find("Other devices",1,true),"The line chart was split")
+end
+-- Switching TODAY or the chart style moves and resizes nothing on Desk: same sections, same plot, same
+-- numbers and average line, with and without a daily goal.
+do
+ local function seek(w,test)
+  if type(w)~="table" then return end
+  if test(w)then return w end
+  for _,child in ipairs(w)do local hit=seek(child,test);if hit then return hit end end
+ end
+ for _,dims in ipairs({{1072,1448},{1236,1648},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  for _,goal in ipairs({false,true})do
+   local first
+   for _,view in ipairs({{"all","bars"},{"all","line"},{"kindle","bars"},{"kindle","line"},{"all","bars",true}})do
+    local all,unsynced=view[1]=="all",view[3]
+    local days={}
+    for i,minutes in ipairs({0,3,31,58,36,131,194})do
+     days[i]={label="D"..i,seconds=minutes*60,kindle=minutes*30,other=not unsynced and minutes*30 or nil}end
+    local p=R.desk(model{days=days,average=80*60,split=all and view[2]=="bars" and not unsynced,streak=39,today_scope=view[1],on_today_scope=function()end,
+     others_as_of=all and not unsynced and "as of 20:43" or nil,chart_style=view[2],on_chart_style=function()end,
+     goal_space=goal,goal_fraction=goal and all and .5 or nil,goal_text=goal and "12 of 30 min today" or nil})
+    checkFits(p,"Desk view")
+    local seen={}
+    for _,row in ipairs(p.scroller.step_scroll_grid)do seen[#seen+1]=row.content_top..":"..row.content_bottom end
+    local plot=seek(p[1],function(w)return rawget(w,"id")=="chart-flip"end)[1]
+    local line=plot[#plot];assert(line.level and line.height==plot:getSize().h)
+    seen[#seen+1]="plot "..plot:getSize().w.."x"..plot:getSize().h.." level "..line.level
+    for _,box in ipairs(line.skip)do assert(box[3]>=-4,"A number left the plot: "..box[3]);seen[#seen+1]=table.concat(box,",")end
+    local now=table.concat(seen," ")
+    first=first or now
+    assert(now==first,("Desk moved in %s/%s at %dx%d:\n%s\n%s"):format(view[1],view[2],W,H,first,now))
+   end
+  end
+ end
+ W,H=1072,1448
+ print("PASS: Desk keeps one size and place for the graph across Kindle, all devices, bars and line")
+end
+-- "min" and "days" sit on the base line of the big number beside them.
+do
+ local units=0
+ local function walk(w)
+  if type(w)~="table" then return end
+  if #w==2 and w[1].face and w[1].face.size and w[2][1] and w[2][1].text and ({[" min"]=1,[" days"]=1})[w[2][1].text] then
+   local number,unit=w[1],w[2][1]
+   local bottom=math.max(number:getSize().h,w[2]:getSize().h)
+   local number_line=bottom-number:getSize().h+number:getBaseline()
+   local unit_line=bottom-w[2]:getSize().h+unit:getBaseline()
+   assert(number_line==unit_line,"A unit hangs "..(unit_line-number_line).." px under its number");units=units+1
+  end
+  for _,child in ipairs(w)do walk(child)end
+ end
+ walk(R.desk(model{today=60,week=600,session=0,streak=39}));assert(units==4,"Units checked: "..units)
+ print("PASS: min and days share the base line of their number in all four sections")
+end
+-- The streak is the fourth number; every column stays inside its share of the row.
+do
+ local function find(widget,text)
+  if type(widget)~="table" then return end
+  if rawget(widget,"text")==text then return widget end
+  for _,child in ipairs(widget)do local hit=find(child,text);if hit then return hit end end
+ end
+ for _,dims in ipairs({{1072,1448},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  local p,s=R.desk(model{streak=128,today=86340,session=86340,week=86340,today_scope="kindle",on_today_scope=function()end})
+  checkFits(p,"Desk with a streak")
+  if s.stats then assert(find(p,"STREAK") and find(p,"128") and find(p," days"),"No streak at "..W.."x"..H)end
+ end
+ W,H=1072,1448
+ local one=R.desk(model{streak=1});assert(find(one," day") and not find(one," days"))
+ assert(find(R.desk(model{streak=0}),"STREAK"),"A streak of zero hid the number")
+ assert(not find(R.desk(model()),"STREAK"))
+ print("PASS: Desk shows the reading streak beside today, session and week")
+end
+print("PASS: Desk switches Today between this Kindle and all devices, stacks both in one bar a day, and marks the average")
 print("PASS: redesigned Desk fits portrait and landscape, keeps Read next over the chart, and routes every tap")
 print("PASS: Desk chart switches between bars and a line in place; Details sits beside Resume")
 
@@ -255,6 +430,32 @@ controller.setDeskChartStyle=function(_,v)style=v end
 desk.show(controller,books,Library);page=shown[#shown];local n=#shown
 page.taps["chart-line"]();assert(style=="line" and #shown==n+1 and shown[#shown].taps["chart-bars"],"Desk did not redraw with the line")
 controller.deskChartStyle,controller.setDeskChartStyle=nil,nil
+-- Today: this Kindle or every device, switched in place; bars keep both sides either way.
+do
+ local original,scope,told=controller.deskReadingStats,"kindle",nil
+ local others=true
+ controller.deskReadingStats=function()return {today=1200,session=60,others_known=others,goal=30,goal_fraction=.66,streak=12,goal_text="45 of 30 min today",
+  goal_text_all="45 of 30 min today on all devices",days={{label="Mon"},{label="Tue",seconds=600,other=0},{label="Wed",seconds=0,other=1800},
+  {label="Thu",seconds=60,other=30},{label="Fri",seconds=0,other=0},{label="Sat",seconds=3600,other=600},{label="Sun",seconds=1200,other=others and 1500 or nil}}}end
+ controller.deskTimeScope=function()return scope end
+ controller.setDeskTimeScope=function(_,v)scope=v end
+ controller.message=function(_,t)told=t end
+ local original_desk,seen=R.desk,nil
+ R.desk=function(m)seen=m;return original_desk(m)end
+ desk.show(controller,books,Library);page=shown[#shown]
+ assert(seen.today==1200 and seen.week==5460 and seen.today_scope=="kindle" and seen.streak==12 and not seen.split)
+ assert(seen.goal_fraction==nil and seen.goal_text:find("on all devices",1,true),"The all-device goal was shown as this Kindle's")
+ page.taps["desk-today-scope"]();page=shown[#shown]
+ assert(scope=="all" and seen.split and seen.today==2700 and seen.week==5460+3930 and seen.average==(5460+3930)/6 and not told,seen.week)
+ assert(seen.goal_fraction==.66 and seen.goal_text=="45 of 30 min today" and seen.streak==12)
+ assert(seen.days[1].seconds==nil and seen.days[3].seconds==1800 and seen.days[3].kindle==0,"All-device days are wrong")
+ page.taps["desk-today-scope"]();assert(scope=="kindle" and seen.today==1200)
+ others=false;desk.show(controller,books,Library);shown[#shown].taps["desk-today-scope"]()
+ assert(seen.today_scope=="kindle" and seen.today==1200 and told:find("Tap Sync",1,true),"No hint that a sync is needed")
+ assert(seen.goal_fraction==.66 and seen.goal_text=="45 of 30 min today","The goal bar went missing before the first sync")
+ R.desk=original_desk
+ controller.deskReadingStats,controller.deskTimeScope,controller.setDeskTimeScope,controller.message=original,nil,nil,nil
+end
 desk.show(controller,books,Library);page=shown[#shown]
 before=#closed;page.taps["tab-sync"]();assert(calls.refresh and #closed==before,"Sync hid Desk before the refresh")
 ticks[#ticks]();assert(calls.covers==2,"Desk asked covers for hidden or missing cards")
@@ -298,7 +499,7 @@ local count=0;for id in pairs(page.taps)do if id:match("^book%-")then count=coun
 page.taps["chip-all"]();page=shown[#shown];page.taps["layout-list"]();page=shown[#shown]
 assert(lib.library_view.layout=="list" and page.taps["layout-grid"] and not page.taps["layout-list"])
 checkFits(page,"Library list")
-page.taps["library-sort"]();assert(lib.library_view.sort=="title")
+page.taps["library-sort"]();assert(lib.library_view.sort=="recent")
 page=shown[#shown];page.taps["library-search"]();inputs[#inputs].buttons[1][2].callback()
 assert(lib.library_view.query=="second");page=shown[#shown]
 -- While searching, the field has an ✕ and the dialog a Clear search button: one tap back to everything.
@@ -368,7 +569,7 @@ do
  local opened
  local function settingsModel(page,n)
   local sections={}
-  for _,id in ipairs({"connection","sync","downloads","display","about"})do
+  for _,id in ipairs({"connection","sync","downloads","reading","display","about"})do
    sections[#sections+1]={id=id,label=id,selected=id=="sync",callback=function()opened=id end,rows=id=="sync" and rows(n) or {}}
   end
   return {subtitle="Paperwhite · Connected",sections=sections,page=page,on_page=function(n)opened=n end,
@@ -386,8 +587,14 @@ do
  page.taps["settings-close"]();assert(opened=="closed")
  -- A toggle redraws its own value on the next repaint, without rebuilding the page.
  local toggle=page.values[1];assert(toggle.text=="On")
- page.taps["setting-sync-1"]();toggle:render();assert(toggle.text=="Off" and toggle[1][1][1].text=="Off")
- state.minutes=30;page.values[2]:render();assert(page.values[2].text=="30 min")
+ local ui=package.loaded["ui/uimanager"]
+ local old_dirty=ui.setDirty
+ local refreshed
+ ui.setDirty=function(_,widget)refreshed=widget end
+ page.taps["setting-sync-1"]();assert(toggle.text=="Off" and toggle[1][1][1].text=="Off" and refreshed==page,
+  "Changing a toggle did not update its value and request a screen refresh")
+ state.minutes=30;page:refreshValues();assert(page.values[2].text=="30 min")
+ ui.setDirty=old_dirty
  W,H=1448,1072
  -- Six rows fit in landscape; a longer section pages.
  page=R.settings(settingsModel(1));checkFits(page,"Settings landscape");assert(page.pages==1)
@@ -398,6 +605,202 @@ do
  assert(page.taps["settings-previous"] and not page.taps["setting-sync-1"])
  W,H=1072,1448
  print("PASS: Settings page fits, pages in landscape, keeps live values and routes chips, rows and tabs")
+end
+
+-- Desk's cover ends level with the Resume button, in its own shape, however long the title is.
+do
+ for _,dims in ipairs({{1072,1448},{1236,1648},{1264,1680},{1448,1072},{758,1024},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  for _,title in ipairs({"Emma","The Thrice-Bound Fool","The Curious Incident of the Dog in the Night-Time",
+    "The Hundred-Year-Old Man Who Climbed Out of the Window and Disappeared Without Telling Anyone at All"})do
+   for _,details in ipairs({true,false})do
+    local p=R.desk(model{hero={book={},title=title,author="A. Writer",percent=89,format="EPUB",ready=true,time_left="About 30 min left",
+     on_open=function()end,on_details=details and function()end or nil}})
+    checkFits(p,"Desk cover "..W.."x"..H)
+    local row
+    local function find(w)
+     if type(w)~="table" or row then return end
+     if #w==3 and w._count==3 and w[2].width and w[3][1] and w[3].align=="left" and w[1].bordersize then row=w;return end
+     for _,child in ipairs(w)do find(child)end
+    end
+    find(p[1]);assert(row,"No cover row on "..W.."x"..H)
+    local c,text=row[1]:getSize(),row[3]:getSize()
+    assert(c.h==text.h,("Cover %d and text %d tall at %dx%d: %s"):format(c.h,text.h,W,H,title))
+    assert(math.abs(c.w*3-c.h*2)<=3,("Cover lost its shape: %dx%d"):format(c.w,c.h))
+    assert(c.w+row[2].width+text.w<=W,"Cover row is wider than the screen")
+   end
+  end
+ end
+ W,H=1072,1448
+ print("PASS: Desk cover ends level with the Resume button in its own shape for short and long titles")
+end
+
+-- The statistics page: every month takes the same room, on every screen, and each control works.
+do
+ local hits={}
+ local function hit(name)return function()hits[#hits+1]=name end end
+ local function stats(year,month,o)
+  o=o or {}
+  local days={}
+  for d=1,28 do days[("%04d-%02d-%02d"):format(year,month,d)]=(d%5)*1300 end
+  local m={subtitle="All devices as of 20:43",streak=39,longest=365,month=ReadingStats.month(days,year,month,ReadingStats.steps(0),"2026-12-28"),
+   steps=ReadingStats.steps(0),finished=o.finished or 14,books={},on_previous=hit("previous"),on_next=o.next and hit("next"),on_all=hit("all"),on_close=hit("close"),note=o.note,
+   tabs={{id="desk",label="Desk",icon="desk"},{id="library",label="Library",icon="library"},{id="sync",label="Sync",icon="sync"},{id="settings",label="Settings",icon="settings"}}}
+  for i=1,math.min(8,m.finished)do m.books[i]={title="Book "..i,on_tap=hit("book "..i)}end
+  return R.stats(m)
+ end
+ for _,dims in ipairs({{1072,1448},{1236,1648},{1264,1680},{758,1024},{600,800},{1448,1072},{800,600}})do
+  W,H=dims[1],dims[2]
+  local first
+  -- February 2027 fits four weeks, August 2026 needs six.
+  for _,when in ipairs({{2026,8},{2027,2},{2026,12},{2026,2}})do
+   for _,o in ipairs({{},{next=true},{finished=0},{note="Tap Sync once to fill in the earlier months."}})do
+    local p=stats(when[1],when[2],o);checkFits(p,"Statistics "..W.."x"..H)
+    local sizes={}
+    for i,part in ipairs(p[1][1])do if i<#p[1][1] then sizes[#sizes+1]=part:getSize().h end end
+    local now=table.concat(sizes," ")
+    first=first or now;assert(now==first,("Statistics moved at %dx%d:\n%s\n%s"):format(W,H,first,now))
+    assert(p.taps["stats-previous"] and (p.taps["stats-next"]~=nil)==(o.next==true))
+   end
+  end
+ end
+ W,H=1072,1448
+ local p=stats(2026,12,{next=true})
+ for _,id in ipairs({"stats-previous","stats-next","stats-all","stats-close","stats-book-1"})do p.taps[id]()end
+ p:onSwipe(nil,{direction="west"});p:onSwipe(nil,{direction="east"})
+ assert(table.concat(hits,",")=="previous,next,all,close,book 1,next,previous",table.concat(hits,","))
+ print("PASS: Statistics page fits every screen, keeps one layout for every month and routes its controls")
+end
+
+-- Desk: STREAK opens the statistics; the finish date gives way before the time left does.
+do
+ local function texts(widget,out)
+  if type(widget)~="table" then return out end
+  if rawget(widget,"text") then out[#out+1]=widget.text end
+  for _,child in ipairs(widget)do texts(child,out)end
+  return out
+ end
+ local opened=0
+ local function hero(left,finish)return {book={},title="Emma",author="A",percent=40,format="EPUB",ready=true,time_left=left,finish=finish,on_open=function()end,on_details=function()end}end
+ local function line(h)return table.concat(texts(R.desk(model{hero=h,streak=39,on_streak=function()opened=opened+1 end}),{})," | ")end
+ assert(line(hero("About 30 min left","tomorrow")):find("| EPUB · About 30 min left · done tomorrow |",1,true))
+ assert(line(hero(nil,"tomorrow")):find("| EPUB |",1,true) and line(hero("About 1 h left")):find("| EPUB · About 1 h left |",1,true))
+ for _,dims in ipairs({{1072,1448},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  local long=hero("About 12 h 30 min left","by Wednesday")
+  local p=R.desk(model{hero=long,streak=39,on_streak=function()opened=opened+1 end});checkFits(p,"Desk finish date "..W.."x"..H)
+  local all=table.concat(texts(p,{})," | ");assert(all:find("About 12 h 30 min left",1,true),"The time left gave way: "..all)
+ end
+ W,H=1072,1448
+ R.desk(model{streak=39,on_streak=function()opened=opened+1 end}).taps["desk-streak"]();assert(opened==1)
+ assert(not R.desk(model{streak=39}).taps["desk-streak"])
+ print("PASS: Desk shows a finish date where it fits and STREAK opens the statistics")
+end
+
+-- The card over the sleep picture stays on the screen, at its foot, for every kind of content.
+do
+ local long=("Long words of a highlight that goes on "):rep(9)
+ for _,dims in ipairs({{1072,1448},{1264,1680},{600,800}})do
+  W,H=dims[1],dims[2]
+  for _,m in ipairs({{title="A Very Long Title That Needs More Than One Line To Be Shown In Full",percent=89,time_left="About 12 h 30 min left",streak=365},
+    {title="Emma",percent=0},{streak=1},{quote=long,title="Emma"}})do
+   local painted
+   local picture={getSize=function()return {w=W,h=H}end,paintTo=function(_,_,x,y)assert(x==0 and y==0);painted=true end}
+   local overlay=R.sleepOverlay(picture,m)
+   local card=overlay[2]:getSize();checkPaintable(overlay[2])
+   local x,y;overlay[2].paintTo=function(_,_,cx,cy)x,y=cx,cy end
+   overlay:paintTo({},0,0)
+   assert(painted and x>=0 and x+card.w<=W and y>H*0.45 and y+card.h<H,("Sleep card at %s,%s %dx%d on %dx%d"):format(x,y,card.w,card.h,W,H))
+   assert(overlay:getSize().w==W and overlay:getSize().h==H)
+  end
+ end
+ W,H=1072,1448
+ print("PASS: Sleep card stays at the foot of the cover on every screen")
+end
+
+-- Setting pickers use a Vayana card, keep the selected value in view and fit long font lists.
+do
+ local choices={"book"}
+ for i=1,30 do choices[#choices+1]="A long custom font family name "..i end
+ local selected
+ local function m()return {title="Font family",choices=choices,current=choices[30],single_column=true,
+  label=function(v)return v=="book" and "Keep book setting" or v end,on_select=function(v)selected=v end}end
+ local function checkPicker(p)
+  p.card:getSize();checkPaintable(p.card)
+  local r=p.card_rect
+  assert(r.x>=0 and r.y>=0 and r.x+r.w<=W and r.y+r.h<=H,"Setting picker escaped the screen")
+ end
+ for _,dims in ipairs({{1072,1448},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  local p=R.settingPicker(m());checkPicker(p)
+  assert(p.page>1 and p.taps["picker-option-30"],"Picker did not start on the selected font")
+  p.taps["picker-option-30"]();assert(selected==choices[30])
+  p=R.settingPicker(m());p.taps["picker-previous"]()
+  local previous=shown[#shown];checkPicker(previous)
+  assert(previous.page==p.page-1)
+  previous.taps["picker-next"]();checkPicker(shown[#shown])
+  local before=selected;shown[#shown].taps["picker-cancel"]();assert(selected==before,"Cancel selected a value")
+  p=R.settingPicker(m());p.taps["picker-close"]();assert(closed[#closed]==p)
+  p=R.settingPicker{title="Line spacing",choices={"book",80,90,100,110,120,130,140,150,175,200},
+   current=120,label=tostring,on_select=function(v)selected=v end}
+  checkPicker(p);p.taps["picker-option-6"]();assert(selected==120)
+ end
+ W,H=1072,1448
+ print("PASS: Vayana setting cards fit portrait, landscape and small screens; selection, paging, Close and Cancel work")
+end
+
+-- The PIN keypad fills the screen, limits the length and clears after a refused PIN.
+do
+ for _,dims in ipairs({{1072,1448},{1236,1648},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  local sent,answer,cancelled=nil,"Wrong PIN. Try again.",0
+  local p=R.pinPage{title="Vayana is locked",detail="Enter your Vayana PIN.",cancel_text="Close Vayana",
+   on_submit=function(d)sent=d;return answer end,on_cancel=function()cancelled=cancelled+1 end}
+  checkFits(p,"PIN "..W.."x"..H)
+  for _,d in ipairs({"1","2","3","4","5","6","7","8","9"})do p.taps["pin-"..d]()end
+  p.taps["pin-delete"]();p.taps["pin-0"]();p.taps["pin-ok"]();assert(sent=="12345670","Digits sent: "..sent)
+  checkFits(p,"PIN refused")
+  p.taps["pin-ok"]();assert(sent=="","A refused PIN was kept")
+  p.taps["pin-4"]();answer=true;p.taps["pin-ok"]();assert(sent=="4")
+  assert(p.covers_fullscreen and not p.vayana_window)
+  p:onSwipe(nil,{direction="south"});assert(cancelled==1 and closed[#closed]==p)
+ end
+ -- On the sleep screen's cover: a card over its lower part, that Cancel takes away and a tap brings back.
+ for _,dims in ipairs({{1072,1448},{1236,1648},{758,1024},{600,800}})do
+  W,H=dims[1],dims[2]
+  local name=" on "..W.."x"..H
+  local sent,answer,left=nil,"Too many wrong tries. Try again in 15 minutes.",0
+  local picture={}
+  local cover={bb=picture,w=W,h=H,card={title="Emma",percent=40}}
+  local p=R.pinPage{title="Vayana is locked",detail="Enter your Vayana PIN.",cancel_text="Close book",cover=cover,
+   on_submit=function(d)sent=d;return answer end,on_cancel=function()left=left+1 end}
+  local blits,cards=0,0
+  local bb={blitFrom=function(_,from,x,y,ox,oy,w,h)assert(from==picture and x+y+ox+oy==0 and w==W and h==H);blits=blits+1 end}
+  local body=p[1][1]
+  assert(p.on_cover and body:getSize().w==W and body:getSize().h==H)
+  local card=body[1];checkPaintable(card)
+  local area=body:cardArea()
+  assert(area.x>0 and area.x+area.w<W and area.y>H*0.3 and area.y+area.h<H,("PIN card %d,%d %dx%d"):format(area.x,area.y,area.w,area.h)..name)
+  assert(card[1].dimen and card[1][1]:getSize().w<=card[1].dimen.w and card[1][1]:getSize().h<=card[1].dimen.h,"PIN card overflows"..name)
+  card.paintTo=function(_,_,x,y)assert(x==area.x and y==area.y);cards=cards+1 end
+  body.alone[2].paintTo=function()end
+  body:paintTo(bb,0,0);assert(blits==1 and cards==1)
+  for d=1,9 do p.taps["pin-"..d]()end
+  p.taps["pin-ok"]();assert(sent=="12345678")
+  p:onTapCover();assert(body[1]==card,"A tap beside the keypad closed it")
+  p.taps["pin-7"]();local before=#closed
+  p.taps["pin-cancel"]()
+  assert(not body[1] and #closed==before and left==0,"Cancel left the cover")
+  body:paintTo(bb,0,0);assert(blits==2 and cards==1,"The keypad was painted after Cancel")
+  p:onTapCover();assert(body[1]==card);p.taps["pin-ok"]();assert(sent=="","Digits typed before Cancel were kept")
+  p:onSwipe(nil,{direction="south"});assert(not body[1]);p:onClose();assert(body[1]==card,"Back did not bring the keypad back")
+  p.taps["pin-leave"]();assert(left==1 and closed[#closed]==p)
+ end
+ W,H=1448,1072
+ local sideways=R.pinPage{title="Vayana is locked",cancel_text="Close book",cover={bb={},w=1072,h=1448},on_submit=function()return true end}
+ assert(not sideways.on_cover and not sideways.taps["pin-leave"]);checkFits(sideways,"PIN sideways")
+ W,H=1072,1448
+ print("PASS: Vayana PIN keypad fits every screen, takes 8 digits, clears a refused PIN and closes with Back")
 end
 
 -- Book details: B.view's content in the redesigned page; it fits and routes every action.
@@ -486,7 +889,7 @@ do
   primary={id="menu-sync-now",text="Sync now",icon="sync",callback=hit("sync")},
   grid={{id="menu-resume",text="Resume cloud position",icon="download",callback=hit("resume")},
    {id="menu-status",text="Sync status",icon="clock",callback=hit("status")},
-   {id="menu-library",text="Vayana library",icon="library",callback=hit("library")}},
+   {id="menu-library",text="Library",icon="library",callback=hit("library")}},
   device={{id="menu-shot",text="Screenshot",icon="screenshot",callback=hit("shot")},
    {id="menu-light",text="Light off",icon="light",callback=hit("light")},{id="menu-exit",text="Exit KOReader",icon="exit",callback=hit("exit")}},
   on_close=hit("x"),close_callback=hit("outside")}
@@ -503,8 +906,45 @@ do
  menu:onTapOutside(nil,{pos={x=2,y=2}});assert(hits[1]=="outside")
  W,H=1448,1072
  menu=R.inBookMenu(m);assert(menu.card_rect.h<H and menu.card_rect.y>=0,"In-book menu overflows in landscape")
+ -- Every button of a Vayana book: every grid button, Reading settings included.
+ for _,text in ipairs({"Contents","Bookmarks","Go to page","Search","Reading settings","Desk","Settings"})do
+  m.grid[#m.grid+1]={id="menu-"..text,text=text,icon="list",callback=hit(text)} end
+ menu=R.inBookMenu(m);assert(menu.card_rect.h<H and menu.card_rect.y>=0 and menu.taps["menu-Reading settings"],"Full in-book menu overflows in landscape: "..menu.card_rect.h)
  W,H=1072,1448
  print("PASS: in-book menu card fits portrait and landscape, routes every button, and closes on a tap outside")
+end
+
+-- Word card: clear of the word on the page, one dictionary at a time, long meanings scroll.
+do
+ stub("ui/widget/scrolltextwidget",{new=function(_,o)o.text_widget={};o.getSize=function(s)return {w=s.width,h=s.height}end;return o end})
+ local hits
+ local function hit(n)return function()hits[#hits+1]=n end end
+ local function m(text,boxes)return {pages={{word="solemn",kind="adjective",dict="GNU Collaborative International Dictionary of English",text=text},
+  {word="solemn",dict="Second",text="Grave."}},boxes=boxes,on_highlight=hit("highlight"),on_wikipedia=hit("wikipedia"),on_full=hit("full"),close_callback=hit("close")}end
+ for _,dims in ipairs({{1072,1448},{1448,1072},{600,800},{800,600}})do
+  W,H=dims[1],dims[2]
+  for _,text in ipairs({"Serious.",("A long meaning. "):rep(300)})do
+   for _,y in ipairs({math.floor(H*0.1),math.floor(H*0.85)})do
+    hits={}
+    local card=R.wordCard(m(text,{{x=100,y=y,w=80,h=30}}))
+    checkPaintable(card);card.card:getSize()
+    local r=card.card_rect
+    assert(r.x>=0 and r.y>=0 and r.x+r.w<=W and r.y+r.h<=H,"Word card leaves the screen at "..W.."x"..H..": "..r.y.."+"..r.h)
+    assert(r.y>=y+30 or r.y+r.h<=y,"Word card covers the word at "..W.."x"..H)
+    assert((card.scroll~=nil)==(#text>100),"Only long meanings scroll")
+    assert(not card.scroll or card.scroll.dialog==card)
+    assert(not card.taps["word-previous"]);card.taps["word-next"]()
+    local second=shown[#shown];assert(second.index==2 and closed[#closed]==card and #hits==0,"Turning to the next dictionary ended the lookup")
+    second.taps["word-wikipedia"]();assert(closed[#closed]==card,"Wikipedia closed the card")
+    second.taps["word-full"]();assert(closed[#closed]==second and table.concat(hits,",")=="wikipedia,full")
+    second:onCloseWidget();assert(#hits==2,"Leaving the card for another window ran the reader's clean-up")
+    hits={};R.wordCard(m(text)).taps["word-highlight"]();R.wordCard(m(text)).taps["word-close"]()
+    assert(table.concat(hits,",")=="highlight,close",table.concat(hits,","))
+   end
+  end
+ end
+ W,H=1072,1448
+ print("PASS: word card stays on screen and clear of the word, pages dictionaries, scrolls long meanings and routes every button")
 end
 
 -- Battery page: level, estimate, three rates, the 7-day chart and notes; fits portrait and landscape.
@@ -570,6 +1010,35 @@ do
  assert(page.taps["about-close"] and page.taps["about-details"] and page.taps["tab-desk"])
  W,H=1072,1448
  print("PASS: About page shows the Vayana mark, status and details, a QR code and links, and fits both ways")
+end
+
+-- The card on the sleep screen, with and without today's reading.
+do
+ local function texts(w,out)
+  if type(w)~="table" then return out end
+  if type(w.text)=="string" and w.text~="" then out[#out+1]=w.text end
+  for _,child in ipairs(w)do texts(child,out)end
+  return out
+ end
+ local picture={getSize=function()return {w=W,h=H}end}
+ local long=string.rep("A long title of a book ",12)
+ local heights={}
+ for _,size in ipairs({{1072,1448},{758,1024}})do
+  W,H=size[1],size[2]
+  for i,m in ipairs({{title=long,percent=42,time_left="About 12 h 30 min left",streak=128},
+    {title=long,percent=42,time_left="About 12 h 30 min left",today="Goal reached · 20 min today",streak=128}})do
+   local page=R.sleepOverlay(picture,m);checkPaintable(page)
+   local card=page[2]:getSize();heights[i]=card.h
+   assert(card.w<=W and card.h+48<=H/2,"The sleep card covers the picture")
+   local all=table.concat(texts(page[2],{})," | ")
+   assert(all:find("128-day streak",1,true) and all:find("42%",1,true) and (not m.today or all:find(m.today,1,true)),all)
+   local function rows(w)if type(w)~="table" then return end;assert(w==page[2] or w:getSize().w<=card.w,"A line leaves the card");for _,child in ipairs(w)do rows(child)end end
+   rows(page[2])
+  end
+  assert(heights[2]>heights[1])
+ end
+ W,H=1072,1448
+ print("PASS: sleep screen card has today's reading on a line of its own and stays inside the picture")
 end
 
 for name,value in pairs(saved)do package.loaded[name]=value end

@@ -332,6 +332,7 @@ Gérez les dictionnaires dans **Paramètres → Texte de la liseuse → Dictionn
 | --- | --- | --- |
 | Open English WordNet | Définitions anglaises modernes avec exemples | **Obtenir le dictionnaire** télécharge le ZIP gratuit dans le navigateur ; ensuite **Installer le ZIP** |
 | GCIDE (Webster’s 1913) | Anglais, y compris les mots anciens et littéraires | Le bouton de téléchargement le récupère chez GNU et le construit sur le téléphone, ce qui prend quelques minutes |
+| E.K. Kurup | Anglais → malayalam | Bouton de téléchargement |
 | Olam | Anglais → malayalam | Bouton de téléchargement |
 | FreeDict | Plus de 300 dictionnaires bilingues | **Plus de dictionnaires** ouvre le catalogue FreeDict, vos langues en premier |
 | Votre propre dictionnaire | Tout dictionnaire StarDict | **Importer un fichier StarDict**, puis choisissez la langue des mots et celle des sens |
@@ -615,6 +616,7 @@ L’accès réseau intervient lorsque vous choisissez ou configurez une fonction
 | Goodreads | Recherche de métadonnées/couvertures et recours au navigateur |
 | Wiktionary/Wikipedia | Mot ou expression sélectionné lorsque vous demandez une consultation |
 | Téléchargements de dictionnaires | Téléchargements depuis Open English WordNet, GNU (GCIDE), Olam ou FreeDict lorsque vous installez un dictionnaire ; les recherches hors ligne restent sur l’appareil |
+| Polices pour le malayalam | Un fichier de police depuis Google Fonts sur GitHub ou Swathanthra Malayalam Computing sur GitLab, uniquement lorsque vous téléchargez cette police |
 | Traduction | Texte sélectionné transmis à l’application/au fournisseur de traduction choisi |
 | Synchronisation GitHub | Métadonnées de synchronisation et fichiers de livres/couvertures chiffrés avec AES-GCM ; les identifiants du dépôt et le jeton restent dans les paramètres de l’application sur l’appareil |
 | Recherche de couvertures | Métadonnées de recherche du livre nécessaires à la source choisie |

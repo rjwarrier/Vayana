@@ -246,19 +246,26 @@ class BackupManager @Inject constructor(
                 val customizations = customizationsFile.takeIf { it.isFile }?.let {
                     ReaderCustomizationsBackup.parse(it.readText()).also { data -> data.validateFonts(File(stagingDir, "fonts")) }
                 }
-                val originalCustomizations = customizations?.let { ReaderCustomizationsBackup.capture(context, settingsRepository) }
 
                 validateStagedBackup(context, stagingDir, manifest.databaseVersion)
 
                 // Point of no return: once the live database is closed the process can no
                 // longer serve requests, so every path from here ends in a restart.
-                database.close()
                 val dbFile = context.getDatabasePath(DatabaseFileName)
                 val dbWal = File(dbFile.path + "-wal")
                 val dbShm = File(dbFile.path + "-shm")
                 val stashed = listOfNotNull(dbFile, dbWal, dbShm, storageRoots.booksDir, storageRoots.coversDir,
                     storageRoots.fontsDir.takeIf { customizations != null })
 
+                val journal = com.vayana.core.common.RestoreJournal(File(context.noBackupFilesDir, "restore-journal.json"))
+                try {
+                    journal.begin(stashed, listOf(File(context.filesDir, "datastore/vayana_settings.preferences_pb"),
+                        File(context.applicationInfo.dataDir, "shared_prefs/reader_pronunciations.xml")))
+                } catch (failure: Throwable) {
+                    runCatching { journal.recover() }
+                    throw failure
+                }
+                database.close()
                 try {
                     stashed.forEach { stashAside(it) }
 
@@ -275,7 +282,8 @@ class BackupManager @Inject constructor(
                     }
                     if (settingsMap.isNotEmpty()) settingsRepository.importFromMap(settingsMap)
 
-                    stashed.forEach { discardStash(it) }
+                    journal.commit()
+                    journal.recover()
                     stagingDir.deleteRecursively()
                     restartApp()
                     RestoreOutcome.Success
@@ -284,8 +292,9 @@ class BackupManager @Inject constructor(
                     // is already closed at this point, so the process must restart no matter
                     // what interrupted the swap - there is no "let the caller decide" option.
                     withContext(NonCancellable) {
-                        runCatching { stashed.forEach { unstash(it) } }
-                        runCatching { originalCustomizations?.restore(context, settingsRepository) }
+                        runCatching { journal.recover() }
+                        // Reload restored settings on restart; writing through the live DataStore here
+                        // would overwrite the recovered file with its cached replacement values.
                         stagingDir.deleteRecursively()
                         restartApp()
                         RestoreOutcome.Failed(
@@ -310,11 +319,8 @@ class BackupManager @Inject constructor(
     private fun stashAside(file: File) {
         if (!file.exists()) return
         val backup = file.restoreBackupSibling()
-        backup.deleteRecursively()
-        if (!file.renameTo(backup)) {
-            file.copyRecursively(backup, overwrite = true)
-            file.deleteRecursively()
-        }
+        check(!backup.exists())
+        check(file.renameTo(backup)) { "Could not preserve original $file" }
     }
 
     private fun unstash(file: File) {

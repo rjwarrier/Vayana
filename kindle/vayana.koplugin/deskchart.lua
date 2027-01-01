@@ -19,7 +19,7 @@ function Bar:paintTo(bb,x,y)
         bb:paintRect(x+margin,y+self.height-line-self.fill,self.width-2*margin,self.fill,Blitbuffer.COLOR_BLACK)
     end
 end
-function C.apply(button,days)
+function C.apply(button,days,all_devices)
     local group
     local ok=pcall(function()
         local width=button.label_container.dimen.w
@@ -38,7 +38,7 @@ function C.apply(button,days)
                     TextWidget:new{text=day.label,face=Font:getFace("cfont",13)}}}
         end
         group=VerticalGroup:new{align="center",
-            TextWidget:new{text="LAST 7 DAYS · MINUTES ON THIS KINDLE",face=Font:getFace("cfont",14)},bars}
+            TextWidget:new{text="LAST 7 DAYS · MINUTES ON "..(all_devices and "ALL DEVICES" or "THIS KINDLE"),face=Font:getFace("cfont",14)},bars}
         group:getSize()
         button.label_widget:free(true)
         button.label_widget=group

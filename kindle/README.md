@@ -1,13 +1,84 @@
 # Vayana companion for KOReader
 
+## Screenshots of Vayana pages
+
+Long-press the page title at the top left (**Vayana**, **Settings**, **Battery**, etc.) to capture the current screen. In a setting picker, long-press its title, such as **Font family**. The page or picker stays open and keeps its position. KOReader saves the image in its configured screenshot folder, normally `koreader/screenshots/`.
+
+## Reading preferences
+
+**Settings → Reading** has pickers for font family, font size, line spacing, left/right margins and top/bottom margins. Choices are saved on this Kindle and applied to reflowable Vayana books when they open. Changing a choice also applies it to the open Vayana book. PDFs keep their existing layout controls.
+
+While reading a Vayana book, open the Vayana in-book menu and tap **Reading settings** to reach these controls directly. Closing Settings returns to the book. This button can be moved or hidden in Customization.
+
+Each option starts at **Keep book setting**. Choosing that again stops Vayana from overriding the option; it leaves the current book's layout as it is. Margins and font sizes use KOReader's size units, which scale for the screen. Line spacing is a percentage, with 100% as normal.
+
+Margins offer 0–30 in steps of 1, then 35–100 in steps of 5. Line spacing offers 50–200% in steps of 5%. The picker opens on the page containing your current choice.
+
+**Settings → Reading → Malayalam fonts** downloads free book fonts, only the ones you choose. All are under the SIL Open Font License, and they are the same files the Android app offers:
+
+| Font | Style | Size |
+| --- | --- | --- |
+| Rachana | Classic book face, traditional script | 297 KB |
+| Meera | Even strokes, traditional script | 302 KB |
+| Manjari | Rounded and soft | 151 KB |
+| Noto Serif Malayalam | Serif, like a printed book | 242 KB |
+| Gayathri | Clean and modern | 163 KB |
+
+Restart KOReader after a download, then choose the font under **Font family**. It applies to all your Vayana books, or pick **Keep book setting** there and set it for one book in KOReader's own font menu. Tap an installed font in the list to remove it. The fonts come from Google Fonts on GitHub and Swathanthra Malayalam Computing on GitLab; each file is checked before it is saved to `koreader/fonts/vayana/`. Only the regular weight is downloaded.
+
+For other custom fonts, create **`koreader/fonts/vayana/`** on the Kindle and copy `.ttf` or `.otf` files into it, including bold and italic variants if you have them. Restart KOReader after adding fonts. The font picker lists these first, marked **custom**, alongside the other fonts KOReader discovers. Long lists have Previous/Next buttons.
+
+Upload interval and daily goal also use pickers. Pickers use Vayana's rounded cards and buttons, with the current choice filled black. Classic layout uses a check mark. Close, Cancel or a tap outside leaves the value unchanged. Settings values refresh after changes.
+
+## Reading time from other devices on Desk, 0.96 preview
+
+- **Light on waking.** Waking the Kindle turns the front light on at 10 (KOReader's 0–24 scale), at any hour and on any screen. The **Reading light** level and **Light off from 9:00 to 18:00** now act only when you open a book.
+- **Book cover while asleep.** **Settings → Display → Book cover while asleep** shows the cover of the book you last opened as the sleep screen, without a message over it. It uses KOReader's own sleep screen, so it works while KOReader is running, and a book without a cover shows KOReader's fallback picture. Turning it off puts your earlier sleep screen back. Off by default. Not available while Amazon's Special Offers screen is on.
+- **On the sleep screen.** **Settings → Display → On the sleep screen** adds a card at the foot of that cover: **Progress** (title, percent, time left, and today's reading, counted towards your daily goal if you set one), **Reading streak**, both, or **One of my highlights**, a different one from that book each time the Kindle sleeps. **Cover only** is the default. Anyone who picks up the Kindle can read the card, also with a Vayana PIN set.
+- **Vayana PIN.** **Settings → Connection → Vayana PIN** sets a PIN of 4 to 8 digits, separate from the Kindle's own passcode.
+  - Desk, Library, Settings and the other Vayana pages ask for it. After sleep it also covers an open Vayana book or page; **Close book** or **Close Vayana** leaves without unlocking. Sync goes on behind it.
+  - With **Book cover while asleep** on, the keypad stands on that cover after waking. **Cancel** (or Back, or a swipe down) leaves only the cover on the screen, still locked; tap it to enter the PIN. The cover is kept in memory only, about 1.5 MB. A page turned sideways, or a PIN asked for at any other time, shows the plain keypad.
+  - The light is on at 10 while a PIN is entered, and goes back to what it was afterwards. After waking it stays at 10.
+  - **Ask for the PIN** chooses when Vayana locks again: after every sleep (default), after 15 minutes asleep, or only when KOReader starts.
+  - Five wrong tries start a wait of 30 seconds, which doubles up to 15 minutes. Changing the PIN or turning it off needs the current one.
+  - It keeps people out of Vayana's pages. It does not encrypt anything: books can still be opened over USB, and KOReader's file browser still lists them, though opening a Vayana book there asks for the PIN.
+  - Forgotten PIN: connect the Kindle to a computer, delete `koreader/settings/vayana-pin.json` and restart KOReader. Only a salted hash of the PIN is saved there, and it is never uploaded.
+- **Statistics.** Tap **STREAK** on Desk, or **Settings → Display → Reading statistics**. It counts every synced device and shows:
+  - your streak and the longest one, how many of the month's days you read on, and the books finished that year (physical books and audiobooks too, as on the phone);
+  - a calendar: the darker a day, the more you read. The arrows, or a swipe, change the month. With a daily goal set, the middle shade is a day that reached it;
+  - the covers of the books you finished; tap one for its page, or **See all** for Library's **Finished** tab.
+
+  The months before the last two weeks come from the synced history: tap **Sync** once after installing. Daily totals are kept in `koreader/settings/vayana-cache/reading-history.json`.
+- **Finish date.** Next to the time left, Desk says when you would finish the book, such as *done by Wednesday*. It divides the time left by your usual day: the average of the last 14 days on all devices, days without reading included. It needs three days with reading, and is left out where it does not fit.
+- **TODAY: this Kindle or all devices.** Tap **TODAY** on Desk to switch between **TODAY · KINDLE** and **TODAY · ALL DEVICES** (this Kindle plus your phone, tablet and other Kindles). **This week**, the average and the line chart follow the same choice. Also at **Settings → Display → Reading time on Desk**. It starts on this Kindle only.
+- **One bar a day, in two sections.** With all devices, each bar in **Last 7 days** is the day's total: black below for this Kindle, grey above for the other devices. With this Kindle only, it is one plain bar of Kindle time. The line chart shows the total of the same choice.
+- **Average line.** A dashed line across the bars and the line chart marks the average shown in the heading. It breaks at a day's number instead of crossing it out.
+- Other devices' time comes from the last **Sync** of the library, so reading since then is not in it yet; *Other devices as of 14:38* under the chart shows how recent it is. Sync once after updating to bring it in.
+- Kelvi (audiobook) time is left out, as on the phone's Desk by default. **This session** and the status bars still count this Kindle only.
+- **STREAK**, the fourth number beside **This week**, is how many days in a row you have read, on any device. A day counts with at least a minute of reading in all, or your daily goal if one is set. Today not counting yet does not end it. The first **Sync** works it out from your whole synced history; days read only on another device count after a sync.
+- The classic Desk uses the same choice for its totals and chart, without the two sections and the average line.
+
+## Dictionaries and word lookup, 0.96 preview
+
+**Settings → Reading → Dictionaries** adds dictionaries for holding a word in a book:
+
+- **English to Indian languages** offers eight dictionaries that explain English words in Malayalam (E.K. Kurup, 16,952 words with the usual sense first, and Olam, 59,074 words), Tamil (276,232), Bengali (36,266), Kannada (30,799), Telugu (28,361, mostly Brown's dictionary), Urdu (23,359) and Hindi (FreeDict, 22,869). Tamil, Bengali, Kannada, Telugu and Urdu come from each language's own Wiktionary. Common irregular forms (went, children) lead to their base word. E.K. Kurup's comes from his thesaurus, with up to ten Malayalam words for each sense. The Malayalam, Tamil, Telugu and Kannada ones bring a Noto font, because KOReader has no good letters for them. They download from the `dictionaries-1` release of this repository. It is a pre-release, so the Android app never offers it as an update.
+  - `python kindle/tools/build-dictionaries.py SOURCES OUTPUT` makes them again from the published sources named at the top of the script. Each keeps its source's licence, given in its `NOTICE.txt`. Upload them as a pre-release, so the Android app never takes it for a new version, and update the word counts in `dictionaries.lua`.
+  - Marathi, Gujarati, Punjabi and Odia are missing: no openly licensed dictionary with enough English words was found. The files shared online for other Tamil, Telugu and Kannada dictionaries (Pals, University of Madras, Mysore University) state no open licence, so they are not offered.
+- **Browse open dictionaries** lists KOReader's catalogue by the language of the words. Only entries with a clearly open licence (GPL, GFDL, Creative Commons BY or BY-SA, public domain, ODbL, MIT, CeCILL) and a secure (https) download are shown, each with its licence. Some of its links stopped working in December 2026, when that project moved its files; Vayana uses the last release that still has them. KOReader does the download: it shows the size and asks first, and the dictionary works at once.
+- **Install from a file** takes a StarDict dictionary in a `.zip`, `.tar.gz`, `.tar.zst` or similar archive that you copied to the Kindle. It needs `.ifo`, `.idx` and `.dict` (or `.dict.dz`) files. Only dictionary data, style sheets and pictures are unpacked; scripts in the archive are left out, because KOReader would run them. Restart KOReader afterwards. Please install only dictionaries you are allowed to use. Amazon's Kindle dictionaries do not work in KOReader.
+- **Remove** deletes an installed dictionary after asking.
+
+**Simple word lookup** (on by default) shows the result of holding a word in any book, from Vayana or not, on a plain card, away from the word: the word, what kind of word it is, and its meanings. For KOReader's GNU English dictionary (GCIDE) it leaves out pronunciation keys, word origins and old quotations. **Previous** and **Next** switch dictionaries, **Highlight** saves the word as a highlight, and **Wikipedia** searches there. **Full entry** opens KOReader's own window with everything else: links inside the entry, selecting text in it, translation and the vocabulary builder. Turn the setting off to always use that window.
+
 ## Time left, reading goal, Highlights page and tags, 0.96 preview
 
 - **Time left.** A new status bar item, **Time left in chapter and book** (Settings → Display → Status bar; off by default, on in the **Reading stats** preset), shows `Ch 8m · Book 3h10m`. It follows the text labels setting (`Chapter 8m left · Book 3h10m left`, or `8m · 3h10m`). The pace is your own: the typical time per page in this book. Until you have turned a few pages in a book it shows nothing rather than a guess. The chapter part needs KOReader's table of contents; without one only the book time shows.
   - Desk's **Continue reading** card and **Book details** also show *About 3 h 10 min left* for a book you have read on this Kindle. That uses the pace and page count saved when you last put the book down.
-- **Daily reading goal and streak.** **Settings → Display → Daily reading goal** cycles Off, 10, 15, 20, 30, 45, 60 and 90 minutes. With a goal set, Desk shows a bar under TODAY and a line such as *12 of 30 min today · 6-day streak*.
+- **Daily reading goal and streak.** **Settings → Display → Daily reading goal** offers Off, 10, 15, 20, 30, 45, 60 and 90 minutes. With a goal set, Desk shows a line such as *12 of 30 min today* and, when TODAY counts the same devices, a bar under it.
   - A day counts towards the streak when it reaches the goal, or any whole minute with no goal.
   - Today's reading not reaching the goal yet never ends yesterday's streak; a whole day missed does.
-  - The streak is kept on this Kindle only, like Desk's totals, and can run longer than the 14 days of totals Desk keeps. A new goal applies from then on: a streak already running keeps its days.
+  - The goal and the streak count reading on all your devices, the others as of the last library sync. The streak can run longer than the 14 days of totals Desk keeps. A new goal applies from then on: a streak already running keeps its days.
 - **Highlights page.** The bookmark button in Desk's header (also **Settings → Sync → Highlights and notes**, and **Highlights** on the classic Desk) lists your highlights and notes across the Vayana books on this Kindle, most recently highlighted book first.
   - Tap a book for its passages in book order (✎ marks a note), then a passage to read it in full with its chapter and note.
   - **Go to highlight** opens the book at that passage, without asking about the cloud position. In the book that is already open it goes straight there; KOReader's Back returns you to where you were.
@@ -52,7 +123,7 @@
   - **Header:** the book's title.
   - **Page strip:** current page, last synced page and last sync time, with any pending sync work under it.
   - **Sync now:** one main button, or **Sync library** for a book not opened from Vayana.
-  - **Buttons:** Resume cloud position, Sync status, Vayana library and Vayana settings. Vayana settings now opens the Settings page, which returns to the book.
+  - **Buttons:** Resume cloud position, Sync status, Desk, Library and Settings. Settings opens the Settings page, which returns to the book.
   - **Book views:** Contents (the chapter list), Bookmarks, Go to page and Search open KOReader's own views straight from the card, without going through the ☰ menu. Like the other buttons, each can be hidden or moved in Customization.
   - **Bottom row:** Screenshot, Light on/off and Exit KOReader.
   - **Your choices:** the order and hidden buttons from Customization still apply.
@@ -83,7 +154,7 @@ Desk and Library follow the new Kindle design: a serif title bar, large covers, 
   - **Read next** card: up to two queued books with covers (tap one for its page) and **See all**. With an empty queue it shows **Browse library**.
   - The sync pill in the header shows **Synced 17:02**, or what is waiting ("2 unsent", "Syncing… 40%"). Tap it for the quick panel. ✕ closes Desk.
 - **Library.**
-  - Search box, sort button (Recent, Title A-Z, Top rated, By series) and a grid/list switch on one row.
+  - Search box, sort button (Last added, Last read, Title A-Z, Top rated, By series) and a grid/list switch on one row.
   - Filter chips: All · count, Reading, Downloaded, Read next, Finished.
   - A grey **Continue** strip with **Resume**. While a Vayana book is open it also has **Resume cloud position** and **Send Kindle position**.
   - Book cards in two columns: cover, title, author, a progress bar and a status line ("Reading · 63%", "Finished ✓", or the format, plus "On Kindle" when downloaded). The list view shows one book per row.
@@ -157,8 +228,8 @@ The tile writes `koreader/settings/vayana-open-library` with the time it was tap
 - **Next in series.** A book's page shows **Next in series: Title (#n)** when the library has the next numbered book in its series (fractional numbers such as 1.5 count). It opens that book's page.
 - **End of a book.** Reaching the end of a Vayana book shows Vayana's prompt in place of KOReader's pop-up: **Mark finished** (KOReader's own status; the finish date uploads with your position), **Next in series**, which marks the book finished first, **Vayana library**, and **More options** for KOReader's own end-of-book pop-up. It appears only when KOReader is set to ask (Settings → Document → End of document action → Ask with popup dialog), as by default.
 - **Light switch in the quick panel.** **Light off** / **Light on** turns the light off, or on at your Reading light level (10 with Don't change).
-- **Daytime hours.** **Reading light → Daytime hours** sets when the light goes off on opening a book or waking, in whole hours; a start after the end spans midnight.
-- **Library tabs and sorting.** New **Read next** (your queue from the Android app, pinned first, unfinished only) and **Finished** tabs. The sort button cycles **Recent first**, **Title A-Z**, **Top rated** (Goodreads rating) and **By series** (each series in reading order, then the rest by title).
+- **Daytime hours.** **Reading light → Daytime hours** sets when the light goes off on opening a book, in whole hours; a start after the end spans midnight.
+- **Library tabs and sorting.** New **Read next** (your queue from the Android app, pinned first, unfinished only) and **Finished** tabs. The sort button cycles **Recently added** (the order Library opens in), **Recently read** (unread books after those, newest first), **Title A-Z**, **Top rated** (Goodreads rating) and **By series** (each series in reading order, then the rest by title).
 - **Remove finished downloads.** In Vayana settings and Connection: removes the downloaded files of finished books after showing how many and how much space they free. The open book is skipped; reading progress and highlights are kept.
 - **Sharper covers on a book's page.** Opening a book's page fetches a 360 × 540 cover for it in the background and redraws the page. The 40 most recent are kept.
 - **Book page crash safety.** If the page cannot be drawn, it closes and shows the same details in a plain dialog instead of taking KOReader down.
@@ -166,7 +237,7 @@ The tile writes `koreader/settings/vayana-open-library` with the time it was tap
 ## Book details, daytime light, progress bar and quick panel, 0.7.3
 
 - **Book details page.** Tapping a book in the Vayana library opens its page, as in the Android app: the cover, title, author and series; format, progress, reading time and whether it is on this Kindle; the Goodreads rating, ratings count and first publication year; your star rating; tags; started, finished and last-read dates; and **About this book**, the description, scrollable. The button on the page follows the book: **Read**, **Resume reading · 42%**, **Open book** once finished, or **Download and read** / **Download and resume** when it is not on the Kindle yet. **Remove download** and **Back to library** sit beside it; the close button or a swipe down from the top also returns to the library. Ratings are shown, not changed, on the Kindle.
-- **More in the quick panel.** Holding the top-right corner (or the Vayana quick panel action) now also offers **Vayana settings**, every item of Tools → Vayana in one menu; **Screenshot**, KOReader's own, taken a moment after the panel closes and saved where KOReader saves screenshots (`koreader/screenshots/`); and **Exit KOReader**, the same as the ☰ menu's Exit.
+- **More in the quick panel.** Holding the top-right corner (or the Vayana quick panel action) now also offers **Settings**, every item of Tools → Vayana in one menu; **Screenshot**, KOReader's own, taken a moment after the panel closes and saved where KOReader saves screenshots (`koreader/screenshots/`); and **Exit KOReader**, the same as the ☰ menu's Exit.
 - **Light off in the daytime.** When you open a book or wake the Kindle between 9:00 and 18:00, the front light is turned off; at other times it is set to the **Reading light** level as before. It is on by default; turn it off with **Vayana → Reading light → Light off from 9:00 to 18:00**. With **Don't change** selected, the light is still turned off in the daytime and left alone at night. Picking a level from **Reading light** shows it at once, even in the daytime; the daytime rule acts only when you open a book or wake the Kindle. Changes made while reading are kept until the next wake.
 - **Progress bar in the Bottom status bar menu.** KOReader's progress bar is not a text item, so it could not be hidden from **Vayana → Status bar → Bottom status bar**. That menu now has **Progress bar**, KOReader's own progress bar settings: show or hide the bar, use a chapter bar, place it above, beside or below the items, and chapter markers.
 
@@ -183,7 +254,7 @@ Both bar menus have **Arrange Vayana items**, enabled when at least two Vayana i
 
 ### Customization
 
-**Vayana → Customization** is also reachable through **Vayana settings** in the corner panel:
+**Vayana → Customization** is also reachable through **Settings** in the corner panel:
 
 - **Text labels:** default, full (`Session 12m`, `Today 30m`), or short (`S 12m`, `T 30m`).
 - **Vayana item separators:** follow KOReader, dots, vertical lines, or spaces within the Vayana group. KOReader's own items keep their own formatting.
@@ -197,7 +268,7 @@ Both bar menus have **Arrange Vayana items**, enabled when at least two Vayana i
 
 While reading a Vayana book, you no longer need Tools → Vayana:
 
-- **Hold the top-right corner of the page** to open the Vayana quick panel: **Sync now**, **Resume cloud position**, **Sync status** and **Vayana library**. Beneath the last-sync time, it shows the **last synced page** and **current page**, using the current EPUB layout or PDF page numbers. An unsynced position says **Not synced yet**; a position that cannot be resolved says **Unavailable**. The first time a Vayana book opens with that corner free, the companion asks whether to turn this on. Switch it later with **Vayana → Hold top-right corner opens Vayana**; it is an ordinary KOReader gesture, so you can also move it in the Gesture manager. A corner that already has another action is never replaced without asking.
+- **Hold the top-right corner of the page** to open the Vayana quick panel: **Sync now**, **Resume cloud position**, **Sync status**, **Desk** and **Library**. Beneath the last-sync time, it shows the **last synced page** and **current page**, using the current EPUB layout or PDF page numbers. An unsynced position says **Not synced yet**; a position that cannot be resolved says **Unavailable**. The first time a Vayana book opens with that corner free, the companion asks whether to turn this on. Switch it later with **Vayana → Hold top-right corner opens Vayana**; it is an ordinary KOReader gesture, so you can also move it in the Gesture manager. A corner that already has another action is never replaced without asking.
 - **Tap the top of the page → ☰ menu.** **Vayana library** and **Sync with Vayana** (with the last sync time) are the first two items.
 - **Gestures and QuickMenus.** **Vayana quick panel (sync and library)** and **Sync with Vayana now** are KOReader actions next to **Open Vayana library**.
 
@@ -247,6 +318,8 @@ In Vayana books, the companion adds three short items to KOReader's status bars:
 Tick an item under Vayana → Status bar → Top status bar or Bottom status bar to show it there; untick it to turn it off. Top items use KOReader's top status bar (the Alt status bar), which exists only for EPUBs in page mode; when it is off, or in PDFs, they show at the bottom. Bottom items appear as the status bar's External content item, which you can move with the status bar's Arrange items setting. Times follow the page-turn rules above, and they update when the bars redraw on page turns, so they add no screen refreshes. While a page is being read, the shown time grows by at most one typical page.
 
 ## Reading light, 0.5.1
+
+Since 0.96, waking always sets the light to 10; the rest of this section now applies to opening a book.
 
 Opening a book, or waking the Kindle with a book open, sets the front light to one level: 6 by default, on KOReader's own 0–24 scale as shown in its frontlight panel. Choose another level, your current brightness, or "Don't change" under Vayana → Reading light. Brightness changes made while reading stay until the next wake. The light is set a moment after waking, after KOReader's own restore, and only while a book is open.
 

@@ -56,12 +56,22 @@ assert(bottom[1]()=="S 2m | T 10m | Synced",bottom[1]())
 data.status_hide_zero=true;reader.sessionSeconds=function()return 0 end;reader:installStatusItems()
 assert(bottom[1]()=="T 10m | Synced","Hidden zero left a stray separator")
 
-local rows={{{text="Sync now"}},{{text="Screenshot"},{text="Vayana settings"}},{{text="Light off"},{text="Close"}}}
+local rows={{{text="Sync now"}},{{text="Screenshot"},{text="Settings"}},{{text="Light off"},{text="Close"}}}
 data.quick_button_order={"Screenshot","invalid","Screenshot","Light"}
 data.quick_button_hidden={['Sync now']=true,['Vayana settings']=true}
 local custom=reader:customizeQuickButtons(rows)
 assert(custom[1][1].text=="Screenshot" and custom[1][2].text=="Light off")
-assert(custom[2][1].text=="Vayana settings" and custom[3][1].text=="Close")
+assert(custom[2][1].text=="Settings" and custom[3][1].text=="Close")
+-- Orders and hidden buttons saved under the old labels carry over.
+do
+ local order,hidden=data.quick_button_order,data.quick_button_hidden
+ data.quick_button_order={"Vayana settings","Vayana library","Sync now"};data.quick_button_hidden={["Vayana library"]=true}
+ assert(table.concat(reader:quickButtonOrder(),",")=="Settings,Library,Sync now")
+ assert(reader:quickButtonsHidden().Library==true and reader:quickButtonsHidden()["Vayana library"]==nil)
+ local moved=reader:customizeQuickButtons({{{text="Sync now"},{text="Library"}},{{text="Settings"},{text="Close"}}})
+ assert(moved[1][1].text=="Settings" and moved[1][2].text=="Sync now" and moved[2][1].text=="Close")
+ data.quick_button_order,data.quick_button_hidden=order,hidden
+end
 
 data.status_order_bottom={"status_today","status_session"};data.reading_sleep_buffer=300
 reader:saveCustomizationPreset("minimal")
@@ -89,7 +99,7 @@ local buttons=entry(menu,"Quick-panel buttons").sub_item_table
 entry(buttons,"Arrange buttons").callback()
 sorter.item_table[1],sorter.item_table[2]=sorter.item_table[2],sorter.item_table[1]
 local first=sorter.item_table[1].label;sorter.callback();assert(data.quick_button_order[1]==first)
-assert(entry(buttons,"Vayana settings").enabled==false)
+assert(entry(buttons,"Settings").enabled==false)
 ui.show,package.loaded['ui/widget/sortwidget']=saved_show,saved_sort
 reader:removeStatusItems()
 -- An idle label must not claim queued/offline work was synced.

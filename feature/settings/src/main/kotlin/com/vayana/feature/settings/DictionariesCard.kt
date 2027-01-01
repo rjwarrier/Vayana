@@ -101,6 +101,7 @@ internal class DictionariesViewModel @Inject constructor(
     val catalog: StateFlow<CatalogState> = _catalog
 
     fun installGcide() = run("gcide") { dictionaryRepository.installGcide() }
+    fun installKurup() = run("kurup") { dictionaryRepository.installKurup() }
     fun installOlam() = run("olam") { dictionaryRepository.installOlam() }
     fun installWordNet(uri: String) = run("wordnet") { dictionaryRepository.installEnglish(uri) }
     fun installFreeDict(offer: FreeDictOffer) = run("freedict-${offer.name}") { dictionaryRepository.installFreeDict(offer) }
@@ -172,6 +173,7 @@ internal fun DictionariesCard(modifier: Modifier = Modifier, viewModel: Dictiona
                     onInstall = {
                         when (status.kind) {
                             DictionaryKind.GCIDE -> viewModel.installGcide()
+                            DictionaryKind.KURUP -> viewModel.installKurup()
                             DictionaryKind.OLAM -> viewModel.installOlam()
                             DictionaryKind.WORDNET -> wordNetPicker.launch(ArchiveTypes)
                             else -> Unit
@@ -277,8 +279,12 @@ private fun DictionaryRow(
                             OutlinedButton(onClick = onGetWordNet) { Text(stringResource(R.string.reader_dictionary_download)) }
                             FilledTonalButton(onClick = onInstall) { Text(stringResource(R.string.reader_dictionary_install_zip)) }
                         }
-                        DictionaryKind.GCIDE, DictionaryKind.OLAM -> FilledTonalButton(onClick = onInstall) {
-                            val bytes = if (status.kind == DictionaryKind.GCIDE) GcideDownloadBytes else OlamDownloadBytes
+                        DictionaryKind.GCIDE, DictionaryKind.KURUP, DictionaryKind.OLAM -> FilledTonalButton(onClick = onInstall) {
+                            val bytes = when (status.kind) {
+                                DictionaryKind.GCIDE -> GcideDownloadBytes
+                                DictionaryKind.KURUP -> KurupDownloadBytes
+                                else -> OlamDownloadBytes
+                            }
                             Text(stringResource(R.string.dictionary_action_download, Formatter.formatShortFileSize(context, bytes)))
                         }
                         else -> Unit
@@ -437,6 +443,7 @@ private fun LanguagePicker(label: String, selected: String, onSelect: (String) -
 private fun DictionaryStatus.displayName(): String = when (kind) {
     DictionaryKind.WORDNET -> stringResource(R.string.dictionary_wordnet_name)
     DictionaryKind.GCIDE -> stringResource(R.string.dictionary_gcide_name)
+    DictionaryKind.KURUP -> stringResource(R.string.dictionary_kurup_name)
     DictionaryKind.OLAM -> stringResource(R.string.dictionary_olam_name)
     DictionaryKind.FREEDICT -> stringResource(R.string.dictionary_language_pair, languageDisplayName(wordLanguage), languageDisplayName(meaningLanguage))
     DictionaryKind.STARDICT -> name ?: stringResource(R.string.dictionary_imported_name)
@@ -446,6 +453,7 @@ private fun DictionaryStatus.displayName(): String = when (kind) {
 private fun DictionaryStatus.about(): String = when (kind) {
     DictionaryKind.WORDNET -> stringResource(R.string.dictionary_wordnet_about)
     DictionaryKind.GCIDE -> stringResource(R.string.dictionary_gcide_about)
+    DictionaryKind.KURUP -> stringResource(R.string.dictionary_kurup_about)
     DictionaryKind.OLAM -> stringResource(R.string.dictionary_olam_about)
     DictionaryKind.FREEDICT -> stringResource(R.string.dictionary_freedict_about)
     DictionaryKind.STARDICT -> stringResource(R.string.dictionary_language_pair, languageDisplayName(wordLanguage), languageDisplayName(meaningLanguage))
@@ -457,6 +465,7 @@ private val ImportLanguages = listOf("eng", "spa", "por", "rus", "deu", "fra", "
     "lat", "ell", "nld", "pol", "tur", "ben", "tel", "kan", "mar", "urd", "kor", "swe", "fin", "ces", "ukr")
 private const val WordNetDownloadUrl = "https://en-word.net/static/english-wordnet-2025.zip"
 
-/** As published by GNU (gcide 0.54) and olam.in (enml.tar.gz). */
+/** As published by GNU (gcide 0.54) and olam.in (ekkurup.tar.gz, enml.tar.gz). */
 private const val GcideDownloadBytes = 18_888_841L
+private const val KurupDownloadBytes = 8_939_236L
 private const val OlamDownloadBytes = 2_192_120L

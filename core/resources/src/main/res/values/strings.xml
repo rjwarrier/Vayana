@@ -1324,6 +1324,15 @@
     <string name="settings_reader_custom_fonts_imported">Imported %1$s.</string>
     <string name="settings_reader_custom_fonts_failed">Font import failed. %1$s</string>
     <string name="settings_reader_custom_fonts_use_builtin">Use built-in fonts</string>
+    <string name="settings_malayalam_fonts_title">Malayalam fonts</string>
+    <string name="settings_malayalam_fonts_subtitle">Free fonts for Malayalam books (SIL Open Font License). Download only the ones you want.</string>
+    <string name="settings_malayalam_font_rachana">Classic book face, traditional script</string>
+    <string name="settings_malayalam_font_meera">Even strokes, traditional script</string>
+    <string name="settings_malayalam_font_manjari">Rounded and soft</string>
+    <string name="settings_malayalam_font_noto_serif">Serif, like a printed book</string>
+    <string name="settings_malayalam_font_gayathri">Clean and modern</string>
+    <string name="settings_malayalam_font_download">Download %1$s</string>
+    <string name="settings_malayalam_font_failed">Check your connection and try again.</string>
     <string name="settings_reader_theme_title">Page theme</string>
     <string name="settings_reader_theme_subtitle">Choose the page colors used while reading.</string>
     <string name="settings_reader_theme_system">System</string>
@@ -1525,6 +1534,8 @@
     <string name="reader_header_session_minutes">%1$d mts</string>
     <string name="reader_footer_time_left_chapter">%1$s left in chapter</string>
     <string name="reader_footer_time_left_book">%1$s left in book</string>
+    <string name="reader_time_left_chapter_compact">%1$s chapter</string>
+    <string name="reader_time_left_book_compact">%1$s book</string>
     <string name="reader_duration_hours_minutes">%1$dh %2$dm</string>
     <string name="reader_duration_minutes">%1$dm</string>
     <string name="reader_read_aloud_play">Play</string>
@@ -1778,6 +1789,7 @@
     <string name="sync_error_concurrent_save">Another device saved changes while this sync was uploading. Your uploads are safe - sync again to finish.</string>
     <string name="sync_error_request_failed">GitHub request failed</string>
     <string name="sync_error_failed">GitHub sync failed</string>
+    <string name="sync_error_asset_passphrase">Could not unlock a synced book or cover. Check that the sync passphrase matches your other devices; the downloaded file may also be damaged.</string>
     <string name="sync_failure_explained">%1$s\n%2$s</string>
     <string name="sync_failure_details">Details</string>
     <string name="sync_failure_details_hint">GitHub\'s own message, for troubleshooting</string>
@@ -1917,6 +1929,8 @@
     <string name="dictionary_error_not_dictionary">This file isn’t a dictionary Vayana can read</string>
     <string name="dictionary_error_checksum">The download was damaged. Try again.</string>
     <string name="reader_dictionary_also_in">In %1$s</string>
+    <string name="dictionary_kurup_name">E.K. Kurup (English → Malayalam)</string>
+    <string name="dictionary_kurup_about">Malayalam meanings by sense, the usual one first · CC BY-SA 4.0</string>
     <string name="dictionary_olam_name">Olam (English → Malayalam)</string>
     <string name="dictionary_olam_about">Malayalam meanings of English words · ODbL</string>
     <string name="dictionary_freedict_about">Bilingual dictionary from FreeDict</string>
@@ -2404,7 +2418,7 @@
     <string name="settings_value_pages">%1$d pages</string>
     <string name="settings_value_dp">%1$d dp</string>
     <string name="settings_search_location">%1$s → %2$s</string>
-    <string name="settings_search_custom_fonts">Import fonts, typeface, custom font</string>
+    <string name="settings_search_custom_fonts">Import fonts, typeface, custom font, Malayalam font, Manjari, Rachana, Meera, Gayathri, Noto Serif</string>
     <string name="settings_search_dictionaries">Dictionary, lookup, definitions, languages</string>
     <string name="settings_search_backup">Backup, restore, automatic backup, export, import</string>
     <string name="settings_search_language">Language, translation, locale</string>

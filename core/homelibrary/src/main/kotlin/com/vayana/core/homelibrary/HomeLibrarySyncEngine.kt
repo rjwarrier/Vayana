@@ -65,6 +65,8 @@ class HomeLibrarySyncEngine(
             return HomeLibrarySyncResult.NotConnected
         }
         val live = rows.values.filterNot { it.deleted }
+        // Never reconcile deletions against a partial or changing provider snapshot.
+        if (fullResync && (live.size != info.bookCount || source.info() != info)) return HomeLibrarySyncResult.NoChanges
         when {
             // An empty cursor means "no changes" (sharing may have just been switched off), never "delete everything".
             // The one exception is a full resync against a catalog that says it holds no books.
@@ -109,9 +111,10 @@ class HomeLibrarySyncEngine(
             // Resume one millisecond early so rows sharing the last timestamp aren't skipped; repeats collapse above.
             val pageMax = page.maxOf { it.updatedAt }
             val next = pageMax - 1
-            cursor = if (cursor != null && next <= cursor) pageMax else next
+            if (cursor != null && next <= cursor) throw HomeLibraryUnavailableException("Catalogue pagination cannot safely advance through tied timestamps")
+            cursor = next
         }
-        return rows
+        throw HomeLibraryUnavailableException("Catalogue pagination limit reached")
     }
 
     private fun HomeLibraryCheckpoint.matches(info: HomeLibraryInfo): Boolean =

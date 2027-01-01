@@ -1136,6 +1136,15 @@
     <string name="settings_reader_custom_fonts_imported">Импортирован: %1$s.</string>
     <string name="settings_reader_custom_fonts_failed">Не удалось импортировать шрифт. %1$s</string>
     <string name="settings_reader_custom_fonts_use_builtin">Использовать встроенные шрифты</string>
+    <string name="settings_malayalam_fonts_title">Шрифты для малаялам</string>
+    <string name="settings_malayalam_fonts_subtitle">Свободные шрифты для книг на малаялам (SIL Open Font License). Скачайте только нужные.</string>
+    <string name="settings_malayalam_font_rachana">Классический книжный шрифт, традиционное письмо</string>
+    <string name="settings_malayalam_font_meera">Ровные линии, традиционное письмо</string>
+    <string name="settings_malayalam_font_manjari">Округлый и мягкий</string>
+    <string name="settings_malayalam_font_noto_serif">С засечками, как в печатной книге</string>
+    <string name="settings_malayalam_font_gayathri">Чёткий и современный</string>
+    <string name="settings_malayalam_font_download">Скачать %1$s</string>
+    <string name="settings_malayalam_font_failed">Проверьте подключение и повторите попытку.</string>
     <string name="settings_reader_theme_title">Тема страницы</string>
     <string name="settings_reader_theme_subtitle">Цвета страницы при чтении.</string>
     <string name="settings_reader_theme_system">Системная</string>
@@ -1333,6 +1342,8 @@
     <string name="reader_header_session_minutes">%1$d мин</string>
     <string name="reader_footer_time_left_chapter">До конца главы %1$s</string>
     <string name="reader_footer_time_left_book">До конца книги %1$s</string>
+    <string name="reader_time_left_chapter_compact">%1$s · глава</string>
+    <string name="reader_time_left_book_compact">%1$s · книга</string>
     <string name="reader_duration_hours_minutes">%1$d ч %2$d мин</string>
     <string name="reader_duration_minutes">%1$d мин</string>
     <string name="reader_read_aloud_play">Воспроизвести</string>
@@ -1607,6 +1618,8 @@
     <string name="dictionary_error_not_dictionary">Vayana не может прочитать этот файл как словарь</string>
     <string name="dictionary_error_checksum">Загрузка повреждена. Попробуйте снова.</string>
     <string name="reader_dictionary_also_in">На языке: %1$s</string>
+    <string name="dictionary_kurup_name">E.K. Kurup (английский → малаялам)</string>
+    <string name="dictionary_kurup_about">Значения на малаялам по смыслам, сначала самое употребительное · CC BY-SA 4.0</string>
     <string name="dictionary_olam_name">Olam (английский → малаялам)</string>
     <string name="dictionary_olam_about">Значения английских слов на малаялам · ODbL</string>
     <string name="dictionary_freedict_about">Двуязычный словарь FreeDict</string>

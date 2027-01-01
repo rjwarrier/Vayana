@@ -76,7 +76,7 @@
     <string name="settings_value_pages">"%1$d pagine"</string>
     <string name="settings_value_dp">@string/widget_corners_value</string>
     <string name="settings_search_location">@string/reader_pronunciation_rule</string>
-    <string name="settings_search_custom_fonts">"Testo e caratteri, Caratteri personalizzati, Importa carattere, Import fonts, typeface, custom font"</string>
+    <string name="settings_search_custom_fonts">"Testo e caratteri, Caratteri personalizzati, Importa carattere, Import fonts, typeface, custom font, Malayalam font, Manjari, Rachana, Meera, Gayathri, Noto Serif"</string>
     <string name="settings_search_dictionaries">"Dizionari e lettura ad alta voce, Dizionari, La ricerca di parole li usa offline, in quest’ordine, Dictionary, lookup, definitions, languages"</string>
     <string name="settings_search_backup">"Backup e ripristino, Backup automatici, Ripristina, Backup, restore, automatic backup, export, import"</string>
     <string name="settings_search_language">"Lingua e area geografica, Lingua, Language, translation, locale"</string>

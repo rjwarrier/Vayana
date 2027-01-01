@@ -1,6 +1,7 @@
 // Kotlin <-> foliate-js glue. Exposes window.VayanaReader for Android to call via
 // evaluateJavascript, and forwards foliate-js events to Android via the injected
 // `AndroidBridge` @JavascriptInterface (see FoliateBookEngine.kt).
+import './compat.js'
 import './foliate/view.js'
 import { Overlayer } from './foliate/overlayer.js'
 import { collapse as collapseCFI, compare as compareCFI } from './foliate/epubcfi.js'
@@ -2448,6 +2449,20 @@ async function chapterWordCounts(requestId, minLength) {
     post('reply', { requestId, counts })
 }
 
+// The text of `range` as selecting it would give it, like the text saved with every highlight: Range.toString() runs
+// paragraphs together and keeps the line breaks of the source. The reader's own selection is put back.
+function selectedTextOf(range) {
+    const selection = range.startContainer.ownerDocument.getSelection()
+    if (!selection) return range.toString().trim()
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+    selection.removeAllRanges()
+    selection.addRange(range.cloneRange())
+    const text = selection.toString().trim()
+    if (anchorNode) selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+    else selection.removeAllRanges()
+    return text
+}
+
 // Grows the range of `cfi` over every range in `others` that overlaps it, directly or through another one
 // already merged, and replies with the union's CFI and text. Only ranges in the loaded section count.
 function mergeRanges(requestId, cfi, others) {
@@ -2463,7 +2478,10 @@ function mergeRanges(requestId, cfi, others) {
         const base = resolve(cfi)
         if (base) {
             const union = base.range.cloneRange()
-            const pending = others.map(value => ({ value, resolved: resolve(value) }))
+            const resolveOther = value => {
+                try { return resolve(value) } catch (_) { return null } // no such place in this copy of the book
+            }
+            const pending = others.map(value => ({ value, resolved: resolveOther(value) }))
                 .filter(item => item.resolved?.index === base.index)
             const merged = []
             let grew = true
@@ -2471,8 +2489,9 @@ function mergeRanges(requestId, cfi, others) {
                 grew = false
                 for (let i = pending.length - 1; i >= 0; i--) {
                     const { range } = pending[i].resolved
-                    const overlaps = union.compareBoundaryPoints(Range.START_TO_END, range) <= 0 &&
-                        union.compareBoundaryPoints(Range.END_TO_START, range) >= 0
+                    // START_TO_END compares the end of the union with the start of the other one.
+                    const overlaps = union.compareBoundaryPoints(Range.START_TO_END, range) >= 0 &&
+                        union.compareBoundaryPoints(Range.END_TO_START, range) <= 0
                     if (!overlaps) continue
                     if (union.compareBoundaryPoints(Range.START_TO_START, range) > 0) union.setStart(range.startContainer, range.startOffset)
                     if (union.compareBoundaryPoints(Range.END_TO_END, range) < 0) union.setEnd(range.endContainer, range.endOffset)
@@ -2482,7 +2501,7 @@ function mergeRanges(requestId, cfi, others) {
                 }
             }
             if (merged.length) {
-                reply = { requestId, cfi: view.getCFI(base.index, union), text: union.toString().trim(), merged }
+                reply = { requestId, cfi: view.getCFI(base.index, union), text: selectedTextOf(union), merged }
             }
         }
     } catch (error) {

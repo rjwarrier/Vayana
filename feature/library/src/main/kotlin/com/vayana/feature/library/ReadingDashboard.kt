@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import com.vayana.core.designsystem.component.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -28,10 +27,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.pluralStringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -43,14 +43,13 @@ import com.vayana.core.database.repository.*
 import com.vayana.core.datastore.settings.*
 import com.vayana.core.designsystem.tokens.*
 import androidx.compose.foundation.BorderStroke
-import com.vayana.core.designsystem.theme.VayanaLinearWavyProgressIndicator
 import com.vayana.core.designsystem.theme.isMonochromeEink
 import com.vayana.core.designsystem.theme.LocalDisplayProfile
 import com.vayana.core.designsystem.theme.DisplayProfile
 import com.vayana.core.filesystem.ResolvedBooks
 import com.vayana.core.resources.R
 import com.vayana.core.wear.WearSyncRules
-import com.vayana.core.wear.companionConnection
+import com.vayana.core.wear.CompanionLink
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
 import java.time.LocalDate
@@ -61,7 +60,9 @@ import kotlinx.coroutines.flow.*
 
 internal data class TodayState(val minutes: Int = 0, val goal: Int = 0, val words: Int = 0,
     val highlights: Int = 0, val current: Book? = null, val week: List<DeskReadingDay> = emptyList(), val plans: List<Pair<Book, FinishByPlan>> = emptyList(),
-    val vayanaMinutes: Int = 0, val kelviMinutes: Int = 0, val kelviIncludedInGoal: Boolean = false)
+    val vayanaMinutes: Int = 0, val kelviMinutes: Int = 0, val kelviIncludedInGoal: Boolean = false,
+    val dashboard: DeskDashboardFigures = DeskDashboardFigures(),
+    val thisDeviceWeek: List<DeskReadingDay> = emptyList(), val unassignedWeek: List<DeskReadingDay> = emptyList())
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -76,9 +77,12 @@ class ReadingDashboardViewModel @Inject constructor(
     private val syncScheduler: com.vayana.core.sync.progress.ReadingStateSyncScheduler,
     dispatchers: DispatcherProvider,
     kelviAvailability: com.vayana.core.kelvi.KelviAvailability,
+    companionLink: CompanionLink,
 ) : ViewModel() {
     internal val kelviInstalled = kelviAvailability.installed
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    /** Cold: the composable collects it only while started, so the watch is polled in the foreground only. */
+    val watchConnection = companionLink.connection(WearSyncRules.WATCH)
     val enabled = settings.observe(SettingsRegistry.TodayCardEnabled)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     internal val heroPreferences = combine(
@@ -143,13 +147,23 @@ class ReadingDashboardViewModel @Inject constructor(
             todayLibraryState(all, plans, goal, day.date)
         }.flowOn(dispatchers.default)
         val weekStart = day.date.minusDays(6).atStartOfDay(day.zone).toInstant().toEpochMilli()
-        val readingWeek = combine(sessions.observeOverlappingSince(weekStart), includeKelviInDailyTime) { rows, include ->
-            deskReadingWeek(rows, day.date, day.zone, include) to include
+        val readingWeek = combine(sessions.observeOverlappingSince(weekStart), includeKelviInDailyTime,
+            settings.observe(SettingsRegistry.KindleDeviceName)) { rows, include, deviceName ->
+            deskReadingWeeks(rows, day.date, day.zone, include, deviceName) to include
         }.flowOn(dispatchers.default)
-        combine(library, readingWeek, reviewCounts) { state, reading, (h, w) ->
-            val (week, include) = reading
+        val sessionFigures = includeKelviInDailyTime.flatMapLatest { include ->
+            val before = day.date.plusDays(1).atStartOfDay(day.zone).toInstant().toEpochMilli()
+            sessions.observeTimings(before, include).map { deskSessionFigures(it, day.date, day.zone) as DeskSessionFigures? }
+        }.onStart { emit(null) }.catch { emit(null) }.flowOn(dispatchers.default)
+        val dashboardSettings = combine(sessionFigures, settings.observe(SettingsRegistry.WeekStart)) { figures, start -> figures to start.day }
+        combine(library, readingWeek, reviewCounts, dashboardSettings) { state, reading, counts, dashboard ->
+            val (h, w) = counts
+            val (weeks, include) = reading
+            val week = weeks.allDevices
             state.copy(minutes = week.last().minutes, week = week, words = w, highlights = h,
-                vayanaMinutes = week.last().vayanaMinutes, kelviMinutes = week.last().kelviMinutes, kelviIncludedInGoal = include)
+                thisDeviceWeek = weeks.thisDevice, unassignedWeek = weeks.unassigned,
+                vayanaMinutes = week.last().vayanaMinutes, kelviMinutes = week.last().kelviMinutes, kelviIncludedInGoal = include,
+                dashboard = deskDashboardFigures(week, dashboard.first, day.date, dashboard.second))
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TodayState())
     private val _error = MutableStateFlow(false)
@@ -222,14 +236,11 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
     var showingSessions by rememberSaveable { mutableStateOf(false) }
     val loadedState by viewModel.today.collectAsStateWithLifecycle()
     val state = if (showContinue) loadedState else loadedState.copy(current = null)
-    val context = LocalContext.current.applicationContext
-    val watchConnection = remember(context) { companionConnection(context, WearSyncRules.WATCH) }
-    val watchConnected by watchConnection.collectAsStateWithLifecycle(initialValue = false)
+    val watchConnected by viewModel.watchConnection.collectAsStateWithLifecycle(initialValue = false)
     var optionsExpanded by remember { mutableStateOf(false) }
     val controlSize = if (LocalDisplayProfile.current == DisplayProfile.E_INK) Sizes.touchTargetEink else Sizes.touchTarget
-    val hasGoal = state.goal > 0
     // Keep the large dashboard surface calm even after the goal is reached. Achievement
-    // color belongs on the status and progress accents rather than flooding the whole card.
+    // color belongs on the ring and status rather than flooding the whole card.
     val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val contentColor = MaterialTheme.colorScheme.onSurface
     Surface(
@@ -243,40 +254,48 @@ internal fun TodayCard(showContinue: Boolean = true, onGoal: (() -> Unit)? = nul
             Modifier.padding(heroPreferences.marginDp.dp),
             verticalArrangement = Arrangement.spacedBy(heroPreferences.verticalGapDp.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                DeskHeroSummary(state.minutes, state.goal, onGoal, Modifier.weight(1f),
-                    verticalGap = heroPreferences.verticalGapDp.dp, watchConnected = watchConnected,
-                    splitKelviTime = splitKelviTime, vayanaMinutes = state.vayanaMinutes,
-                    kelviMinutes = state.kelviMinutes, kelviIncludedInGoal = state.kelviIncludedInGoal)
-                Spacer(Modifier.width(Spacing.sm))
-                Box {
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        border = if (isMonochromeEink()) BorderStroke(Strokes.hairlineEink, MaterialTheme.colorScheme.outline) else null) {
-                        IconButton(onClick = { optionsExpanded = true },
-                            modifier = Modifier.size(controlSize)) {
-                            Icon(Icons.Outlined.MoreVert, stringResource(R.string.today_options))
+            // The title row's touch target already separates it from the ring.
+            Column {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.desk_chart_today), Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (watchConnected) {
+                        val connected = stringResource(R.string.today_watch_connected)
+                        Row(Modifier.clearAndSetSemantics { contentDescription = connected },
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                            Icon(Icons.Outlined.Watch, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.desk_watch_short), style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    VayanaDropdownMenu(expanded = optionsExpanded, onDismissRequest = { optionsExpanded = false }, groups = listOf(
-                        VayanaMenuGroup(buildList {
-                            add(VayanaMenuItem(stringResource(R.string.desk_edit_hero), { editingHero = true }, Icons.Outlined.Edit))
-                            add(VayanaMenuItem(stringResource(R.string.desk_today_sync_sessions), { showingSessions = true }, Icons.Outlined.Sync))
-                            onGoal?.let { add(VayanaMenuItem(stringResource(R.string.desk_goal), it, Icons.Outlined.Flag)) }
-                            onDetails?.let { add(VayanaMenuItem(stringResource(R.string.desk_details), it, Icons.Outlined.AutoStories)) }
-                        }),
-                        VayanaMenuGroup(buildList {
-                            if (state.highlights > 0) add(VayanaMenuItem(pluralStringResource(R.plurals.today_highlights_due, state.highlights, state.highlights), onHighlights, Icons.Outlined.FormatQuote))
-                        }),
-                        VayanaMenuGroup(listOf(VayanaMenuItem(stringResource(R.string.today_hide), { viewModel.showToday(false) }, Icons.Outlined.VisibilityOff))),
-                    ))
+                    // The dots line up with the card's content edge; the touch target reaches into the margin.
+                    Box(Modifier.offset(x = minOf(Spacing.md, heroPreferences.marginDp.dp))) {
+                        IconButton(onClick = { optionsExpanded = true }, modifier = Modifier.size(controlSize)) {
+                            Icon(Icons.Outlined.MoreVert, stringResource(R.string.today_options),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        VayanaDropdownMenu(expanded = optionsExpanded, onDismissRequest = { optionsExpanded = false }, groups = listOf(
+                            VayanaMenuGroup(buildList {
+                                add(VayanaMenuItem(stringResource(R.string.desk_edit_hero), { editingHero = true }, Icons.Outlined.Edit))
+                                add(VayanaMenuItem(stringResource(R.string.desk_today_sync_sessions), { showingSessions = true }, Icons.Outlined.Sync))
+                                onGoal?.let { add(VayanaMenuItem(stringResource(R.string.desk_goal), it, Icons.Outlined.Flag)) }
+                                onDetails?.let { add(VayanaMenuItem(stringResource(R.string.desk_details), it, Icons.Outlined.AutoStories)) }
+                            }),
+                            VayanaMenuGroup(buildList {
+                                if (state.highlights > 0) add(VayanaMenuItem(pluralStringResource(R.plurals.today_highlights_due, state.highlights, state.highlights), onHighlights, Icons.Outlined.FormatQuote))
+                            }),
+                            VayanaMenuGroup(listOf(VayanaMenuItem(stringResource(R.string.today_hide), { viewModel.showToday(false) }, Icons.Outlined.VisibilityOff))),
+                        ))
+                    }
                 }
+                DeskHeroSummary(state.minutes, state.goal, onGoal, state.dashboard, onDetails,
+                    splitKelviTime = splitKelviTime, vayanaMinutes = state.vayanaMinutes,
+                    kelviMinutes = state.kelviMinutes, kelviIncludedInGoal = state.kelviIncludedInGoal)
             }
-            if (hasGoal) VayanaLinearWavyProgressIndicator(
-                progress = { (state.minutes.toFloat() / state.goal).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
             if (heroPreferences.showWeek) chartStateHolder.SaveableStateProvider("hero-week-chart") {
                 DeskWeekChart(state.week, state.goal, verticalGap = heroPreferences.verticalGapDp.dp,
-                    extraHeight = heroPreferences.extraHeightDp.dp, splitKelviTime = splitKelviTime)
+                    extraHeight = heroPreferences.extraHeightDp.dp, splitKelviTime = splitKelviTime,
+                    thisDeviceDays = state.thisDeviceWeek, unassignedDays = state.unassignedWeek)
             }
             if (!heroPreferences.showWeek && heroPreferences.extraHeightDp > 0) {
                 Spacer(Modifier.height(heroPreferences.extraHeightDp.dp))

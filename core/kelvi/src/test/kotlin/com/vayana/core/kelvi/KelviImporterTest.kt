@@ -130,6 +130,18 @@ class KelviImporterTest {
         assertTrue(copies.all { it.title == "New title" && it.coverPath == "covers/kelvi-cover.img" })
     }
 
+    @Test fun failedCoverMigrationPreservesTheOriginalPathAndFile() = runBlocking {
+        importer.importSnapshot(snapshot())
+        val dao = database.bookDao()
+        val key = snapshot().bookSyncId(BookId)
+        val legacy = java.io.File(RuntimeEnvironment.getApplication().filesDir, "kelvi-covers").apply { mkdirs() }
+        val original = java.io.File(legacy, "keep.img").apply { writeText("cover") }
+        dao.update(dao.findAnyBySyncId(key)!!.copy(coverPath = original.absolutePath))
+        assertFailsWith<IllegalStateException> { importer.relocateCovers(legacy) { null } }
+        assertEquals(original.absolutePath, dao.findAnyBySyncId(key)!!.coverPath)
+        assertTrue(original.isFile)
+    }
+
     @Test fun coversSavedAsDevicePathsMoveIntoTheLibrary() = runBlocking {
         importer.importSnapshot(snapshot())
         val dao = database.bookDao()

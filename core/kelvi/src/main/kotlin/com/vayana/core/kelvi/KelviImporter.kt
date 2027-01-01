@@ -26,7 +26,11 @@ internal class KelviImporter @Inject constructor(
     suspend fun relocateCovers(directory: File, move: (File) -> String?) = database.withTransaction {
         val books = database.bookDao()
         books.findWithCoverIn(directory.absolutePath + File.separator).forEach { book ->
-            books.updateCover(book.id, move(File(book.coverPath!!)), book.updatedAt)
+            val original = File(book.coverPath!!)
+            val relocated = move(original)
+            if (relocated != null) books.updateCover(book.id, relocated, book.updatedAt)
+            else if (original.exists()) error("Could not migrate Kelvi cover; retaining original for retry")
+            else books.updateCover(book.id, null, book.updatedAt)
         }
     }
 

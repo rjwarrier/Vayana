@@ -1108,6 +1108,15 @@
     <string name="settings_reader_custom_fonts_imported">%1$s இறக்குமதியானது.</string>
     <string name="settings_reader_custom_fonts_failed">எழுத்துரு இறக்குமதி தோல்வியடைந்தது. %1$s</string>
     <string name="settings_reader_custom_fonts_use_builtin">உள்ளமைந்த எழுத்துருக்களைப் பயன்படுத்து</string>
+    <string name="settings_malayalam_fonts_title">மலையாள எழுத்துருக்கள்</string>
+    <string name="settings_malayalam_fonts_subtitle">மலையாள நூல்களுக்கான கட்டற்ற எழுத்துருக்கள் (SIL Open Font License). வேண்டியவற்றை மட்டும் பதிவிறக்குங்கள்.</string>
+    <string name="settings_malayalam_font_rachana">அச்சு நூல்களின் மரபான தோற்றம், மரபு எழுத்துமுறை</string>
+    <string name="settings_malayalam_font_meera">சீரான கோடுகள், மரபு எழுத்துமுறை</string>
+    <string name="settings_malayalam_font_manjari">வட்டமான, மென்மையான தோற்றம்</string>
+    <string name="settings_malayalam_font_noto_serif">அச்சு நூல் போன்ற செரிஃப் தோற்றம்</string>
+    <string name="settings_malayalam_font_gayathri">தெளிவான, நவீன தோற்றம்</string>
+    <string name="settings_malayalam_font_download">%1$s பதிவிறக்கு</string>
+    <string name="settings_malayalam_font_failed">இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயலுங்கள்.</string>
     <string name="settings_reader_theme_title">பக்கக் கருப்பொருள்</string>
     <string name="settings_reader_theme_subtitle">வாசிக்கும்போது பக்க வண்ணங்களைத் தேர்ந்தெடுங்கள்.</string>
     <string name="settings_reader_theme_system">கணினி</string>
@@ -1305,6 +1314,8 @@
     <string name="reader_header_session_minutes">%1$d நிமி</string>
     <string name="reader_footer_time_left_chapter">அத்தியாயத்தில் %1$s மீதம்</string>
     <string name="reader_footer_time_left_book">நூலில் %1$s மீதம்</string>
+    <string name="reader_time_left_chapter_compact">அத்தியாயம் %1$s</string>
+    <string name="reader_time_left_book_compact">நூல் %1$s</string>
     <string name="reader_duration_hours_minutes">%1$d ம %2$d நி</string>
     <string name="reader_duration_minutes">%1$d நி</string>
     <string name="reader_read_aloud_play">இயக்கு</string>
@@ -1573,6 +1584,8 @@
     <string name="dictionary_error_not_dictionary">இது Vayana படிக்கக்கூடிய அகராதி அல்ல</string>
     <string name="dictionary_error_checksum">பதிவிறக்கம் சேதமடைந்தது. மீண்டும் முயலவும்.</string>
     <string name="reader_dictionary_also_in">%1$s மொழியில்</string>
+    <string name="dictionary_kurup_name">இ.கே. குறுப்பு (ஆங்கிலம் → மலையாளம்)</string>
+    <string name="dictionary_kurup_about">ஒவ்வொரு பொருளுக்கும் மலையாளச் சொற்கள், வழக்கமான பொருள் முதலில் · CC BY-SA 4.0</string>
     <string name="dictionary_olam_name">ஓலம் (ஆங்கிலம் → மலையாளம்)</string>
     <string name="dictionary_olam_about">ஆங்கிலச் சொற்களுக்கு மலையாளப் பொருள் · ODbL</string>
     <string name="dictionary_freedict_about">FreeDict இருமொழி அகராதி</string>

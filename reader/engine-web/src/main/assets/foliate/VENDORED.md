@@ -35,6 +35,9 @@ pdf.js 5.5.207 (Apache-2.0, notice at the top of `pdf.mjs`), `pdf.mjs`, `pdf.wor
 CSS, `cmaps/` and `standard_fonts/` (Foxit and Liberation licences alongside). Source maps are left out. No wasm
 decoders are vendored, so JPEG 2000 images inside a PDF don't render.
 
+The main and worker bundles now use pdfjs-dist 5.5.207's official `legacy/build` output from npm,
+including its core-js compatibility code, for older Android WebViews. The version and ancillary assets stay the same.
+
 Local patch: `pdf.js` serves each page document through `AndroidBridge.registerResource` instead of a `blob:` URL
 (the same WebView iframe bug as `epub.js`), and sets `rendition.spread = 'none'` so every page is its own screen:
 foliate's paired spreads emit no `relocate` when `goTo` moves between the two pages of one spread. It also renders with

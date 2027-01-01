@@ -329,6 +329,12 @@ class FoliateBookEngine(private val webView: WebView, context: Context) : BookEn
     }
 
     override suspend fun open(source: BookSource, resumeLocator: Locator?): Result<OpenBook> {
+        val webViewVersion = WebViewCompat.getCurrentWebViewPackage(webView.context)?.versionName
+        if (!supportsReaderWebView(webViewVersion)) {
+            return Result.failure(IllegalStateException(
+                "Reading needs Android System WebView 113 or newer. Update Android System WebView, or the browser providing WebView, and try again.",
+            ))
+        }
         lastTocPages = emptyMap()
         waitingForPdfPassword = false
         openResult?.complete(Result.failure(IllegalStateException("Reader open was replaced by a newer request")))

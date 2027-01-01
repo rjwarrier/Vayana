@@ -11,6 +11,7 @@ import com.vayana.core.resources.R
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vayana.core.datastore.settings.ImportedFont
@@ -101,6 +102,7 @@ sealed interface RestorePreviewState {
 sealed interface ReaderFontImportState {
     data object Idle : ReaderFontImportState
     data object Working : ReaderFontImportState
+    data class Downloading(val fontId: String) : ReaderFontImportState
     data class Imported(val displayName: String) : ReaderFontImportState
     data class Failed(val message: UiText) : ReaderFontImportState
 }
@@ -119,6 +121,8 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
     private val _manualUpdateCheck = MutableStateFlow<ManualUpdateCheckState>(ManualUpdateCheckState.Idle)
     val manualUpdateCheck: StateFlow<ManualUpdateCheckState> = _manualUpdateCheck
+    /** False in the foss build, where the store (F-Droid) delivers updates: the update controls are hidden. */
+    val updateChecksAvailable: Boolean get() = releaseUpdateChecker.available
 
     fun checkForUpdatesNow() {
         if (_manualUpdateCheck.value == ManualUpdateCheckState.Checking) return
@@ -202,10 +206,24 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun importReaderFont(source: Uri) {
+    fun importReaderFont(source: Uri) =
+        addReaderFont(ReaderFontImportState.Working, R.string.settings_error_could_not_import_font) {
+            copyReaderFont(context, storageRoots, source)
+        }
+
+    internal fun downloadMalayalamFont(font: MalayalamFont) =
+        addReaderFont(ReaderFontImportState.Downloading(font.id), R.string.settings_malayalam_font_failed) {
+            runCatching { font.download(storageRoots.fontsDir) }
+                // The network's own message is untranslated and rarely helps.
+                .recoverCatching { throw LocalizedException(R.string.settings_malayalam_font_failed) }
+        }
+
+    private fun addReaderFont(busy: ReaderFontImportState, @StringRes fallbackError: Int, load: () -> Result<ImportedFont>) {
+        val state = _readerFontImportState.value
+        if (state is ReaderFontImportState.Working || state is ReaderFontImportState.Downloading) return
+        _readerFontImportState.value = busy
         viewModelScope.launch {
-            _readerFontImportState.value = ReaderFontImportState.Working
-            val result = withContext(Dispatchers.IO) { copyReaderFont(context, storageRoots, source) }
+            val result = withContext(Dispatchers.IO) { load() }
             result.fold(
                 onSuccess = { font ->
                     // Read through the repository, not `settings.value`: that StateFlow is WhileSubscribed(5s) and
@@ -220,7 +238,7 @@ class SettingsViewModel @Inject constructor(
                     _readerFontImportState.value = ReaderFontImportState.Imported(font.displayName)
                 },
                 onFailure = { throwable ->
-                    _readerFontImportState.value = ReaderFontImportState.Failed(throwable.uiText(R.string.settings_error_could_not_import_font))
+                    _readerFontImportState.value = ReaderFontImportState.Failed(throwable.uiText(fallbackError))
                 },
             )
         }

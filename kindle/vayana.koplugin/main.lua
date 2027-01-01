@@ -14,18 +14,33 @@ local json = require("json")
 local lfs = require("libs/libkoreader-lfs")
 
 local directory = debug.getinfo(1, "S").source:match("^@(.+)/[^/]+$")
+-- A module that is only read from disk and compiled when something in it is first used: most KOReader starts go
+-- straight to a book and never open these pages.
+local function lazy(name)
+    local dofile, loaded = dofile
+    return setmetatable({}, { __index = function(_, key)
+        loaded = loaded or dofile(directory .. "/" .. name .. ".lua")
+        return loaded[key]
+    end })
+end
 local Protocol = dofile(directory .. "/protocol.lua")
 local CFI = dofile(directory .. "/cfi.lua")
 local VERSION = dofile(directory .. "/_meta.lua").version
 local SELFTEST_VERSION = "0.1.0-preview"
 local Library = dofile(directory .. "/library.lua")
-local Home = dofile(directory .. "/home.lua")
+local Home = lazy("home")
 local Desk
 local AutoSync = dofile(directory .. "/autosync.lua")
 local ReadingTime = dofile(directory .. "/readingtime.lua")
 local Goal = dofile(directory .. "/goal.lua")
-local HighlightList = dofile(directory .. "/highlightlist.lua")
-local DeskHistory = dofile(directory .. "/deskhistory.lua")
+local ReadingStyle = dofile(directory .. "/readingstyle.lua")
+local Dictionaries = lazy("dictionaries")
+local MalayalamFonts = lazy("malayalamfonts")
+local WordLookup = lazy("wordlookup")
+local PinLock = dofile(directory .. "/pinlock.lua")
+local ReadingStats = lazy("readingstats")
+local HighlightList = lazy("highlightlist")
+local DeskHistory = lazy("deskhistory")
 local Battery = dofile(directory .. "/battery.lua")
 -- The page layouts (redesign.lua), loaded once: parsing it on every page open is slow on a Kindle.
 local redesign_module
@@ -35,9 +50,9 @@ local BATTERY_EVERY = 15 * 60
 local Connection = dofile(directory .. "/connection.lua")
 local Covers = dofile(directory .. "/covers.lua")
 local SliceCache = dofile(directory .. "/slicecache.lua")
-local About = dofile(directory .. "/about.lua")
+local About = lazy("about")
 local Highlights = dofile(directory .. "/highlights.lua")
-local Placement = dofile(directory .. "/placement.lua")
+local Placement = lazy("placement")
 local Bulk = dofile(directory .. "/bulk.lua")
 local shared_settings, shared_bindings, position_queue, time_queue
 -- Highlight sync state lives in its own settings file: Goodreads quotes make it larger than the rest.
@@ -58,6 +73,8 @@ local launch_checked = false
 local LAUNCH_FLAG = "vayana-open-library"
 local LAUNCH_MAX_AGE = 120
 local parts_cleaned = false
+-- The synced Desk history (desk-history.json), shared by the plugin instances: { path, history }.
+local desk_history_cache
 -- The decoded library.json, shared by the plugin instances, while the file is unchanged.
 local library_cache
 -- Shared in process by the file manager and reader plugin instances; never serialized.
@@ -67,6 +84,10 @@ local pending_jump
 local JUMP_MAX_AGE = 120
 local connection_loaded=false
 local suspended = false
+-- Vayana's PIN, shared by the file manager and reader instances. unlocked lasts until KOReader closes or a
+-- sleep ends it; page is the keypad on screen, and unlocks whether it is the one that opens Vayana.
+local pin = { loaded = false, record = nil, unlocked = false, page = nil, unlocks = false, run = nil, slept_at = nil,
+    paused = false, cover = nil, light = nil }
 local position_prompt = false
 local crypto, unzip, GitHub
 local function modules()
@@ -139,6 +160,7 @@ function Vayana:init()
     self.book_dir = "/mnt/us/documents/Vayana"
     self.ui.menu:registerToMainMenu(self)
     self:onDispatcherRegisterActions()
+    pcall(self.installSleepCard,self)
     pcall(self.recordBattery,self)
     if not battery_task then pcall(self.scheduleBattery,self) end
     -- Before the companion check prompt, so the prompt shows on top of the library.
@@ -419,7 +441,7 @@ function Vayana:offerCornerShortcut()
     self.settings:flush()
     UIManager:show(ConfirmBox:new{
         text = "Open Vayana while reading by holding the top-right corner of the page?\n\n"
-            .. "It shows Sync now, the book's contents and bookmarks, the Vayana library, Vayana settings, Screenshot and Exit KOReader. Vayana library and Sync with Vayana are also at the top "
+            .. "It shows Sync now, the book's contents and bookmarks, Desk, Library, Settings, Screenshot and Exit KOReader. Vayana library and Sync with Vayana are also at the top "
             .. "of the reader's ☰ menu.\n\nChange this later under Vayana → Hold top-right corner opens Vayana.",
         ok_text = "Turn on", cancel_text = "Not now",
         ok_callback = function()
@@ -512,23 +534,32 @@ function Vayana:quickPanel()
             { text = "Go to page", callback = action(function() self:openReaderView("ShowGotoDialog") end) },
             { text = "Search", callback = action(function() self:openReaderView("ShowFulltextSearchInput") end) },
         }
+        if binding and binding.format~="PDF" and not (self.ui.document.info and self.ui.document.info.has_pages) then
+            buttons[#buttons+1]={{text="Reading settings",callback=action(function()
+                self.vayana_page=nil
+                self:settingsPage("reading",1)
+            end)}}
+        end
     end
+    local pages = { { text = "Library", callback = action(function() self:browse() end) } }
+    -- Already on Desk: no button back to the same page.
+    if not (over_page and self.vayana_page == "desk") then
+        table.insert(pages, 1, { text = "Desk", callback = action(function() self:showDesk() end) })
+    end
+    buttons[#buttons + 1] = pages
     buttons[#buttons + 1] = {
-        { text = "Vayana settings", callback = action(function() self:showSettingsMenu() end) },
+        { text = "Settings", callback = action(function() self:showSettingsMenu() end) },
         { text = "Screenshot", callback = action(function() self:takeScreenshot() end) },
     }
     buttons[#buttons + 1] = {
         { text = self:lightIsOn() and "Light off" or "Light on", callback = action(function() self:toggleLight() end) },
         { text = "Exit KOReader", callback = action(function() self:exitKOReader() end) },
     }
-    buttons[#buttons + 1] = {
-        { text = "Vayana library", callback = action(function() self:browse() end) },
-        { text = "Close", callback = function() UIManager:close(panel); resume() end },
-    }
+    buttons[#buttons + 1] = { { text = "Close", callback = function() UIManager:close(panel); resume() end } }
     buttons=self:customizeQuickButtons(buttons)
     local card=self:inBookMenu(binding,reading,buttons,resume,function(p) panel=p end)
     if card then return end
-    panel = ButtonDialog:new{ title = table.concat(lines, "\n"), title_align = "center",
+    panel = ButtonDialog:new{ vayana_window = true, title = table.concat(lines, "\n"), title_align = "center",
         tap_close_callback = resume, buttons = buttons }
     UIManager:show(panel)
 end
@@ -536,9 +567,9 @@ end
 local function quickKey(text)return (text=="Light on" or text=="Light off") and "Light" or text end
 
 local MENU_ICONS={["Sync now"]="sync",["Sync library"]="sync",["Resume cloud position"]="download",
-    ["Sync status"]="clock",["Vayana library"]="library",["Vayana settings"]="settings",
+    ["Sync status"]="clock",Desk="desk",Library="library",Settings="settings",
     Screenshot="screenshot",["Light off"]="light",["Light on"]="light",["Exit KOReader"]="exit",
-    Contents="list",Bookmarks="bookmark",["Go to page"]="goto",Search="search"}
+    Contents="list",Bookmarks="bookmark",["Go to page"]="goto",Search="search",["Reading settings"]="settings"}
 local DEVICE_KEYS={Screenshot=true,["Light off"]=true,["Light on"]=true,["Exit KOReader"]=true}
 
 -- The redesigned in-book menu: the quick panel's buttons, in the order (and with the hidden ones)
@@ -584,7 +615,7 @@ function Vayana:inBookMenu(binding,reading,rows,resume,remember)
                     -- b.callback closes the panel (this card) and resumes reading before it runs.
                     callback=function() dialog=nil; b.callback() end}
                 -- Settings is the full-screen page now; closing it returns to the book.
-                if key=="Vayana settings" and self.settingsPage then
+                if key=="Settings" and self.settingsPage then
                     item.callback=function() close(); resume(); self.vayana_page=nil; self:settingsPage("connection",1) end
                 end
                 if (key=="Sync now" or key=="Sync library") and not model.primary then model.primary=item
@@ -634,9 +665,9 @@ function Vayana:showSettingsMenu()
     local Screen = require("device").screen
     local items = self:settingsItems()
     items.icon = "appbar.tools"
-    local container = CenterContainer:new{ covers_header = true, ignore = "height", dimen = Screen:getSize() }
+    local container = CenterContainer:new{ vayana_window = true, covers_header = true, ignore = "height", dimen = Screen:getSize() }
     container[1] = TouchMenu:new{ width = Screen:getWidth(), tab_item_table = { items }, show_parent = container,
-        close_callback = function() UIManager:close(container) end }
+        close_callback = function() UIManager:close(container); self:refreshSettingsValues() end }
     UIManager:show(container)
 end
 
@@ -748,7 +779,10 @@ function Vayana:addToMainMenu(items)
             end,
             callback = function() self:syncNow() end }
     end
-    items.vayana = { text = "Vayana", sorting_hint = "tools", sub_item_table = self:settingsItems() }
+    items.vayana = { text = "Vayana", sorting_hint = "tools", sub_item_table_func = function()
+        if not self:pinLocked() then return self:settingsItems() end
+        return { { text = "Unlock Vayana", callback = function() self:askPin{ run = function() self:showDesk() end } end } }
+    end }
 end
 
 function Vayana:settingsItems()
@@ -806,7 +840,7 @@ function Vayana:showTouchMenu(items, icon_name)
     local TouchMenu = require("ui/widget/touchmenu")
     local Screen = require("device").screen
     items.icon = icon_name or "appbar.settings"
-    local container = CenterContainer:new{ covers_header = true, ignore = "height", dimen = Screen:getSize() }
+    local container = CenterContainer:new{ vayana_window = true, covers_header = true, ignore = "height", dimen = Screen:getSize() }
     container[1] = TouchMenu:new{ width = Screen:getWidth(), tab_item_table = { items }, show_parent = container,
         close_callback = function() UIManager:close(container) end }
     UIManager:show(container)
@@ -814,8 +848,552 @@ end
 
 local SETTINGS_SECTIONS = {
     { "connection", "Connection" }, { "sync", "Sync" }, { "downloads", "Downloads" },
-    { "display", "Display" }, { "about", "About" },
+    { "reading", "Reading" }, { "display", "Display" }, { "about", "About" },
 }
+
+function Vayana:refreshSettingsValues()
+    if self.vayana_page=="settings" and self.live_panel and self.live_panel.refreshValues then
+        self.live_panel:refreshValues()
+    end
+end
+
+-- Pick a value without changing the saved setting until a choice is tapped.
+function Vayana:settingPicker(title, choices, current, label, select, single_column)
+    local Redesign=not self:classicLayout() and self:redesignModule()
+    if Redesign and Redesign.settingPicker then
+        local picker=Redesign.settingPicker{title=title,choices=choices,current=current,label=label,
+            single_column=single_column,on_select=function(value)
+                select(value)
+                self:refreshSettingsValues()
+            end}
+        UIManager:show(picker)
+        return
+    end
+    local ButtonDialog=require("ui/widget/buttondialog")
+    local dialog
+    local per_page=8
+    local pages=math.max(1,math.ceil(#choices/per_page))
+    local function showPage(page)
+    local rows={}
+    local columns=not single_column and #choices>6 and 2 or 1
+    local first=(page-1)*per_page+1
+    for i=first,math.min(#choices,first+per_page-1)do
+        local value=choices[i]
+        if (i-first)%columns==0 then rows[#rows+1]={} end
+        local row=rows[#rows]
+        row[#row+1]={text=(value==current and "✓ " or "")..label(value),callback=function()
+            UIManager:close(dialog)
+            select(value)
+            self:refreshSettingsValues()
+        end}
+    end
+    if pages>1 then
+        local nav={}
+        if page>1 then nav[#nav+1]={text="Previous",callback=function()UIManager:close(dialog);showPage(page-1)end} end
+        if page<pages then nav[#nav+1]={text="Next",callback=function()UIManager:close(dialog);showPage(page+1)end} end
+        rows[#rows+1]=nav
+    end
+    rows[#rows+1]={{text="Cancel",callback=function()UIManager:close(dialog)end}}
+    dialog=ButtonDialog:new{vayana_window=true,title=title..(pages>1 and (" · "..page.." / "..pages) or ""),buttons=rows}
+    UIManager:show(dialog)
+    end
+    local page=1
+    for i,value in ipairs(choices)do if value==current then page=math.ceil(i/per_page);break end end
+    showPage(page)
+end
+
+function Vayana:setReadingStyle(key,value)
+    if not ReadingStyle.valid(key,value) then return false end
+    if ReadingStyle.get(self.settings,key)==value then
+        -- KOReader's own controls may have changed this book since the preference was saved.
+        ReadingStyle.apply(self,key)
+        return true
+    end
+    local old=self.settings:readSetting("vayana_reading_style",{})
+    local saved={}
+    if type(old)=="table" then for k,v in pairs(old)do saved[k]=v end end
+    saved[key]=value~="book" and value or nil
+    self.settings:saveSetting("vayana_reading_style",saved)
+    self.settings:flush()
+    ReadingStyle.apply(self,key)
+    return true
+end
+
+function Vayana:chooseReadingStyle(key,title)
+    local choices={"book"}
+    local custom={}
+    if key=="font_face" then
+        local ok,fonts=pcall(require,"fontlist")
+        if not ok then self:message("Font list is unavailable on this KOReader version.");return end
+        local loaded=pcall(fonts.getFontList,fonts)
+        if not loaded then self:message("Could not read the font list. Restart KOReader and try again.");return end
+        local names
+        names,custom=ReadingStyle.fonts(fonts.fontinfo)
+        for _,name in ipairs(names)do choices[#choices+1]=name end
+    else
+        for _,value in ipairs(ReadingStyle.options[key] or {})do choices[#choices+1]=value end
+    end
+    self:settingPicker(title,choices,ReadingStyle.get(self.settings,key),function(value)
+        if value=="book" then return "Keep book setting" end
+        if key=="font_face" then return value..(custom[value] and " · custom" or "") end
+        return tostring(value)..(key=="line_spacing" and "%" or "")
+    end,function(value)self:setReadingStyle(key,value)end,key=="font_face")
+end
+
+-- Book cover while asleep ----------------------------------------------------------------------------
+-- KOReader draws the sleep screen; this only chooses its "last book's cover", without a message over it,
+-- and puts the earlier choice back when turned off.
+
+function Vayana:sleepCoverOn()
+    return G_reader_settings~=nil and G_reader_settings:readSetting("screensaver_type")=="cover"
+end
+
+function Vayana:toggleSleepCover()
+    if not G_reader_settings then return end
+    if self:sleepCoverOn() then
+        local before=self.settings:readSetting("sleep_screen_before")
+        if type(before)~="table" then before={type="disable"} end
+        G_reader_settings:saveSetting("screensaver_type",before.type or "disable")
+        if before.message~=nil then G_reader_settings:saveSetting("screensaver_show_message",before.message) end
+    else
+        local ok,device=pcall(require,"device")
+        if ok and device.supportsScreensaver and not device:supportsScreensaver() then
+            self:message("Amazon's own sleep screen (Special Offers) is on for this Kindle, so KOReader cannot show a cover there.")
+            return
+        end
+        self.settings:saveSetting("sleep_screen_before",{type=G_reader_settings:readSetting("screensaver_type"),
+            message=G_reader_settings:readSetting("screensaver_show_message")==true})
+        G_reader_settings:saveSetting("screensaver_type","cover")
+        G_reader_settings:saveSetting("screensaver_show_message",false)
+        self:installSleepCard()
+    end
+    if G_reader_settings.flush then G_reader_settings:flush() end
+    self.settings:flush()
+end
+
+-- What to add to the cover: nothing, or a card with one of these.
+local SLEEP_DETAILS={none="Cover only",progress="Progress",streak="Reading streak",both="Progress and streak",quote="One of my highlights"}
+local SLEEP_CHOICES={"none","progress","streak","both","quote"}
+local sleep_controller
+
+function Vayana:sleepDetails()
+    local value=self.settings:readSetting("sleep_details","none")
+    return SLEEP_DETAILS[value] and value or "none"
+end
+
+function Vayana:chooseSleepDetails()
+    self:settingPicker("On the sleep screen",SLEEP_CHOICES,self:sleepDetails(),function(value)return SLEEP_DETAILS[value]end,function(value)
+        self.settings:saveSetting("sleep_details",value)
+        self.settings:flush()
+        if value=="none" then return end
+        -- The card belongs to the cover: choosing one turns the cover on.
+        if not self:sleepCoverOn() then self:toggleSleepCover() end
+        self:installSleepCard()
+    end,true)
+end
+
+-- KOReader builds and shows its sleep screen in one step; the card goes over its picture before it is painted.
+-- The picture is also kept for the PIN keypad, which stands on it after waking.
+function Vayana:installSleepCard()
+    sleep_controller=self
+    if self:sleepDetails()=="none" and not self:pinRecord() then return end
+    local ok,Screensaver=pcall(require,"ui/screensaver")
+    if not ok or type(Screensaver)~="table" or type(Screensaver.show)~="function" or Screensaver.vayana_card then return end
+    Screensaver.vayana_card=true
+    local original=Screensaver.show
+    Screensaver.show=function(saver,...)
+        local result=original(saver,...)
+        local controller=sleep_controller
+        if controller then
+            local kept,problem=pcall(controller.keepCover,controller,saver)
+            if not kept then pcall(controller.logError,controller,"Cover for the PIN: "..tostring(problem)) end
+            local added,reason=pcall(controller.addSleepCard,controller,saver)
+            if not added then pcall(controller.logError,controller,"Sleep screen: "..tostring(reason)) end
+        end
+        return result
+    end
+end
+
+local function coverFrame(self,saver)
+    if not self:sleepCoverOn() then return end
+    -- Not the pictures for power off and restart, nor a sleep screen that is not a picture.
+    if saver.prefix and saver.prefix~="" then return end
+    if saver.screensaver_type~="cover" and saver.screensaver_type~="random_image" then return end
+    local widget=saver.screensaver_widget
+    local frame=widget and widget[1]
+    return frame and frame[1] and frame or nil
+end
+
+function Vayana:addSleepCard(saver)
+    if self:sleepDetails()=="none" then return end
+    local frame=coverFrame(self,saver)
+    if not frame then return end
+    local Redesign=self:redesignModule()
+    local model=Redesign and Redesign.sleepOverlay and self:sleepCardModel()
+    if not model then return end
+    frame[1]=Redesign.sleepOverlay(frame[1],model)
+    if pin.cover then pin.cover.card=model end
+end
+
+-- KOReader frees its picture on waking, so the keypad needs a copy: about 1.5 MB, only while a PIN will be asked for.
+function Vayana:keepCover(saver)
+    pin.cover=nil
+    local record=self:pinRecord()
+    if not record or record.ask=="start" and pin.unlocked or not self:pinCovers() then return end
+    -- Asleep again with the keypad on the cover: it still has its picture.
+    if pin.page and pin.page.on_cover then return end
+    local frame=coverFrame(self,saver)
+    if not frame then return end
+    local BB,screen=require("ffi/blitbuffer"),require("device").screen
+    local w,h=screen:getWidth(),screen:getHeight()
+    local bb=BB.new(w,h,screen.bb:getType())
+    bb:fill(BB.COLOR_WHITE)
+    frame:paintTo(bb,0,0)
+    pin.cover={bb=bb,w=w,h=h}
+end
+
+-- Read quickly: the Kindle is about to sleep. Only the book on the cover is looked at, and the library only
+-- when it is already in memory.
+function Vayana:sleepCardModel()
+    local choice=self:sleepDetails()
+    local streak=0
+    if choice~="quote" then
+        -- The pause that counts this session comes only after the sleep screen: count it now, or the first
+        -- reading of a day would still show yesterday's streak, and today's minutes would lack it.
+        pcall(function()
+            if self.reading_timer then self:checkpointReadingTime(false) end
+            self:rememberReadingDay(self.settings:readSetting("reading_today"))
+        end)
+        if choice~="progress" then streak=self:readingStreak(os.time()) end
+    end
+    if choice=="streak" then return streak>0 and {streak=streak} or nil end
+    local document=self.ui and self.ui.document
+    local file=document and document.file or G_reader_settings:readSetting("lastfile")
+    if not file then return end
+    local saved
+    local function fromFile(key)
+        if saved==nil then
+            local ok,value=pcall(function()return require("docsettings"):open(file)end)
+            saved=ok and value or false
+        end
+        return saved and saved:readSetting(key) or nil
+    end
+    local binding=self.bindings and self.bindings[file]
+    local book
+    if binding then
+        for _,candidate in ipairs(self.state and self.state.library or library_cache and library_cache.books or {})do
+            if candidate.syncId==binding.syncId then book=candidate;break end
+        end
+    end
+    local props=document and self.ui.doc_props or fromFile("doc_props") or {}
+    local title=book and book.title or props.display_title or props.title or file:match("([^/]+)%.%w+$") or ""
+    if choice=="quote" then
+        local annotations
+        if document then annotations=self.ui.annotation and self.ui.annotation.annotations
+        else annotations=fromFile("annotations") end
+        local items=HighlightList.items(annotations)
+        if #items>0 then
+            local turn=(tonumber(self.settings:readSetting("sleep_quote_turn",0)) or 0)+1
+            self.settings:saveSetting("sleep_quote_turn",turn)
+            return {quote=HighlightList.snippet(items[(turn-1)%#items+1].text,240),title=title}
+        end
+        -- No highlight in this book yet: its progress instead of an empty card.
+    end
+    local fraction,left
+    if document then
+        local page=self:quickPanelPages(binding)
+        local ok,count=pcall(function()return document:getPageCount()end)
+        if page and ok and type(count)=="number" and count>0 then fraction=math.min(1,page/count) end
+        local ok_left,_,seconds=pcall(self.timeLeft,self)
+        left=ok_left and seconds or nil
+    else
+        fraction=tonumber(fromFile("percent_finished"))
+        if book then
+            local cloud=tonumber(book.readingPercent)
+            if cloud and (not fraction or (tonumber(book.lastReadAt) or 0)>(tonumber(binding.local_read_at) or 0)) then fraction=cloud end
+            local ok,seconds=pcall(self.bookTimeLeft,self,book)
+            left=ok and seconds or nil
+        end
+    end
+    if not fraction then return streak>0 and choice=="both" and {streak=streak} or nil end
+    local told,today=pcall(self.todayText,self,os.time())
+    return {title=title,today=told and today or nil,percent=math.floor(math.max(0,math.min(1,fraction))*100+0.5),time_left=left and ReadingTime.longLeft(left) or nil,
+        streak=choice=="both" and streak>0 and streak or nil}
+end
+
+-- Vayana PIN ----------------------------------------------------------------------------------------
+-- Asked before any Vayana page, and over a Vayana book or page after sleep. Sync goes on behind it.
+-- KOReader itself, and books opened from its file browser that are not Vayana's, are not locked.
+
+function Vayana:pinPath() return DataStorage:getSettingsDir().."/vayana-pin.json" end
+
+function Vayana:pinRecord()
+    if not pin.loaded then
+        pin.loaded=true
+        local file=io.open(self:pinPath(),"rb")
+        if file then
+            local text=file:read(4096);file:close()
+            local ok,record=pcall(json.decode,text or "")
+            if ok and PinLock.validRecord(record) then pin.record=record
+            else self:logError("The saved Vayana PIN could not be read; Vayana opens without it") end
+        end
+    end
+    return pin.record
+end
+
+function Vayana:savePin(record)
+    if record then writeAtomic(self:pinPath(),json.encode(record),"Could not save the PIN")
+    elseif lfs.attributes(self:pinPath(),"mode")=="file" then assert(os.remove(self:pinPath()),"Could not remove the PIN") end
+    pin.loaded,pin.record=true,record
+end
+
+function Vayana:pinLocked() return self:pinRecord()~=nil and not pin.unlocked end
+
+function Vayana:checkPin(digits)
+    modules()
+    local record=self:pinRecord()
+    if not record then return true end
+    local ok,reason=PinLock.check(record,digits,crypto,os.time())
+    -- Wrong tries are kept across a restart of KOReader.
+    pcall(self.savePin,self,record)
+    return ok,reason
+end
+
+-- o: title, detail, message, cancel_text, cover, submit(digits) → ok, reason; done(digits); cancel(); unlocks.
+function Vayana:showPinPage(o)
+    -- A keypad replacing another one keeps the pause the first one began.
+    if pin.page then UIManager:close(pin.page);pin.page=nil end
+    if self.reader_ready and not self.reading_paused then self:onReadingPaused();pin.paused=true end
+    local page
+    local function finish()
+        if pin.page==page then pin.page=nil;pin.unlocks=false end
+        if pin.paused then pin.paused=false;self:onReadingResumed() end
+        -- Later, so that a keypad which follows this one keeps the light.
+        UIManager:nextTick(function()self:endPinLight()end)
+    end
+    local function submit(digits)
+        local ran,ok,reason=pcall(o.submit,digits)
+        if not ran then self:logError("PIN: "..tostring(ok));return "Could not check the PIN. Try again." end
+        if not ok then return reason end
+        UIManager:close(page);finish()
+        if o.done then o.done(digits) end
+        return true
+    end
+    local function cancel() finish();if o.cancel then o.cancel() end end
+    local Redesign=self:redesignModule()
+    local built
+    if Redesign and Redesign.pinPage then
+        built,page=pcall(Redesign.pinPage,{title=o.title,detail=o.detail,message=o.message,cancel_text=o.cancel_text,cover=o.cover,
+            on_submit=submit,on_cancel=cancel})
+        if not built then self:logError("PIN page: "..tostring(page)) end
+    end
+    if not built then
+        page=InputDialog:new{title=o.title,description=o.message or o.detail,input_type="number",text_type="password",buttons={{
+            {text=o.cancel_text or "Cancel",id="close",callback=function()UIManager:close(page);cancel()end},
+            {text="OK",is_enter_default=true,callback=function()
+                local result=submit(tostring(page:getInputText() or ""))
+                if result~=true then self:message(result) end
+            end}}}}
+    end
+    pin.page,pin.unlocks=page,o.unlocks==true
+    self:beginPinLight()
+    UIManager:show(page)
+end
+
+-- Whether a keypad is really on screen, not only remembered.
+local function pinShown()
+    if not pin.page then return false end
+    for _,window in ipairs(UIManager._window_stack or {})do if window.widget==pin.page then return true end end
+    return false
+end
+
+-- Whether that is the one that opens Vayana.
+local function pinAsked()return pin.unlocks and pinShown()end
+
+-- Ask for the PIN, then run. A second request while the keypad is open only changes what runs after it.
+function Vayana:askPin(o)
+    if pinAsked() then pin.run=o.run or pin.run;return end
+    pin.run=o.run
+    self:showPinPage{title="Vayana is locked",detail=o.detail or "Enter your Vayana PIN.",cancel_text=o.cancel_text,cover=o.cover,unlocks=true,
+        submit=function(digits)return self:checkPin(digits)end,
+        done=function()
+            pin.unlocked=true
+            local run=pin.run;pin.run=nil
+            if run then run() end
+        end,
+        cancel=function()pin.run=nil;if o.cancel then o.cancel() end end}
+end
+
+local function vayanaWindows()
+    local list={}
+    for _,window in ipairs(UIManager._window_stack or {})do
+        if window.widget and window.widget.vayana_window then list[#list+1]=window.widget end
+    end
+    return list
+end
+
+-- After waking, or when KOReader opens a Vayana book by itself: the keypad covers what is on screen.
+-- Leaving it closes that too, so nothing of Vayana is left to read behind it.
+function Vayana:pinCovers()
+    local in_book=self.ui.document~=nil and self:currentBinding()~=nil
+    return in_book or #vayanaWindows()>0 or pin.page~=nil and not pin.unlocks,in_book
+end
+
+function Vayana:coverWithPin()
+    local cover=pin.cover
+    pin.cover=nil
+    if not self:pinLocked() then return end
+    local covers,in_book=self:pinCovers()
+    if not covers then return end
+    local run
+    if pinAsked() then
+        if pin.page.on_cover then pin.page:showKeypad();return end
+        -- A plain keypad was open when the Kindle slept: it moves onto the cover.
+        if cover then run=pin.run;UIManager:close(pin.page);pin.page=nil end
+    end
+    self:askPin{run=run,cover=cover,cancel_text=in_book and "Close book" or "Close Vayana",cancel=function()
+        for _,widget in ipairs(vayanaWindows())do UIManager:close(widget) end
+        self.close_desk,self.live_panel=nil,nil
+        if in_book then self.ui:handleEvent(Event:new("Home"))
+        elseif self.reader_ready then self:onReadingResumed() end
+    end}
+end
+
+-- Called on waking, once KOReader has taken its sleep screen away.
+function Vayana:lockAfterSleep(now)
+    local record=self:pinRecord()
+    if not record or not pin.slept_at then return end
+    local asleep=now-pin.slept_at
+    pin.slept_at=nil
+    if PinLock.asksAfter(record,asleep) then pin.unlocked=false end
+    self:coverWithPin()
+end
+
+function Vayana:choosePin(message)
+    self:showPinPage{title="Choose a Vayana PIN",detail="It is separate from the Kindle's own passcode.",message=message,
+        submit=function(digits)return PinLock.valid(digits),"Use 4 to 8 digits."end,
+        done=function(first)
+            self:showPinPage{title="Enter the PIN again",detail="To make sure it is the one you meant.",
+                submit=function()return true end,
+                done=function(second)
+                    if second~=first then self:choosePin("The two PINs were different. Start again.");return end
+                    local old=self:pinRecord()
+                    local ok,reason=pcall(function()
+                        modules()
+                        self:savePin(PinLock.create(first,crypto,old and old.ask))
+                        self:installSleepCard()
+                    end)
+                    if not ok then self:message(self:friendlyError(reason));return end
+                    pin.unlocked=true
+                    self:refreshSettingsValues()
+                    self:message("The Vayana PIN is on.\n\nIf you forget it, connect the Kindle to a computer and delete koreader/settings/vayana-pin.json, then restart KOReader.")
+                end}
+        end}
+end
+
+function Vayana:pinSettings()
+    if not self:pinRecord() then self:choosePin();return end
+    self:settingPicker("Vayana PIN",{"lock","change","off"},nil,function(value)
+        return ({lock="Lock Vayana now",change="Change PIN",off="Turn off PIN"})[value]
+    end,function(value)
+        if value=="lock" then pin.unlocked=false;self:coverWithPin();return end
+        self:showPinPage{title="Enter your current PIN",detail=value=="off" and "To turn it off." or "To change it.",
+            submit=function(digits)return self:checkPin(digits)end,
+            done=function()
+                if value=="change" then self:choosePin();return end
+                local ok,reason=pcall(self.savePin,self,nil)
+                if ok then pin.unlocked=false end
+                self:refreshSettingsValues()
+                self:message(ok and "The Vayana PIN is off." or self:friendlyError(reason))
+            end}
+    end,true)
+end
+
+local PIN_ASK={sleep="After every sleep",long="After 15 minutes asleep",start="Only when KOReader starts"}
+function Vayana:choosePinAsk()
+    local record=self:pinRecord()
+    if not record then self:pinSettings();return end
+    self:settingPicker("Ask for the PIN",PinLock.ASK,record.ask,function(value)return PIN_ASK[value]end,function(value)
+        record.ask=value
+        local ok,reason=pcall(self.savePin,self,record)
+        if not ok then self:message(self:friendlyError(reason)) end
+    end,true)
+end
+
+-- Word lookup --------------------------------------------------------------------------------------
+-- KOReader searches the dictionaries. In any book its result opens on a plain Vayana card, with
+-- KOReader's own window one tap away (Full entry). Anything unusual goes straight to that window.
+
+function Vayana:wordCardOn() return self.settings:readSetting("simple_word_lookup",true)~=false end
+
+function Vayana:toggleWordCard()
+    self.settings:saveSetting("simple_word_lookup",not self:wordCardOn())
+    self.settings:flush()
+end
+
+-- Only this book's dictionary module: Wikipedia results share its class and keep KOReader's window.
+function Vayana:installWordCard()
+    local dictionary=self.ui and self.ui.dictionary
+    if not dictionary or dictionary.vayana_word_card or type(dictionary.showDict)~="function" then return end
+    local original=dictionary.showDict
+    dictionary.vayana_word_card=true
+    dictionary.showDict=function(module,word,results,boxes,link,after)
+        pcall(Dictionaries.prepare,self)
+        -- Lookups from other windows (the vocabulary builder, a definition) have no selection on the page.
+        if module.highlight and self:wordCardOn() and type(results)=="table"
+            and results[1] and not results.lookup_cancelled then
+            local ok,shown=pcall(self.showWordCard,self,module,original,word,results,boxes,link,after)
+            if ok and shown then return end
+            if not ok then self:logError("Word card: "..tostring(shown)) end
+        end
+        return original(module,word,results,boxes,link,after)
+    end
+end
+
+function Vayana:showWordCard(module,original,word,results,boxes,link,after)
+    local Redesign=self:redesignModule()
+    if not Redesign or not Redesign.wordCard then return false end
+    local decode=require("util").htmlEntitiesToUtf8
+    local pages={}
+    for i,result in ipairs(results)do pages[i]=WordLookup.page(result,decode) end
+    local highlight=module.highlight
+    -- As KOReader's window does on closing: the selection stays a moment, so the place is easy to find.
+    local function done(save)
+        if save then highlight:saveHighlight();highlight:clear()
+        else
+            local id=highlight:getClearId()
+            local delay=G_defaults and G_defaults:readSetting("DELAY_CLEAR_HIGHLIGHT_S") or 0.5
+            UIManager:scheduleIn(delay,function()highlight:clear(id)end)
+        end
+        if after then after() end
+    end
+    local card=Redesign.wordCard{pages=pages,boxes=boxes,
+        on_highlight=function()done(true)end,
+        on_wikipedia=function()self.ui:handleEvent(Event:new("LookupWikipedia",word,true,boxes,false))end,
+        on_full=function()original(module,word,results,boxes,link,after)end,
+        close_callback=function()done(false)end}
+    if module.dismissLookupInfo then module:dismissLookupInfo() end
+    UIManager:show(card)
+    -- As KOReader does after a slow search: taps made while waiting must not close the result.
+    pcall(function()
+        if require("ui/time").now()-module._lookup_start_time>module.quick_dismiss_before_delay then
+            require("device").input:inhibitInputUntil(true)
+        end
+    end)
+    return true
+end
+
+function Vayana:chooseAutoMinutes()
+    self:settingPicker("Upload interval",AUTO_MINUTES,self:autoMinutes(),
+        function(m)return m..(m==1 and " minute" or " minutes")end,
+        function(m)self:setAutoMinutes(m)end)
+end
+
+function Vayana:chooseDailyGoal()
+    self:settingPicker("Daily reading goal",Goal.CHOICES,self:dailyGoal(),
+        function(m)return m==0 and "Off" or (m.." minutes")end,
+        function(m)self:setDailyGoal(m)end)
+end
 
 -- The rows of each Settings section: every option of the old Connection dialog, and the main
 -- switches of Tools → Vayana. value() is read again whenever the page repaints.
@@ -829,17 +1407,22 @@ function Vayana:settingsRows(section)
             { label = "Device name", detail = "Names this Kindle's reading sessions and positions.",
                 value = function() return self:deviceName() end, action = function() self:editDeviceName() end },
             { label = "Import Android sync setup", detail = "Unlock the encrypted export from Android Vayana.",
-                value = status, action = function() self:chooseSetup(function() end) end },
+                value = status, action = function() self:chooseSetup(function() self:refreshSettingsValues() end) end },
             { label = "Check companion", detail = "Checks crypto on this Kindle. Uploads wait until it passes.",
                 value = function() return self:selfTestPassed() and "Passed" or "Not run" end,
                 action = function() self:selfTest() end },
             { label = "Lock connection for this session", detail = "Stops sync until you unlock or restart KOReader.",
                 action = function() self:lockConnection() end, enabled = session ~= nil },
+            { label = "Vayana PIN", detail = "Asks for a PIN before Vayana opens. Separate from the Kindle's passcode.",
+                value = function() return self:pinRecord() and "On" or "Off" end, action = function() self:pinSettings() end },
+            { label = "Ask for the PIN", detail = "When Vayana locks itself again.",
+                value = function() local r = self:pinRecord(); return r and (PIN_ASK[r.ask] or PIN_ASK.sleep) or "PIN is off" end,
+                action = function() self:choosePinAsk() end },
             { label = "Forget saved connection", detail = "Removes the saved password and token. Books are kept.",
                 action = function()
                     UIManager:show(ConfirmBox:new{
                         text = "Forget the saved Vayana connection? You will need the sync password again. Downloaded books are kept.",
-                        ok_text = "Forget", ok_callback = function() self:forgetConnection() end })
+                        ok_text = "Forget", ok_callback = function() self:forgetConnection(); self:refreshSettingsValues() end })
                 end },
         }
     elseif section == "sync" then
@@ -847,7 +1430,7 @@ function Vayana:settingsRows(section)
             { label = "Automatic reading sync", detail = "Sends position, reading time and highlights in the background.",
                 kind = "toggle", value = onOff(function() return self:autoEnabled() end), action = function() self:toggleAutoSync() end },
             { label = "Upload interval", detail = "How often automatic sync uploads. Tap to change.",
-                value = function() return self:autoMinutes() .. " min" end, action = function() self:cycleAutoMinutes() end },
+                value = function() return self:autoMinutes() .. " min" end, action = function() self:chooseAutoMinutes() end },
             { label = "Highlight sync", detail = "Highlights, notes and bookmarks, both ways.",
                 kind = "toggle", value = onOff(function() return self:highlightsEnabled() end), action = function() self:toggleHighlights() end },
             { label = "Goodreads popular highlights", detail = "Underlines quotes imported on Android.",
@@ -880,6 +1463,30 @@ function Vayana:settingsRows(section)
                 action = function() self:removeFinishedDownloads() end },
             { label = "Storage", detail = "Vayana's books and cache on this Kindle.", value = function() return storage end },
         }
+    elseif section == "reading" then
+        local rows={}
+        for _,entry in ipairs({
+            {"font_face","Font family","Includes fonts in koreader/fonts/vayana/. Restart KOReader after adding files."},
+            {"font_size","Font size","Text size for reflowable Vayana books."},
+            {"line_spacing","Line spacing","100% is normal spacing."},
+            {"side_margin","Left and right margins","Equal margins, in KOReader's size units."},
+            {"vertical_margin","Top and bottom margins","Equal margins, above the footer, in KOReader's size units."},
+        })do
+            local key,title,detail=entry[1],entry[2],entry[3]
+            rows[#rows+1]={label=title,detail=detail,value=function()
+                local value=ReadingStyle.get(self.settings,key)
+                return value=="book" and "Book setting" or (tostring(value)..(key=="line_spacing" and "%" or ""))
+            end,action=function()self:chooseReadingStyle(key,title)end}
+        end
+        rows[#rows+1]={label="Malayalam fonts",detail="Free book fonts to download: Rachana, Meera, Manjari, Noto Serif and Gayathri.",
+            value=function()return MalayalamFonts.count()end,
+            action=function()modules();MalayalamFonts.open(self,crypto.sha256)end}
+        rows[#rows+1]={label="Dictionaries",detail="Add openly licensed dictionaries, or install your own StarDict archive.",
+            value=function()return Dictionaries.count(self)end,action=function()Dictionaries.open(self)end}
+        rows[#rows+1]={label="Simple word lookup",detail="Short meanings on a Vayana card. Off uses KOReader's own window.",
+            kind="toggle",value=onOff(function()return self:wordCardOn()end),action=function()self:toggleWordCard()end}
+        rows[#rows+1]={label="Applies to Vayana books",detail="Saved on this Kindle. Applies now and when a book opens. PDF layout stays unchanged. Keep book setting stops overriding that option."}
+        return rows
     elseif section == "display" then
         return {
             { label = "Reading light", detail = "Level on opening a book or waking, and daytime hours.",
@@ -892,9 +1499,24 @@ function Vayana:settingsRows(section)
             { label = "Hold top-right corner opens Vayana", detail = "The Vayana quick panel while reading.",
                 kind = "toggle", value = onOff(function() return self:cornerShortcutOn() end),
                 action = function() self:toggleCornerShortcut() end, enabled = self:gestureManager() ~= nil },
-            { label = "Daily reading goal", detail = "Minutes a day, shown on Desk with your streak. Tap to change.",
+            { label = "Daily reading goal", detail = "Minutes a day on all your devices, for Desk and the streak. Tap to change.",
                 value = function() local m = self:dailyGoal(); return m > 0 and (m .. " min") or "Off" end,
-                action = function() self:cycleDailyGoal() end },
+                action = function() self:chooseDailyGoal() end },
+            { label = "Book cover while asleep", detail = "The cover of the book you last opened, as the sleep screen.",
+                kind = "toggle", value = onOff(function() return self:sleepCoverOn() end),
+                action = function() self:toggleSleepCover() end },
+            { label = "On the sleep screen", detail = "A card over the cover: progress and today's reading, streak or a highlight from that book.",
+                value = function() return self:sleepCoverOn() and SLEEP_DETAILS[self:sleepDetails()] or "Cover is off" end,
+                action = function() self:chooseSleepDetails() end },
+            { label = "Reading statistics", detail = "A calendar of your reading, your longest streak and finished books.",
+                action = function() self:statsPage() end },
+            { label = "Reading time on Desk", detail = "Today, this week and the average: this Kindle, or all your synced devices.",
+                value = function() return self:deskTimeScope() == "all" and "All devices" or "This Kindle" end,
+                action = function()
+                    self:settingPicker("Reading time on Desk", { "kindle", "all" }, self:deskTimeScope(),
+                        function(v) return v == "all" and "All devices" or "This Kindle only" end,
+                        function(v) self:setDeskTimeScope(v) end)
+                end },
             { label = "Battery usage", detail = "Battery left, drain while reading and asleep, the last 7 days.",
                 value = function()
                     local now = self:batteryNow()
@@ -922,7 +1544,7 @@ end
 -- the page it was opened from: Desk, Library or the book.
 function Vayana:settingsPage(section, page)
     local Redesign
-    if not self:classicLayout() then
+    if section=="reading" or not self:classicLayout() then
         Redesign = self:redesignModule()
     end
     if not Redesign then return self:connectionMenu(true) end
@@ -997,10 +1619,10 @@ function Vayana:connectionMenu(classic)
         else self:onReadingResumed()end
     end
     local function action(run) return function() UIManager:close(panel);self:onReadingResumed();run() end end
-    panel=ButtonDialog:new{title="Vayana connection\n" .. self:deviceName(),tap_close_callback=returnToPage,buttons={
+    panel=ButtonDialog:new{vayana_window=true,title="Vayana connection\n" .. self:deviceName(),tap_close_callback=returnToPage,buttons={
         {{text="Close",id="close",callback=function()UIManager:close(panel);returnToPage()end}},
         {{text=self:autoEnabled() and "Automatic reading sync: ON" or "Automatic reading sync: OFF",callback=action(function()self:toggleAutoSync()end)}},
-        {{text="Upload interval: "..self:autoMinutes().." min",callback=action(function()self:cycleAutoMinutes()end)}},
+        {{text="Upload interval: "..self:autoMinutes().." min",callback=action(function()self:chooseAutoMinutes()end)}},
         {{text=self:highlightsEnabled() and "Highlight sync: ON" or "Highlight sync: OFF",callback=action(function()self:toggleHighlights()end)}},
         {{text=self:goodreadsEnabled() and "Goodreads popular highlights: ON" or "Goodreads popular highlights: OFF",
             callback=action(function()self:toggleGoodreads()end)}},
@@ -1126,12 +1748,12 @@ function Vayana:about()
     }
     -- Laid-out panel with the Vayana mark; if KOReader cannot build it, fall back to plain text.
     local ok = pcall(function()
-        panel = ButtonDialog:new{ tap_close_callback = function() self:onReadingResumed() end, buttons = buttons }
+        panel = ButtonDialog:new{ vayana_window = true, tap_close_callback = function() self:onReadingResumed() end, buttons = buttons }
         local AboutView = dofile(directory .. "/aboutview.lua")
         panel:addWidget(AboutView.build(About.model(info), panel:getAddedWidgetAvailableWidth(), directory .. "/vayana-icon.svg"))
     end)
     if not ok then
-        panel = ButtonDialog:new{ title = About.text(info), title_align = "left",
+        panel = ButtonDialog:new{ vayana_window = true, title = About.text(info), title_align = "left",
             tap_close_callback = function() self:onReadingResumed() end, buttons = buttons }
     end
     UIManager:show(panel)
@@ -1191,6 +1813,7 @@ function Vayana:editDeviceName()
                 self.settings:flush()
                 UIManager:close(dialog)
                 self:message("Sync device name saved: "..name)
+                self:refreshSettingsValues()
             end}}},
     }
     UIManager:show(dialog)
@@ -1244,6 +1867,16 @@ function Vayana:deskChartStyle()
 end
 function Vayana:setDeskChartStyle(style)
     self.settings:saveSetting("desk_chart_style",style=="line" and "line" or "bars")
+    self.settings:flush()
+end
+
+-- Whose minutes Desk's totals count: "kindle" (this Kindle only) or "all" (every synced device).
+-- The goal and the streak count every device; the status bars always count this Kindle.
+function Vayana:deskTimeScope()
+    return self.settings and self.settings:readSetting("desk_time_scope")=="all" and "all" or "kindle"
+end
+function Vayana:setDeskTimeScope(scope)
+    self.settings:saveSetting("desk_time_scope",scope=="all" and "all" or "kindle")
     self.settings:flush()
 end
 
@@ -1647,7 +2280,7 @@ function Vayana:rateBook(book)
     end
     buttons[#buttons+1]={{text="Clear rating",enabled=current>0,callback=choose(0)},
         {text="Cancel",callback=function()UIManager:close(panel);self:bookDetails(book)end}}
-    panel=ButtonDialog:new{title="Your rating for "..book.title,title_align="center",buttons=buttons}
+    panel=ButtonDialog:new{vayana_window=true,title="Your rating for "..book.title,title_align="center",buttons=buttons}
     UIManager:show(panel)
 end
 
@@ -1854,7 +2487,7 @@ function Vayana:bookDetailsDialog(book,info,actions)
     if actions.queue then buttons[#buttons+1]={{text=m.queued and "Remove from Read next" or "Add to Read next",callback=action(actions.queue)}} end
     buttons[#buttons+1]={{text="Remove download",enabled=info.downloaded==true,callback=action(actions.remove or function()end)}}
     buttons[#buttons+1]={{text="Back to library",callback=action(actions.back)}}
-    panel=ButtonDialog:new{tap_close_callback=function()self:onReadingResumed()end,title=table.concat(lines,"\n"),buttons=buttons}
+    panel=ButtonDialog:new{vayana_window=true,tap_close_callback=function()self:onReadingResumed()end,title=table.concat(lines,"\n"),buttons=buttons}
     UIManager:show(panel)
 end
 
@@ -2064,9 +2697,13 @@ function Vayana:libraryTask(device,repository,stage)
     if stage then stage(70) end
     local ok,history=pcall(function()
         local records,tombstones=client:readingHistory(state)
-        if records then return DeskHistory.collect(records,tombstones,device,os.time())end
+        if records then
+            local result=DeskHistory.collect(records,tombstones,device,os.time(),Goal.threshold(self:dailyGoal()))
+            result.finished=ReadingStats.finishedList(state.books and state.books.books)
+            return result
+        end
     end)
-    if ok and history then history.repository=repository;state.desk_history=history
+    if ok and history then history.repository=repository;history.synced_at=os.time();state.desk_history=history
     elseif not ok then state.desk_history_error=true end
     if stage then stage(90) end
     return state
@@ -2081,11 +2718,15 @@ function Vayana:applyLibraryState(state,redraw)
     library_cache = nil
     writeAtomic(self.cache_dir .. "/library.json", json.encode(state.library), "Could not save the library")
     self.settings:saveSetting("last_library_sync",os.time())
-    if state.desk_history then self.settings:saveSetting("desk_synced_history",state.desk_history)end
+    if state.desk_history then
+        self:saveReadingHistory(state.desk_history)
+        self:saveSyncedHistory(state.desk_history)
+    end
     self:save()
     if redraw~=false then
         if self.vayana_page == "desk" then self:showDesk()
-        elseif self.vayana_page == "settings" or self.vayana_page == "details" then self:librarySyncChanged()
+        elseif self.vayana_page == "stats" then self:statsPage()
+        elseif self.vayana_page == "settings" or self.vayana_page == "details" or self.vayana_page == "battery" then self:librarySyncChanged()
         else self:browse() end
     end
     self:offerOrphanCleanup(state.library)
@@ -2219,6 +2860,7 @@ function Vayana:browse()
     -- No library yet: sync first, over whatever page is open, so KOReader's screen never shows.
     local books = self:cachedLibrary()
     if not books then self.vayana_page = self.vayana_page or "library"; self:refresh(); return end
+    if self.close_stats then self.close_stats();self.close_stats=nil end
     if self.close_battery then self.close_battery();self.close_battery=nil end
     if self.close_details then self.close_details()end
     if self.close_desk then self.close_desk()end
@@ -2233,6 +2875,7 @@ end
 
 function Vayana:showDesk()
     if self.close_about then self.close_about() end
+    if self.close_stats then self.close_stats();self.close_stats=nil end
     if self.close_battery then self.close_battery();self.close_battery=nil end
     if self.close_details then self.close_details()end
     if self.close_settings then self.close_settings()end
@@ -2729,12 +3372,223 @@ function Vayana:rememberReadingDay(today)
     end
     self.settings:saveSetting("reading_days",days)
     self.settings:saveSetting("desk_local_history",local_history)
-    -- The streak outlives the 14 days kept above. It changes at most once a day.
-    local record,changed=Goal.update(self.settings:readSetting("reading_streak"),days,Goal.threshold(self:dailyGoal()))
-    if changed then self.settings:saveSetting("reading_streak",record) end
+    -- The streak outlives the 14 days kept above. Once today counts there is nothing left to work out.
+    local streak=self.settings:readSetting("reading_streak")
+    if type(streak)~="table" or type(streak.day)~="string" or streak.day<today.day then self:updateStreak() end
+end
+
+-- What the last library sync said about Desk's two weeks. In a file of its own: the settings are written every
+-- half minute while reading, and this only changes with a sync.
+function Vayana:syncedHistoryPath() return self.cache_dir and self.cache_dir.."/desk-history.json" end
+
+function Vayana:saveSyncedHistory(history)
+    local path=self:syncedHistoryPath()
+    local ok=path and pcall(function()
+        mkdir(self.cache_dir)
+        writeAtomic(path,json.encode(history),"Could not save the Desk history")
+    end)
+    -- Without the file the settings still hold it, as they did before.
+    if ok then
+        desk_history_cache={path=path,history=history}
+        if self.settings:readSetting("desk_synced_history")~=nil then self.settings:saveSetting("desk_synced_history",nil) end
+    else
+        self.settings:saveSetting("desk_synced_history",history)
+    end
+end
+
+function Vayana:syncedHistory()
+    -- From before it had a file, or when that could not be written: always the newest there is.
+    local kept=self.settings:readSetting("desk_synced_history")
+    if kept then return kept end
+    local path=self:syncedHistoryPath()
+    if not path then return end
+    if desk_history_cache and desk_history_cache.path==path then return desk_history_cache.history end
+    if lfs.attributes(path,"mode")~="file" then return end
+    local ok,history=pcall(function()return json.decode(read(path,4*1024*1024))end)
+    if not ok or type(history)~="table" then return end
+    desk_history_cache={path=path,history=history}
+    return history
+end
+
+-- The synced and local Desk history, only when they belong to this library and device name.
+function Vayana:deskHistories()
+    local remote=self:syncedHistory()
+    local own=self.settings:readSetting("desk_local_history",{})
+    local repository,device=self.settings:readSetting("repository_key"),self:deviceName()
+    if not remote or remote.repository~=repository or remote.device~=device then remote=nil end
+    if own.repository~=repository or own.device~=device then own={} end
+    return remote,own
+end
+
+-- One total for every day before Desk's window, on all devices, as of the last library sync. In a file of its
+-- own: the settings are written far more often than this changes.
+function Vayana:historyPath() return self.cache_dir.."/reading-history.json" end
+
+function Vayana:saveReadingHistory(history)
+    if type(history.history)~="table" then return end
+    local ok,reason=pcall(writeAtomic,self:historyPath(),json.encode({version=1,repository=history.repository,
+        device=history.device,days=history.history,finished=history.finished}),"Could not save the reading history")
+    if not ok then self:logError(tostring(reason)) end
+    history.history,history.finished=nil,nil
+end
+
+function Vayana:readingHistory()
+    local path=self:historyPath()
+    if lfs.attributes(path,"mode")~="file" then return end
+    local ok,saved=pcall(function()return json.decode(read(path,4*1024*1024))end)
+    if not ok or type(saved)~="table" or type(saved.days)~="table" or saved.version~=1
+        or saved.repository~=self.settings:readSetting("repository_key") or saved.device~=self:deviceName() then return end
+    return saved
+end
+
+-- A day's reading on every device: this Kindle's now, the others' as of the last library sync.
+function Vayana:recentDays()
+    local remote,own=self:deskHistories()
+    local days={}
+    for day,seconds in pairs(self.settings:readSetting("reading_days",{}))do days[day]=seconds end
+    for day,sessions in pairs(remote and remote.days or {})do
+        local mine=(own.days or {})[day]
+        days[day]=DeskHistory.total(sessions,mine,remote)+(DeskHistory.other((remote.others or {})[day],mine) or 0)
+    end
+    return days,remote
+end
+
+-- A day counts towards the streak by its reading on every device.
+function Vayana:updateStreak()
+    local days,remote=self:recentDays()
+    local kept=self.settings:readSetting("reading_streak")
+    local record=Goal.combine(kept,remote and remote.prior,days,Goal.threshold(self:dailyGoal()))
+    if record.day and (type(kept)~="table" or kept.day~=record.day or kept.count~=record.count) then
+        self.settings:saveSetting("reading_streak",record)
+    end
+end
+
+-- When a book would be finished at the reader's own pace, from its time left and the last two weeks.
+function Vayana:bookFinishText(book,now)
+    local ok,text=pcall(function()
+        return ReadingStats.finishText(self:bookTimeLeft(book),(self:recentDays()),now or os.time())
+    end)
+    return ok and text or nil
+end
+
+-- The statistics page: a month's calendar, the longest streak and the books finished that year, on every
+-- synced device. Opens from STREAK on Desk and from Settings; back returns there.
+function Vayana:statsPage(year,month)
+    if self.settings:readSetting("reading_today") then self:rememberReadingDay(self.settings:readSetting("reading_today")) end
+    local now=os.time()
+    local date,today=os.date("*t",now),os.date("%Y-%m-%d",now)
+    local history=self:readingHistory()
+    local days,remote=self:recentDays()
+    for day,seconds in pairs(history and history.days or {})do if days[day]==nil then days[day]=seconds end end
+    self:updateStreak()
+    local goal=self:dailyGoal()
+    local streak=self:readingStreak(now)
+    local longest=math.max(streak,(ReadingStats.longest(days,Goal.threshold(goal))))
+    if not year then year,month=date.year,date.month end
+    local steps=ReadingStats.steps(goal)
+    local shown=ReadingStats.month(days,year,month,steps,today)
+    local all_books,on_kindle=ReadingStats.withLibrary(history and history.finished,self:cachedLibrary())
+    local finished=ReadingStats.finished(all_books,shown.year)
+    local Redesign=not self:classicLayout() and self:redesignModule()
+    if not Redesign or not Redesign.stats then
+        self:message(table.concat({"Streak: "..streak..(streak==1 and " day" or " days"),
+            "Longest streak: "..longest..(longest==1 and " day" or " days"),
+            shown.title..": "..ReadingStats.duration(shown.seconds).." on "..shown.read_days..(shown.read_days==1 and " day" or " days"),
+            "Finished in "..shown.year..": "..#finished..(#finished==1 and " book" or " books")},"\n"))
+        return
+    end
+    if self.vayana_page~="stats" then self.stats_return=self.vayana_page end
+    self.vayana_page="stats"
+    self:onReadingPaused()
+    local panel
+    local function close() if panel then UIManager:close(panel);panel=nil end end
+    local function goBack()
+        local back=self.stats_return
+        self.stats_return,self.close_stats=nil,nil
+        if back=="settings" then self.vayana_page="settings";self:settingsPage("display",1) else self:showDesk() end
+    end
+    local function leave(run) return function() close();self.vayana_page,self.stats_return,self.close_stats=nil,nil,nil;run() end end
+    local first_year,first_month=ReadingStats.firstMonth(days)
+    local function monthButton(offset)
+        local y,m=ReadingStats.shiftMonth(shown.year,shown.month,offset)
+        if offset>0 and y*12+m>date.year*12+date.month then return end
+        if offset<0 and (not first_year or y*12+m<first_year*12+first_month) then return end
+        return function() self:statsPage(y,m) end
+    end
+    local books,without_cover={}, {}
+    for i=1,math.min(#finished,Redesign.STATS_COVERS)do
+        local book=finished[i]
+        local path=self:coverPath(book)
+        if not path then without_cover[#without_cover+1]=book end
+        books[i]={title=book.title,cover=path,on_tap=function()
+            if not on_kindle[book.syncId] then
+                -- A physical book, an audiobook or one without a file: it has no page on the Kindle.
+                self:message(book.title..(book.author and ("\n"..book.author) or "").."\n\nFinished "
+                    ..os.date("%d %b %Y",math.floor(book.finishedReadingAt/1000)))
+                return
+            end
+            close();self.vayana_page,self.stats_return,self.close_stats="desk",nil,nil
+            self:bookDetails(book)
+        end}
+    end
+    local sync_label=self:librarySyncLabel()
+    local as_of=remote and remote.others and tonumber(remote.synced_at)
+    local model={
+        subtitle=as_of and "All devices as of "..os.date(os.date("%Y%m%d",as_of)==os.date("%Y%m%d",now) and "%H:%M" or "%d %b %H:%M",as_of)
+            or "This Kindle only until a Sync",
+        streak=streak,longest=longest,month=shown,steps=steps,finished=#finished,books=books,
+        note=not history and "Tap Sync once to fill in the earlier months." or nil,
+        on_previous=monthButton(-1),on_next=monthButton(1),
+        on_all=function()
+            close();self.stats_return,self.close_stats=nil,nil
+            self.library_view=self.library_view or {}
+            self.library_view.filter,self.library_view.page,self.library_view.query,self.library_view.tag="finished",1,"",nil
+            self:browse()
+        end,
+        on_close=function() close();goBack() end,
+        close_callback=function() panel=nil;goBack() end,
+        tabs={
+            {id="desk",label="Desk",icon="desk",callback=leave(function()self:showDesk()end)},
+            {id="library",label="Library",icon="library",callback=leave(function()self:browse()end)},
+            {id="sync",label=sync_label,icon="sync",busy=sync_label~="Sync",callback=function()self:syncLibrary()end},
+            {id="settings",label="Settings",icon="settings",callback=leave(function()self.vayana_page="desk";self:settingsPage()end)},
+        },
+    }
+    local page_ref
+    model.on_closed=function() if self.live_panel==page_ref then self.live_panel=nil end end
+    local ok,built=pcall(Redesign.stats,model)
+    if not ok then
+        self:logError("Statistics page failed: "..tostring(built))
+        self.vayana_page,self.stats_return=self.stats_return,nil
+        self:message("The statistics page could not be drawn.")
+        return
+    end
+    -- The new page goes over the old one before that closes, so no other screen shows in between.
+    local previous,desk=self.close_stats,self.close_desk
+    panel,page_ref=built,built
+    UIManager:show(built)
+    if previous then previous() end
+    if desk then desk() end
+    if self.close_settings then self.close_settings() end
+    self.close_stats=close
+    self.live_panel=built
+    if #without_cover>0 and self.loadCovers then
+        UIManager:nextTick(function()
+            if panel~=built then return end
+            self:loadCovers(without_cover,function()
+                if panel==built then self:statsPage(shown.year,shown.month) end
+            end,nil,function()return panel==built end)
+        end)
+    end
 end
 
 -- Daily reading goal in minutes; 0 is off (any whole minute then keeps the streak).
+local function shortMinutes(seconds)
+    local minutes=math.floor((seconds or 0)/60)
+    if minutes<60 then return minutes.."m" end
+    return string.format("%dh%02dm",math.floor(minutes/60),minutes%60)
+end
+
 function Vayana:dailyGoal()
     local minutes=tonumber(self.settings:readSetting("daily_goal_minutes",0)) or 0
     return minutes>0 and math.floor(minutes) or 0
@@ -2747,7 +3601,10 @@ end
 -- A new goal applies from now on: a running streak keeps its days (the totals behind a long one
 -- are no longer kept). With no streak yet, the days kept on this Kindle (the last 14) count.
 function Vayana:cycleDailyGoal()
-    local minutes=Goal.nextChoice(self:dailyGoal())
+    self:setDailyGoal(Goal.nextChoice(self:dailyGoal()))
+end
+
+function Vayana:setDailyGoal(minutes)
     self.settings:saveSetting("daily_goal_minutes",minutes)
     local record=self.settings:readSetting("reading_streak")
     if type(record)~="table" or type(record.day)~="string" then
@@ -2757,15 +3614,23 @@ function Vayana:cycleDailyGoal()
     self.settings:flush()
 end
 
+-- Today's reading as Desk counts it, and what the sleep card says of it: the goal, or only the minutes without one.
+-- The other devices' share is as of the last library sync.
+function Vayana:todayText(now)
+    local seconds,day=self:todaySeconds(now),os.date("%Y-%m-%d",now)
+    local remote,own=self:deskHistories()
+    local mine=(own.days or {})[day]
+    if remote and remote.days[day] then seconds=DeskHistory.total(remote.days[day],mine,remote) end
+    seconds=(seconds or 0)+(remote and remote.others and DeskHistory.other(remote.others[day],mine) or 0)
+    local minutes=math.floor(seconds/60)
+    return Goal.summary(self:dailyGoal(),seconds) or minutes>0 and shortMinutes(seconds).." read today" or nil
+end
+
 function Vayana:deskReadingStats(now)
     now=now or os.time()
     self:rememberReadingDay(self.settings:readSetting("reading_today"))
     local saved=self.settings:readSetting("reading_days",{})
-    local remote=self.settings:readSetting("desk_synced_history")
-    local own=self.settings:readSetting("desk_local_history",{})
-    local repository=self.settings:readSetting("repository_key")
-    if not remote or remote.repository~=repository or remote.device~=self:deviceName()then remote=nil end
-    if own.repository~=repository or own.device~=self:deviceName()then own={}end
+    local remote,own=self:deskHistories()
     local result={today=self:todaySeconds(now),session=self:sessionSeconds(now),days={}}
     -- Use local noon and calendar arithmetic, so DST does not duplicate or skip a date.
     local date=os.date("*t",now)
@@ -2777,12 +3642,24 @@ function Vayana:deskReadingStats(now)
             seconds=DeskHistory.total(remote.days[day],(own.days or {})[day],remote)
             if offset==0 then result.today=seconds end
         end
-        result.days[#result.days+1]={label=os.date("%a",stamp),seconds=seconds,day=day}
+        -- Other devices' time is as of the last library sync; nil until one has brought it in.
+        local other=remote and remote.others and DeskHistory.other(remote.others[day],(own.days or {})[day])
+        result.days[#result.days+1]={label=os.date("%a",stamp),seconds=seconds,other=other,day=day}
+    end
+    result.others_known=remote~=nil and remote.others~=nil
+    -- Only a library sync brings the other devices' time in, so it can be older than "Synced" says.
+    local at=result.others_known and tonumber(remote.synced_at)
+    if at then
+        result.others_as_of="as of "..os.date(os.date("%Y%m%d",at)==os.date("%Y%m%d",now) and "%H:%M" or "%d %b %H:%M",at)
     end
     result.goal=self:dailyGoal()
+    self:updateStreak()
     result.streak=self:readingStreak(now)
-    result.goal_fraction=Goal.fraction(result.goal,result.today)
-    result.goal_text=Goal.summary(result.goal,result.today,result.streak)
+    -- The goal counts what the streak counts: today's reading on every device.
+    local reached=(result.today or 0)+(result.days[#result.days].other or 0)
+    result.goal_fraction=Goal.fraction(result.goal,reached)
+    result.goal_text=Goal.summary(result.goal,reached)
+    result.goal_text_all=Goal.summary(result.goal,reached,0," on all devices")
     return result
 end
 
@@ -2808,12 +3685,6 @@ function Vayana:todaySeconds(now)
     for id,seconds in pairs(sessions)do if id~=live then total=total+math.max(0,seconds-(base[id] or 0))end end
     if live then total=total+math.max(0,math.floor(ReadingTime.preview(timer,now))-(base[live] or 0)) end
     return total
-end
-
-local function shortMinutes(seconds)
-    local minutes=math.floor((seconds or 0)/60)
-    if minutes<60 then return minutes.."m" end
-    return string.format("%dh%02dm",math.floor(minutes/60),minutes%60)
 end
 
 -- Nothing while all is well; a short word when something needs attention or waits to upload.
@@ -2982,14 +3853,29 @@ function Vayana:idleSyncText()
 end
 
 local QUICK_BUTTONS={"Sync now","Resume cloud position","Sync status","Sync library",
-    "Contents","Bookmarks","Go to page","Search","Vayana settings",
-    "Screenshot","Light","Exit KOReader","Vayana library"}
+    "Contents","Bookmarks","Go to page","Search","Reading settings","Desk","Library","Settings",
+    "Screenshot","Light","Exit KOReader"}
+-- Labels are also the saved keys. Orders, hidden buttons and presets saved by earlier versions use the old ones.
+local RENAMED_BUTTONS={["Vayana library"]="Library",["Vayana settings"]="Settings"}
+
+function Vayana:quickButtonOrder()
+    local saved=self.settings:readSetting("quick_button_order")
+    if type(saved)~="table" then return nil end
+    local order={}
+    for i,key in ipairs(saved)do order[i]=RENAMED_BUTTONS[key] or key end
+    return order
+end
+
+function Vayana:quickButtonsHidden()
+    local saved=self.settings:readSetting("quick_button_hidden")
+    local hidden={}
+    if type(saved)=="table" then for key,value in pairs(saved)do hidden[RENAMED_BUTTONS[key] or key]=value end end
+    return hidden
+end
 
 function Vayana:customizeQuickButtons(rows)
-    local order=self.settings:readSetting("quick_button_order")
-    local hidden=self.settings:readSetting("quick_button_hidden",{})
-    if type(hidden)~="table" then hidden={} end
-    if type(order)~="table" and next(hidden)==nil then return rows end
+    local order,hidden=self:quickButtonOrder(),self:quickButtonsHidden()
+    if not order and next(hidden)==nil then return rows end
     local available,keys,seen={},{},{}
     for _,row in ipairs(rows)do for _,button in ipairs(row)do
         local key=quickKey(button.text);available[key]=button;keys[#keys+1]=key
@@ -2999,12 +3885,12 @@ function Vayana:customizeQuickButtons(rows)
         if key=="Close" or seen[key] then return end
         seen[key]=true
         -- Keep Settings reachable even when every optional action is hidden.
-        if available[key] and (not hidden[key] or key=="Vayana settings") then
+        if available[key] and (not hidden[key] or key=="Settings") then
             row[#row+1]=available[key]
             if #row==2 then result[#result+1]=row;row={} end
         end
     end
-    for _,key in ipairs(type(order)=="table" and order or {})do add(key)end
+    for _,key in ipairs(order or {})do add(key)end
     for _,key in ipairs(keys)do add(key)end
     if #row>0 then result[#result+1]=row end
     result[#result+1]={available.Close}
@@ -3072,19 +3958,17 @@ function Vayana:customizationMenu()
     local buttons={}
     for _,label in ipairs(QUICK_BUTTONS)do
         local key=label
-        buttons[#buttons+1]={text=label,enabled=label~="Vayana settings",
-            checked_func=function()local h=self.settings:readSetting("quick_button_hidden",{});return type(h)~="table" or not h[key]end,
+        buttons[#buttons+1]={text=label,enabled=label~="Settings",
+            checked_func=function()return not self:quickButtonsHidden()[key]end,
             callback=function()
-                local hidden=copyCustomization(self.settings:readSetting("quick_button_hidden",{}))
-                if type(hidden)~="table" then hidden={}end
+                local hidden=self:quickButtonsHidden()
                 hidden[key]=not hidden[key];self:saveCustomization("quick_button_hidden",hidden)
             end}
     end
     table.insert(buttons,1,{text="Arrange buttons",callback=function()
         local list,seen={},{}
-        local saved=self.settings:readSetting("quick_button_order",{})
         local valid={};for _,key in ipairs(QUICK_BUTTONS)do valid[key]=true end
-        for _,source in ipairs({type(saved)=="table" and saved or {},QUICK_BUTTONS})do
+        for _,source in ipairs({self:quickButtonOrder() or {},QUICK_BUTTONS})do
             for _,key in ipairs(source)do if valid[key] and not seen[key] then seen[key]=true;list[#list+1]={text=key,label=key}end end
         end
         UIManager:show(require("ui/widget/sortwidget"):new{title="Arrange quick-panel buttons",item_table=list,callback=function()
@@ -3516,10 +4400,12 @@ end
 Vayana.onSetViewMode=Vayana.onSetStatusLine
 
 -- Reading light ---------------------------------------------------------------------------------
--- On opening a book and on waking with a book open, the front light is set to one level
--- (KOReader's own 0-24 scale, as in its frontlight panel). Changes while reading are left alone.
+-- On opening a book, the front light is set to one level (KOReader's own 0-24 scale, as in its
+-- frontlight panel). Changes while reading are left alone.
 -- In the daytime (9:00 to 18:00 unless changed; on by default) the light is turned off instead.
+-- Waking the Kindle always turns the light on at WAKE_LIGHT, and so does Vayana's PIN while it is entered.
 
+local WAKE_LIGHT=10
 local LIGHT_LEVELS={2,4,6,8,10,12,16,20,24}
 local DAY_START,DAY_END=9,18
 
@@ -3577,7 +4463,7 @@ local function frontlight()
 end
 
 -- A level picked from the menu is shown at once, even in the daytime: the daytime rule acts only on
--- opening a book and on waking. "Don't change" leaves the light as it is.
+-- opening a book. "Don't change" leaves the light as it is.
 function Vayana:setReadingLight(level)
     self.settings:saveSetting("reading_light",level or 0)
     self.settings:flush()
@@ -3600,8 +4486,9 @@ function Vayana:readingLightMenu()
     end
     items[#items].separator=true
     items[#items+1]={text_func=function()return "Light off from "..self:daytimeText()end,keep_menu_open=true,
-        help_text="When you open a book or wake the Kindle in these hours, the light is turned off. "
-            .."At other times it is set to the reading light level above.",
+        help_text="When you open a book in these hours, the light is turned off. "
+            .."At other times it is set to the reading light level above. "
+            .."Waking the Kindle always sets the light to "..WAKE_LIGHT..".",
         checked_func=function()return self:daytimeLightOff()end,
         callback=function()
             self.settings:saveSetting("light_off_daytime",not self:daytimeLightOff())
@@ -3650,7 +4537,42 @@ function Vayana:applyReadingLight(level)
     if not level or suspended or not self.ui or not self.ui.document then return end
     local powerd=frontlight()
     if not powerd then return end
+    -- A book opened behind the keypad gets its light once the PIN is entered.
+    if pinShown() then pin.light=level;return end
     self:setLight(powerd,level)
+end
+
+-- On waking, at any hour and on any screen. KOReader then restores what it finds set here; the Kindle's own
+-- software may still put back an older level, so it is sent once more, unless it was changed meanwhile.
+function Vayana:wakeLight()
+    pin.light=nil
+    self:cancelReadingLight()
+    local powerd=frontlight()
+    if not powerd then return end
+    self:setLight(powerd,WAKE_LIGHT)
+    self.light_task=function()
+        self.light_task=nil
+        if not suspended and powerd.setIntensityHW and powerd:isFrontlightOn() and powerd:frontlightIntensity()==WAKE_LIGHT then
+            pcall(powerd.setIntensityHW,powerd,WAKE_LIGHT)
+        end
+    end
+    UIManager:scheduleIn(2,self.light_task)
+end
+
+-- The keypad is lit; the light from before comes back after it, unless it was changed meanwhile.
+function Vayana:beginPinLight()
+    local powerd=frontlight()
+    if not powerd then return end
+    if pin.light==nil then pin.light=powerd:isFrontlightOn() and powerd:frontlightIntensity() or "off" end
+    self:setLight(powerd,WAKE_LIGHT)
+end
+
+function Vayana:endPinLight()
+    if not pin.light or suspended or pinShown() then return end
+    local before=pin.light
+    pin.light=nil
+    local powerd=frontlight()
+    if powerd and powerd:isFrontlightOn() and powerd:frontlightIntensity()==WAKE_LIGHT then self:setLight(powerd,before) end
 end
 
 -- level: a number on KOReader's scale, or "off".
@@ -3674,7 +4596,6 @@ function Vayana:setLight(powerd,level)
     end)
 end
 
--- After waking, KOReader restores the previous light on a later tick: apply ours after that.
 function Vayana:scheduleReadingLight(delay)
     if self.light_task then UIManager:unschedule(self.light_task) end
     if not self:lightTarget() then self.light_task=nil;return end
@@ -3692,7 +4613,12 @@ function Vayana:onReaderReady()
     self.session_counts={}
     self:resetSessionProgress()
     self.reader_ready=true
+    local style_ok,style_error=pcall(ReadingStyle.apply,self)
+    if not style_ok then self:logError("Reading style: "..tostring(style_error)) end
+    pcall(self.installWordCard,self)
     self.reading_paused=false
+    -- KOReader opened a Vayana book by itself (its last book, or its file browser).
+    if self:pinLocked() then UIManager:nextTick(function()if self.reader_ready then self:coverWithPin() end end) end
     self.last_observed_page=nil
     self:startReadingTimer()
     self:rememberObservedPosition()
@@ -3817,7 +4743,7 @@ function Vayana:highlightsPage()
         -- Opening a book's list is KOReader's own sub-list, with its back arrow to the books.
         items[#items+1]={text=group.title,mandatory=HighlightList.countText(group.count,group.notes),sub_item_table=passages}
     end
-    menu=Menu:new{title="Highlights · "..total.." in "..#groups..(#groups==1 and " book" or " books"),
+    menu=Menu:new{vayana_window=true,title="Highlights · "..total.." in "..#groups..(#groups==1 and " book" or " books"),
         item_table=items,covers_fullscreen=true,is_borderless=true,is_popout=false,
         onMenuChoice=function(_,item)if item.choose then item.choose()end;return true end,
         close_callback=function()
@@ -4044,6 +4970,10 @@ function Vayana:cycleAutoMinutes()
     for i, allowed in ipairs(AUTO_MINUTES) do
         if allowed == current then next_value = AUTO_MINUTES[i % #AUTO_MINUTES + 1] end
     end
+    self:setAutoMinutes(next_value)
+end
+
+function Vayana:setAutoMinutes(next_value)
     self.settings:saveSetting("auto_sync_minutes", next_value)
     self.settings:flush()
     if auto_task then UIManager:unschedule(auto_task); auto_task = nil end
@@ -4364,6 +5294,8 @@ end
 function Vayana:onNetworkConnected()self:scheduleAutoSync(true);self:runBulk()end
 function Vayana:onResume()
     suspended=false
+    pcall(self.wakeLight,self)
+    pcall(self.lockAfterSleep,self,os.time())
     pcall(self.recordBattery,self)
     pcall(self.scheduleBattery,self)
     -- A brief lid close keeps the displayed session, without crediting sleep time.
@@ -4377,7 +5309,6 @@ function Vayana:onResume()
     self.status_epoch=(self.status_epoch or 0)+1
     -- An interrupted "download all" continues once Wi-Fi is back (or here, if it already is).
     if self:bulkKind() then UIManager:scheduleIn(15,function()self:runBulk()end) end
-    if self.reader_ready then self:scheduleReadingLight(2) end
     -- Waking is not reading: the timer starts now and counts from the next page turn.
     if self.reader_ready and not self.reading_paused and not self.awaiting_resume then self:startReadingTimer() end
     self:scheduleAutoSync(false)
@@ -4394,6 +5325,7 @@ function Vayana:onSuspend()
     pcall(self.recordBattery,self,"asleep")
     if battery_task then UIManager:unschedule(battery_task);battery_task=nil end
     suspended=true
+    pin.slept_at=pin.slept_at or os.time()
     wifi_off_pending=false
     self:cancelReadingLight()
     self:checkpointReadingTime(false,true)
@@ -4985,6 +5917,18 @@ function Vayana:selfTest()
         -- Positions queued while the check was missing can upload now.
         self:scheduleAutoSync(true)
     end)
+end
+
+-- Every way into Vayana's pages asks for the PIN first while it is locked, then goes on.
+local unpack_all=unpack or table.unpack
+for _,name in ipairs({"showDesk","browse","settingsPage","connectionMenu","showSettingsMenu","quickPanel","bookDetails",
+    "highlightsPage","batteryPage","statsPage","about","aboutPage","openBook"})do
+    local open=assert(Vayana[name],name)
+    Vayana[name]=function(self,...)
+        if not self:pinLocked() then return open(self,...) end
+        local arguments,count={...},select("#",...)
+        self:askPin{run=function()open(self,unpack_all(arguments,1,count))end}
+    end
 end
 
 return Vayana

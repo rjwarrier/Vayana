@@ -1,0 +1,3 @@
+Protect Home Library data when catalogues are incomplete, and recover interrupted backup restores.
+Preserve dictionaries, Kelvi covers and notebook recovery copies when replacement fails.
+Improve reminder timing, statistics date changes, cover-size limits and download cancellation.

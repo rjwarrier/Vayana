@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.vayana.core.database.entity.ReadingSessionEntity
 import com.vayana.core.database.model.PhysicalReadingSessionSummary
+import com.vayana.core.database.model.ReadingSessionTiming
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -48,6 +49,11 @@ interface ReadingSessionDao {
 
     @Query("SELECT * FROM reading_sessions WHERE endedAt > :since")
     fun observeOverlappingSince(since: Long): Flow<List<ReadingSessionEntity>>
+
+    @Query("SELECT startedAt, endedAt, durationSeconds FROM reading_sessions " +
+        "WHERE startedAt < :before AND durationSeconds > 0 " +
+        "AND (:includeKelvi = 1 OR substr(syncId, 1, 6) != 'kelvi-')")
+    fun observeTimings(before: Long, includeKelvi: Boolean): Flow<List<ReadingSessionTiming>>
 
     @Query("SELECT COALESCE(SUM(durationSeconds), 0) FROM reading_sessions WHERE startedAt >= :since")
     fun observeSecondsSince(since: Long): Flow<Long>

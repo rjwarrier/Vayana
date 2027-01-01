@@ -314,7 +314,7 @@ finish(pid)
 assert(cloud.reads==reads+1,"re-enabling Goodreads quotes did not read the cloud again")
 assert(#annotations==1,"a hidden quote stays hidden after re-enabling")
 
--- Reading light: set on waking with a book open, after KOReader's own restore; left alone while reading.
+-- Light: 10 on waking, whatever the reading light is; left alone while reading.
 local light={on=false,intensity=0}
 local powerd={fl_min=0,fl_max=24}
 function powerd:frontlightIntensity()return light.on and light.intensity or 0 end
@@ -327,16 +327,17 @@ assert(Reader:daytimeLightOff() and Reader:readingLightLabel()=="Reading light: 
 settings.data.light_off_daytime=false
 assert(Reader:readingLight()==6 and Reader:readingLightLabel()=="Reading light: 6")
 Reader:onSuspend();Reader:onResume()
-assert(not light.on,"the light changed before KOReader's own restore")
-run(2)
-assert(light.on and light.intensity==6 and light.saved,"waking with a book open did not set the reading light")
+assert(light.on and light.intensity==10 and light.saved,"waking did not set light 10 at once")
+-- The Kindle's own software puts an older level back: sent again, but not over a change made here.
+local sent;function powerd:setIntensityHW(n)sent=n end
+run(2);assert(sent==10,"light 10 was not sent again")
+Reader:onSuspend();Reader:onResume();light.intensity=3;sent=nil;run(2);assert(sent==nil)
+Reader:applyReadingLight();assert(light.intensity==6,"opening a book did not set the reading light")
 light.intensity=3;run(2)
 assert(light.intensity==3,"a brightness change while reading was overridden")
--- Sleeping before the delay cancels it; the next wake sets it again.
-Reader:onSuspend();Reader:onResume();Reader:onSuspend();run(2)
-assert(light.intensity==3)
-Reader:onResume();run(2)
-assert(light.intensity==6)
+-- Sleeping before the delay cancels it.
+Reader:onSuspend();Reader:onResume();Reader:onSuspend();sent=nil;run(2);assert(sent==nil)
+light.intensity=3;Reader:onResume();run(2);assert(light.intensity==10)
 -- Choosing a level from the menu applies and remembers it; "Don't change" leaves the light alone.
 local chosen
 for _,entry in ipairs(Reader:readingLightMenu())do if entry.text=="Light 8" then chosen=entry end end
@@ -349,10 +350,11 @@ current.callback();assert(settings.data.reading_light==10)
 Reader:readingLightMenu()[1].callback()
 assert(Reader:readingLight()==nil and Reader:readingLightLabel()=="Reading light: don't change")
 light.on=false;Reader:onSuspend();Reader:onResume();run(2)
-assert(not light.on,"the light changed with \"Don't change\" selected")
+assert(light.on and light.intensity==10,"waking with \"Don't change\" did not set light 10")
+light.on=false;Reader:applyReadingLight();assert(not light.on,"opening a book changed the light with \"Don't change\" selected")
 -- Out-of-range levels are clamped to the device's scale.
 settings.data.reading_light=40;Reader:applyReadingLight();assert(light.on and light.intensity==24)
--- Daytime (9:00 to 18:00): waking turns the light off and keeps it off; at night it is set to the level.
+-- Daytime (9:00 to 18:00): opening a book turns the light off; at night it is set to the level. Waking gives 10.
 do
  local real_date,hour=os.date,10
  os.date=function(format,t)if format=="*t" then return {hour=hour} end return real_date(format,t)end
@@ -364,21 +366,21 @@ do
  toggle.callback()
  assert(toggle.checked_func() and settings.data.light_off_daytime==true)
  assert(light.on,"turning on the daytime rule changed the light at once")
- light.on=true;Reader:onSuspend();Reader:onResume();run(2)
- assert(not light.on and light.saved==false,"waking at 10:00 left the light on")
- -- A level picked from the menu in the daytime is shown at once; the next wake turns it off again.
+ Reader:applyReadingLight();assert(not light.on and light.saved==false,"opening a book at 10:00 left the light on")
+ Reader:onSuspend();Reader:onResume();run(2)
+ assert(light.on and light.intensity==10,"waking at 10:00 did not set light 10")
+ -- A level picked from the menu in the daytime is shown at once; the next book turns it off again.
  local ten
  for _,entry in ipairs(Reader:readingLightMenu())do if entry.text=="Light 10" then ten=entry end end
  ten.callback()
  assert(light.on and light.intensity==10,"picking Light 10 at 10:00 did not set light 10")
- Reader:onSuspend();Reader:onResume();run(2)
- assert(not light.on)
- hour=8;Reader:onSuspend();Reader:onResume();run(2)
- assert(light.on and light.intensity==10,"waking at 8:00 did not set light 10")
- hour=18;light.on=false;Reader:onSuspend();Reader:onResume();run(2)
- assert(light.on and light.intensity==10,"waking at 18:00 did not set light 10")
- hour=17;Reader:onSuspend();Reader:onResume();run(2)
- assert(not light.on,"waking at 17:00 left the light on")
+ Reader:applyReadingLight();assert(not light.on)
+ hour=8;Reader:applyReadingLight()
+ assert(light.on and light.intensity==10,"opening at 8:00 did not set light 10")
+ hour=18;light.on=false;Reader:applyReadingLight()
+ assert(light.on and light.intensity==10,"opening at 18:00 did not set light 10")
+ hour=17;Reader:applyReadingLight()
+ assert(not light.on,"opening at 17:00 left the light on")
  -- With "Don't change", daytime still turns it off and night leaves it alone.
  settings.data.reading_light=0;light.on=true;Reader:applyReadingLight();assert(not light.on)
  hour=22;Reader:applyReadingLight();assert(not light.on)

@@ -38,8 +38,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Every offline dictionary: WordNet (its own files), and SQLite lookup files built on the phone for GCIDE, Olam,
- * FreeDict and imported StarDict dictionaries. Lookups go by the book's language (see [lookup]); [order] is the
+ * Every offline dictionary: WordNet (its own files), and SQLite lookup files built on the phone for GCIDE, E.K. Kurup,
+ * Olam, FreeDict and imported StarDict dictionaries. Lookups go by the book's language (see [lookup]); [order] is the
  * reader's preference among dictionaries for the same languages.
  */
 @Singleton
@@ -141,6 +141,7 @@ internal class OfflineDictionaryRepository @Inject constructor(
 
     private fun fallbackAttribution(slot: Slot): String? = when (slot.kind) {
         DictionaryKind.GCIDE -> "GCIDE · GPL"
+        DictionaryKind.KURUP -> "E.K. Kurup · CC BY-SA 4.0"
         DictionaryKind.OLAM -> "Olam · ODbL"
         else -> slot.name
     }
@@ -156,6 +157,17 @@ internal class OfflineDictionaryRepository @Inject constructor(
         try {
             buildOrFail(R.string.dictionary_error_not_gcide) {
                 GcideParser.build(download, staging) { progress(DownloadShare + it * (1f - DownloadShare)) }
+            }
+        } finally {
+            download.delete()
+        }
+    }
+
+    override suspend fun installKurup() = installPack(KurupId, DictionaryKind.KURUP, meaningLanguage = "mal") { staging, progress ->
+        val download = downloadFile(KurupDownloadUrl, OlamHost, MaxKurupBytes, sha512 = null) { progress(it * DownloadShare) }
+        try {
+            buildOrFail(R.string.dictionary_error_not_dictionary) {
+                KurupPack.build(download, staging) { progress(DownloadShare + it * (1f - DownloadShare)) }
             }
         } finally {
             download.delete()
@@ -253,7 +265,8 @@ internal class OfflineDictionaryRepository @Inject constructor(
                     }
                 }
                 closeDictionary(id)
-                file.delete()
+                SqliteDictionary(staging).close()
+                // Same-directory rename replaces atomically; failure leaves the old file intact.
                 failUnless(staging.renameTo(file), R.string.dictionary_error_finish_install)
                 File(staging.path + "-journal").delete()
                 val built = runCatching { SqliteDictionary(file).also { it.close() } }.getOrNull()
@@ -380,6 +393,8 @@ internal class OfflineDictionaryRepository @Inject constructor(
             Slot(WordNetId, DictionaryKind.WORDNET, packDirectory,
                 if (isValidPack(packDirectory)) DictionaryPackState.Installed else DictionaryPackState.NotInstalled),
             sqliteSlot(GcideId, DictionaryKind.GCIDE, File(dictionariesDirectory, "gcide.db")),
+            // Before Olam: it has fewer words, but gives the usual meaning first.
+            sqliteSlot(KurupId, DictionaryKind.KURUP, File(dictionariesDirectory, "kurup.db")),
             sqliteSlot(OlamId, DictionaryKind.OLAM, File(dictionariesDirectory, "olam.db")),
         )
         val packs = packsDirectory.listFiles { file -> file.name.endsWith(".db") }.orEmpty().sortedBy { it.name }.mapNotNull { file ->
@@ -387,17 +402,19 @@ internal class OfflineDictionaryRepository @Inject constructor(
             val kind = if (id.startsWith(FreeDictIdPrefix)) DictionaryKind.FREEDICT else DictionaryKind.STARDICT
             sqliteSlot(id, kind, file).takeIf { it.installed }
         }
-        val saved = runCatching { orderFile.readText() }.getOrNull().orEmpty().split(',').map { it.trim() }
+        val saved = runCatching { orderFile.readText() }.getOrNull().orEmpty().split(',').map { it.trim() }.toMutableList()
+        // An order saved before this dictionary existed.
+        if (KurupId !in saved && OlamId in saved) saved.add(saved.indexOf(OlamId), KurupId)
         return (builtIns + packs).sortedBy { slot -> saved.indexOf(slot.id).let { if (it < 0) Int.MAX_VALUE else it } }
     }
 
     private fun sqliteSlot(id: String, kind: DictionaryKind, file: File): Slot {
         if (!file.isFile || file.length() == 0L) return Slot(id, kind, file, DictionaryPackState.NotInstalled,
-            meaningLanguage = if (kind == DictionaryKind.OLAM) "mal" else English)
+            meaningLanguage = if (kind in MalayalamKinds) "mal" else English)
         val dictionary = runCatching { SqliteDictionary(file) }.getOrNull()
             ?: return Slot(id, kind, file, DictionaryPackState.Failed)
         return try {
-            val meaning = if (kind == DictionaryKind.OLAM) "mal" else dictionary.meaningLanguage
+            val meaning = if (kind in MalayalamKinds) "mal" else dictionary.meaningLanguage
             Slot(id, kind, file, DictionaryPackState.Installed, dictionary.name, dictionary.wordLanguage, meaning)
         } finally {
             dictionary.close()
@@ -407,6 +424,7 @@ internal class OfflineDictionaryRepository @Inject constructor(
     private fun fileFor(id: String, kind: DictionaryKind): File = when (kind) {
         DictionaryKind.WORDNET -> packDirectory
         DictionaryKind.GCIDE -> File(dictionariesDirectory, "gcide.db")
+        DictionaryKind.KURUP -> File(dictionariesDirectory, "kurup.db")
         DictionaryKind.OLAM -> File(dictionariesDirectory, "olam.db")
         DictionaryKind.FREEDICT, DictionaryKind.STARDICT -> File(packsDirectory, "$id.db")
     }
@@ -545,12 +563,14 @@ internal class OfflineDictionaryRepository @Inject constructor(
         const val English = "eng"
         const val WordNetId = "wordnet"
         const val GcideId = "gcide"
+        const val KurupId = "kurup"
         const val OlamId = "olam"
         const val FreeDictIdPrefix = "freedict-"
         const val StarDictIdPrefix = "stardict-"
         const val StagingSuffix = ".installing"
         const val DownloadPrefix = "dictionary-download-"
-        val BuiltInKinds = setOf(DictionaryKind.WORDNET, DictionaryKind.GCIDE, DictionaryKind.OLAM)
+        val BuiltInKinds = setOf(DictionaryKind.WORDNET, DictionaryKind.GCIDE, DictionaryKind.KURUP, DictionaryKind.OLAM)
+        val MalayalamKinds = setOf(DictionaryKind.KURUP, DictionaryKind.OLAM)
         const val MaxExtraLanguages = 2
 
         val RequiredFiles = setOf(
@@ -565,11 +585,13 @@ internal class OfflineDictionaryRepository @Inject constructor(
         const val GcideDownloadUrl = "https://ftp.gnu.org/gnu/gcide/gcide-latest.zip"
         const val OlamHost = "olam.in"
         const val OlamDownloadUrl = "https://olam.in/files/enml.tar.gz"
+        const val KurupDownloadUrl = "https://olam.in/files/ekkurup.tar.gz"
         const val FreeDictHost = "freedict.org"
         const val FreeDictCatalogUrl = "https://freedict.org/freedict-database.json"
         const val FreeDictDownloadHost = "download.freedict.org"
         const val MaxGcideBytes = 64L * 1024L * 1024L
         const val MaxOlamBytes = 16L * 1024L * 1024L
+        const val MaxKurupBytes = 32L * 1024L * 1024L
         const val MaxCatalogBytes = 8L * 1024L * 1024L
         const val MaxStarDictBytes = 256L * 1024L * 1024L
         const val CatalogMaxAgeMillis = 24L * 60 * 60 * 1000

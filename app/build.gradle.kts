@@ -35,17 +35,36 @@ android {
 
     defaultConfig {
         applicationId = "com.vayana.app"
-        versionCode = 10
-        versionName = "0.97.2"
+        versionCode = 12
+        versionName = "0.97.4"
+    }
+
+    // play: the GitHub release, with the parts that need Google Play services (Wear OS watch sync; ML Kit for
+    // Goodreads quote languages) and its own check for new GitHub releases.
+    // foss: free software only, for F-Droid: a script/common-word guess names quote languages,
+    // no watch sync, and no update check (the store updates it). Same application ID, so either replaces the other
+    // when signed with the same key.
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "RELEASE_CHECKS", "true")
+        }
+        create("foss") {
+            dimension = "distribution"
+            buildConfigField("boolean", "RELEASE_CHECKS", "false")
+        }
     }
 
     // One APK per CPU type, so a phone downloads only its own native code (text recognition's engine is ~7.5 MB of
     // it per type), plus a universal APK for anyone unsure which to take. ARM phones and tablets, and 64-bit x86
     // (emulators, Chromebooks); 32-bit x86 Android devices are gone (its copy of ML Kit's native code was 1.3 MB).
     // The APKs share a version code: they are installed from GitHub, not Google Play, and any of them updates any.
+    // F-Droid wants one APK per version code, so its recipe passes -Pvayana.abiSplits=false for a single universal APK.
     splits {
         abi {
-            isEnable = true
+            isEnable = providers.gradleProperty("vayana.abiSplits").orNull != "false"
             reset()
             include("arm64-v8a", "armeabi-v7a", "x86_64")
             isUniversalApk = true
@@ -132,15 +151,21 @@ val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
 }
 
 tasks.configureEach {
-    if (name in setOf("packageRelease", "packageReleaseBundle", "packageReleaseUniversalApk", "signReleaseBundle")) {
+    // Only the GitHub (play) release must be signed here; F-Droid builds the foss release unsigned and signs it itself.
+    if (name in setOf("packagePlayRelease", "packagePlayReleaseBundle", "packagePlayReleaseUniversalApk", "signPlayReleaseBundle")) {
         dependsOn(verifyReleaseSigning)
     }
 }
 
 dependencies {
     implementation(project(":core:wear"))
-    // The debug-only adb trigger for text recognition (OcrSpikeReceiver); the feature itself comes in with the reader.
-    debugImplementation(project(":format:ocr"))
+    // F-Droid removes the Play-only project before configuring this shared build script.
+    if (findProject(":core:wear-gms") != null) {
+        "playImplementation"(project(":core:wear-gms"))
+    }
+    "playImplementation"(libs.mlkit.language.id)
+    // Photo highlights, and the debug-only adb trigger for text recognition (OcrSpikeReceiver).
+    implementation(project(":format:ocr"))
     testImplementation(kotlin("test"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:resources"))

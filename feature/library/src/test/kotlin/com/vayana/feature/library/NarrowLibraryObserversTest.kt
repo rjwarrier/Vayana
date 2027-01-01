@@ -7,6 +7,8 @@ import com.vayana.core.database.dao.LocalEpubFile
 import com.vayana.core.database.entity.BookEntity
 import com.vayana.core.database.entity.ReadingSessionEntity
 import com.vayana.core.database.model.BookFormat
+import com.vayana.core.database.model.ReadingSessionTiming
+import com.vayana.core.database.model.countsTowardDailyTime
 import com.vayana.core.database.repository.BookRepositoryImpl
 import com.vayana.core.database.repository.ReadingSessionRepositoryImpl
 import kotlinx.coroutines.flow.first
@@ -76,5 +78,23 @@ class NarrowLibraryObserversTest {
         assertEquals(listOf(LocalEpubFile(epub, "hash-Epub", "books/Epub"), LocalEpubFile(olderEpub, "hash-Older", "books/Older"),
             LocalEpubFile(pdf, "hash-Pdf", "books/Pdf", "PDF")),
             db.epubPassageDao().observeLocalEpubFiles().first())
+    }
+
+    @Test fun dashboardTimingProjectionMatchesCountedSourcesWithoutLoadingWholeSessions() = runBlocking {
+        val id = book("Dashboard", "EPUB")
+        val rows = listOf(
+            ReadingSessionEntity(bookId = id, syncId = "android", startedAt = 1000, endedAt = 61_000, durationSeconds = 60),
+            ReadingSessionEntity(bookId = id, syncId = "kelvi-imported", startedAt = 2000, endedAt = 122_000, durationSeconds = 120),
+            ReadingSessionEntity(bookId = id, syncId = "Kelvi-is-not-the-reserved-prefix", startedAt = 3000, endedAt = 33_000, durationSeconds = 30),
+            ReadingSessionEntity(bookId = id, syncId = "zero", startedAt = 4000, endedAt = 4000, durationSeconds = 0),
+            ReadingSessionEntity(bookId = id, syncId = "future", startedAt = 100_000, endedAt = 160_000, durationSeconds = 60),
+        )
+        rows.forEach { db.readingSessionDao().insert(it) }
+        val all = sessions.observeAll().first()
+        for (includeKelvi in listOf(false, true)) {
+            val expected = all.filter { it.startedAt < 100_000 && it.durationSeconds > 0 && it.countsTowardDailyTime(includeKelvi) }
+                .map { ReadingSessionTiming(it.startedAt, it.endedAt, it.durationSeconds) }.sortedBy { it.startedAt }
+            assertEquals(expected, sessions.observeTimings(100_000, includeKelvi).first().sortedBy { it.startedAt })
+        }
     }
 }

@@ -76,7 +76,7 @@
     <string name="settings_value_pages">"%1$d പേജുകൾ"</string>
     <string name="settings_value_dp">@string/widget_corners_value</string>
     <string name="settings_search_location">@string/reader_pronunciation_rule</string>
-    <string name="settings_search_custom_fonts">"എഴുത്തും ഫോണ്ടുകളും, സ്വന്തം അക്ഷരരൂപങ്ങൾ, അക്ഷരരൂപം ചേർക്കുക, Import fonts, typeface, custom font"</string>
+    <string name="settings_search_custom_fonts">"എഴുത്തും ഫോണ്ടുകളും, സ്വന്തം അക്ഷരരൂപങ്ങൾ, അക്ഷരരൂപം ചേർക്കുക, Import fonts, typeface, custom font, Malayalam font, Manjari, Rachana, Meera, Gayathri, Noto Serif, മഞ്ജരി"</string>
     <string name="settings_search_dictionaries">"നിഘണ്ടുക്കളും ഉറക്കെ വായനയും, നിഘണ്ടുക്കൾ, വാക്ക് തിരയൽ ഇവ ഓഫ്‌ലൈനായി ഈ ക്രമത്തിൽ ഉപയോഗിക്കുന്നു, Dictionary, lookup, definitions, languages"</string>
     <string name="settings_search_backup">"കരുതൽപ്പകർപ്പും വീണ്ടെടുക്കലും, യാന്ത്രിക കരുതൽപ്പകർപ്പുകൾ, വീണ്ടെടുക്കുക, Backup, restore, automatic backup, export, import"</string>
     <string name="settings_search_language">"ഭാഷയും പ്രദേശവും, ഭാഷ, Language, translation, locale"</string>

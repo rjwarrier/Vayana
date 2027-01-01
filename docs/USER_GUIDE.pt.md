@@ -332,6 +332,7 @@ Gerencie os dicionários em **Configurações → Texto do leitor → Dicionári
 | --- | --- | --- |
 | Open English WordNet | Definições modernas em inglês com exemplos | **Baixar dicionário** baixa o ZIP gratuito no navegador; depois **Instalar ZIP** |
 | GCIDE (Webster’s 1913) | Inglês, incluindo palavras antigas e literárias | O botão de download o obtém do GNU e o monta no celular, o que leva alguns minutos |
+| E.K. Kurup | Inglês → malaiala | Botão de download |
 | Olam | Inglês → malaiala | Botão de download |
 | FreeDict | Mais de 300 dicionários bilíngues | **Mais dicionários** abre o catálogo do FreeDict, com seus idiomas primeiro |
 | Seu próprio dicionário | Qualquer dicionário StarDict | **Importar arquivo StarDict** e escolha o idioma das palavras e dos significados |
@@ -615,6 +616,7 @@ O acesso à rede ocorre quando você escolhe ou configura um recurso on-line:
 | Goodreads | Consulta de metadados/capas de livros e alternativa pelo navegador |
 | Wiktionary/Wikipedia | A palavra ou frase selecionada quando você solicita uma consulta |
 | Downloads de dicionários | Downloads do Open English WordNet, GNU (GCIDE), Olam ou FreeDict quando você instala um dicionário; consultas off-line ficam no dispositivo |
+| Fontes para malaiala | Um arquivo de fonte do Google Fonts no GitHub ou da Swathanthra Malayalam Computing no GitLab, só quando você baixa essa fonte |
 | Tradução | Texto selecionado enviado ao aplicativo/provedor de tradução escolhido |
 | Sincronização com o GitHub | Metadados de sincronização e arquivos de livros/capas criptografados com AES-GCM; os identificadores do repositório e o token permanecem nas configurações do aplicativo no dispositivo |
 | Busca de capas | Metadados de busca do livro necessários para a fonte escolhida |

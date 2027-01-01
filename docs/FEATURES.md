@@ -392,11 +392,11 @@ imported into the library like any picked file.
 ## Dictionaries and Learn words
 
 **Code:** `dictionary/api/` (`DictionaryRepository`, `LookupForms.kt`), `dictionary/stardict/`
-(`OfflineDictionaryRepository`, `SqliteDictionary`, `GcideParser`, `StarDictPack`, `OlamPack`, `WordNetDictionary`),
+(`OfflineDictionaryRepository`, `SqliteDictionary`, `GcideParser`, `StarDictPack`, `KurupPack`, `OlamPack`, `WordNetDictionary`),
 `feature/settings/.../DictionariesCard.kt`, `ReaderViewModel` (lookup counting).
 
 - **Sources:** Open English WordNet (ZIP the user downloads, then installs), GCIDE (downloaded from GNU and parsed
-  on the phone into a SQLite pack), Olam English→Malayalam, the FreeDict catalog (StarDict downloads checked against
+  on the phone into a SQLite pack), E.K. Kurup and Olam English→Malayalam (both from olam.in), the FreeDict catalog (StarDict downloads checked against
   the catalog's SHA-512) and imported StarDict files with user-chosen word and meaning languages.
 - **Storage:** everything lives under `filesDir/dictionaries`. Installs build in a `.installing` staging location
   and are renamed into place; leftovers are deleted at start-up. The user's order is a local `order` file, so

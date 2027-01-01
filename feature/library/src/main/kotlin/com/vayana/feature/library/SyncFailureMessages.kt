@@ -49,6 +49,7 @@ internal fun Throwable.syncFailureReason(): UiText = UiText.Res(
         is SocketTimeoutException -> R.string.sync_error_timeout
         is SSLException -> R.string.sync_error_secure_connection
         is InterruptedIOException -> R.string.sync_error_timeout
+        is javax.crypto.AEADBadTagException -> R.string.sync_error_asset_passphrase
         is java.io.IOException -> if (message.equals("timeout", ignoreCase = true)) R.string.sync_error_timeout else R.string.sync_error_connection_lost
         else -> R.string.sync_error_failed
     },

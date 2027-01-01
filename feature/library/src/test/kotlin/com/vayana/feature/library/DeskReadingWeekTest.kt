@@ -8,6 +8,42 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class DeskReadingWeekTest {
+    @Test fun deviceScopeUsesTheSyncNameAndKeepsUnknownReadingOnlyInAllDevices() {
+        val start = midnight(today)
+        val rows = listOf(
+            session(start, start + 60_000, 60).copy(deviceName = "Phone"),
+            session(start, start + 120_000, 120).copy(deviceName = " Phone "),
+            session(start, start + 180_000, 180).copy(deviceName = "Kindle"),
+            session(start, start + 240_000, 240).copy(deviceName = null),
+            session(start, start + 300_000, 300).copy(deviceName = "  "),
+            session(start, start + 360_000, 360).copy(deviceName = "phone"),
+        )
+        val weeks = deskReadingWeeks(rows, today, zone, true, " Phone ")
+        assertEquals(deskReadingWeek(rows, today, zone), weeks.allDevices)
+        assertEquals(180L, weeks.thisDevice.last().seconds)
+        assertEquals(540L, weeks.unassigned.last().seconds)
+        assertTrue(deskReadingWeeks(rows, today, zone, true, " ").thisDevice.all { it.seconds == 0L })
+        assertTrue(deskReadingWeeks(rows, today, zone, true, "New name").thisDevice.all { it.seconds == 0L })
+    }
+
+    @Test fun scopedWeeksPreserveMidnightPausesAndKelviSourceTotals() {
+        val midnight = midnight(today)
+        val intervals = "${midnight - 120_000}:${midnight + 60_000},${midnight + 180_000}:${midnight + 300_000}"
+        val local = session(midnight - 300_000, midnight + 300_000, 300, intervals).copy(deviceName = "Phone")
+        val localKelvi = session(midnight, midnight + 120_000, 120).copy(deviceName = "Phone", syncId = "kelvi-1")
+        val remoteKelvi = localKelvi.copy(deviceName = "Kindle", syncId = "kelvi-2")
+        val unknownKelvi = localKelvi.copy(deviceName = null, syncId = "kelvi-3")
+        val rows = listOf(local, localKelvi, remoteKelvi, unknownKelvi)
+        val weeks = deskReadingWeeks(rows, today, zone, false, "Phone")
+        assertEquals(120L, weeks.thisDevice[5].seconds)
+        assertEquals(180L, weeks.thisDevice.last().seconds)
+        assertEquals(120L, weeks.thisDevice.last().kelviSeconds)
+        assertEquals(360L, weeks.allDevices.last().kelviSeconds)
+        assertEquals(0L, weeks.unassigned.last().seconds)
+        assertEquals(120L, weeks.unassigned.last().kelviSeconds)
+        assertEquals(300L, deskReadingWeeks(rows, today, zone, true, "Phone").thisDevice.last().seconds)
+    }
+
     @Test fun sourceTotalsCombineVayanaReadingAndListeningAndKeepKelviSeparate() {
         val start = midnight(today)
         val reading = session(start, start + 60_000, 60).copy(syncId = "reader")

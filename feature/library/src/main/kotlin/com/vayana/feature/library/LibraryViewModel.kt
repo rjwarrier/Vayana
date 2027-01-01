@@ -557,6 +557,7 @@ class LibraryViewModel @Inject constructor(
     private val remoteBookDeletionNotices: RemoteBookDeletionNotices,
     private val resolvedBooks: ResolvedBooks,
     private val goodreadsMetadataFetcher: GoodreadsMetadataFetcher,
+    private val quoteLanguageIdentifier: QuoteLanguageIdentifier,
     private val coverImageFetcher: CoverImageFetcher,
     private val dispatchers: DispatcherProvider,
     private val diagnosticsLogStore: DiagnosticsLogStore,
@@ -986,7 +987,7 @@ class LibraryViewModel @Inject constructor(
             withContext(dispatchers.default) {
                 detectGoodreadsQuoteLanguages(it, onProgress = { progress ->
                     _goodreadsImport.value = GoodreadsImportState.Working(GoodreadsImportStep.DETECTING_LANGUAGES, progress)
-                })
+                }, identifyLanguage = quoteLanguageIdentifier::identify)
             }
         }
         _goodreadsImport.value = GoodreadsImportState.Preview(metadata, languages)
@@ -1282,7 +1283,7 @@ class LibraryViewModel @Inject constructor(
             finishCloudBookDownloadProgress(
                 book = book,
                 step = CloudBookDownloadProgressStep.FAILED,
-                detail = UiText.Res(R.string.sync_detail_book_download_failed),
+                detail = it.syncFailureMessage(),
                 result = CloudBookDownloadResult.FAILED,
             )
         }
@@ -1738,6 +1739,17 @@ class LibraryViewModel @Inject constructor(
             } else {
                 mergeCloudLibrary(remoteSnapshot.jsonFor(RemotePortableSnapshotSlice.Books), store)
             }
+            if (cloudLibraryMerge.failed) {
+                val failure = cloudLibraryMerge.failureMessage ?: UiText.Res(R.string.sync_error_failed)
+                finishSyncProgress(showProgress, GitHubSyncProgressStep.FAILED, failure)
+                // Do not upload files with a potentially incorrect passphrase after a remote cover could not be read.
+                return@withContext GitHubSyncNowResult.Complete(
+                    uploaded = 0, failed = 0, progressUpdated = progressMerge.applied,
+                    cloudBooksCreated = cloudLibraryMerge.created, cloudBooksUpdated = cloudLibraryMerge.updated,
+                    conflicts = progressMerge.conflictCount, skipped = progressMerge.skipped,
+                    pullFailed = true, metadataSynced = false, failureMessage = failure,
+                )
+            }
             fullSyncLog?.phase(
                 "Merge books and covers",
                 "books=+${cloudLibraryMerge.created}/~${cloudLibraryMerge.updated}/=${cloudLibraryMerge.skipped}, " +
@@ -2086,15 +2098,8 @@ class LibraryViewModel @Inject constructor(
     private suspend fun downloadCloudCoversConcurrently(
         targets: List<Pair<PortableCloudBook, CloudBookRecord>>,
         store: GitHubContentsAssetStore,
-    ): Int = coroutineScope {
-        val permits = Semaphore(MaxConcurrentCoverDownloads)
-        targets.map { (cloudBook, record) ->
-            async {
-                permits.withPermit {
-                    runCatchingCancellable { downloadCloudCoverIfNeeded(cloudBook, record, store) }.getOrDefault(0)
-                }
-            }
-        }.sumOf { it.await() }
+    ): Int = downloadCoversConcurrently(targets, MaxConcurrentCoverDownloads) { (cloudBook, record) ->
+        downloadCloudCoverIfNeeded(cloudBook, record, store)
     }
 
     private suspend fun mergeCloudShelves(snapshotJson: String): GenericSyncMergeSummary =
@@ -2583,19 +2588,18 @@ class LibraryViewModel @Inject constructor(
         if (localCoverIsCurrent) return 0
 
         val passphrase = settingsRepository.snapshot.first().githubSyncPassphrase.toCharArray()
-        return runCatchingCancellable {
-            try {
-                cloudBookAssetTransfer.downloadCoverImage(
+        // A bad passphrase or failed cover is a failed sync, not an empty successful download.
+        try {
+            cloudBookAssetTransfer.downloadCoverImage(
                     bookId = book.id,
                     reference = reference,
                     passphrase = passphrase,
                     store = store,
-                )
-            } finally {
-                passphrase.fill('\u0000')
-            }
-            1
-        }.getOrDefault(0)
+            )
+        } finally {
+            passphrase.fill('\u0000')
+        }
+        return 1
     }
 
     fun onBookDetailMessageShown() {
@@ -3755,6 +3759,7 @@ internal interface LibraryViewModelDependencies {
     fun annotationDao(): AnnotationDao
     fun incomingBookFiles(): IncomingBookFiles
     fun homeLibrarySync(): HomeLibrarySync
+    fun quoteLanguageIdentifier(): QuoteLanguageIdentifier
     @ApplicationContext
     fun appContext(): Context
 }
@@ -3785,6 +3790,7 @@ internal fun LibraryViewModelDependencies.newLibraryViewModel(): LibraryViewMode
     remoteBookDeletionNotices = remoteBookDeletionNotices(),
     resolvedBooks = resolvedBooks(),
     goodreadsMetadataFetcher = goodreadsMetadataFetcher(),
+    quoteLanguageIdentifier = quoteLanguageIdentifier(),
     coverImageFetcher = coverImageFetcher(),
     dispatchers = dispatchers(),
     diagnosticsLogStore = diagnosticsLogStore(),

@@ -11,8 +11,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.vayana.core.common.ApplicationScope
@@ -27,13 +25,15 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.time.Duration
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Keeps the two daily reminders scheduled to match Settings: the reading nudge at the chosen hour (when turned on),
- * and borrowed-book reminders in the morning. Each is a daily periodic job; WorkManager may run it a little late
+ * and borrowed-book reminders in the morning. Each schedules its next local date; WorkManager may run it a little late
  * (the phone batches background work), which suits a reminder.
  */
 @Singleton
@@ -68,18 +68,16 @@ class ReminderScheduler @Inject constructor(
             workManager.cancelUniqueWork(name)
             return
         }
-        val request = PeriodicWorkRequest.Builder(worker, 1, TimeUnit.DAYS)
+        val request = androidx.work.OneTimeWorkRequest.Builder(worker)
             .setInitialDelay(delayUntil(hour).toMillis(), TimeUnit.MILLISECONDS)
             .build()
-        // UPDATE keeps an already-scheduled job but moves it when the hour changes.
-        workManager.enqueueUniquePeriodicWork(name, ExistingPeriodicWorkPolicy.UPDATE, request)
+        // Replace the pending delay so a changed hour is measured from now.
+        workManager.enqueueUniqueWork(name, androidx.work.ExistingWorkPolicy.REPLACE, request)
     }
 
     private fun delayUntil(hour: Int): Duration {
         val now = ZonedDateTime.now(ZoneId.systemDefault())
-        var next = now.with(LocalTime.of(hour, 0))
-        if (!next.isAfter(now)) next = next.plusDays(1)
-        return Duration.between(now, next)
+        return nextReminderDelay(hour, now)
     }
 
     private companion object {
@@ -100,6 +98,18 @@ internal interface RemindersEntryPoint {
 /** Nudges on a day the reading goal isn't met yet; says nothing on days it is. */
 class ReadingReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        return try {
+            val result = performWork()
+            if (!isStopped) scheduleFollowingReminder(applicationContext, true)
+            result
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            android.util.Log.w("Vayana reminders", "Reading reminder will retry", failure)
+            Result.retry()
+        }
+    }
+    private suspend fun performWork(): Result {
         val dependencies = EntryPointAccessors.fromApplication(applicationContext, RemindersEntryPoint::class.java)
         val settings = dependencies.settingsRepository().snapshot.first()
         if (!settings.readingReminderEnabled) return Result.success()
@@ -128,6 +138,18 @@ class ReadingReminderWorker(context: Context, params: WorkerParameters) : Corout
 /** Reminds of each borrowed book three days and one day before it's due back, and on the day. */
 class BorrowReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        return try {
+            val result = performWork()
+            if (!isStopped) scheduleFollowingReminder(applicationContext, false)
+            result
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            android.util.Log.w("Vayana reminders", "Borrow reminder will retry", failure)
+            Result.retry()
+        }
+    }
+    private suspend fun performWork(): Result {
         val dependencies = EntryPointAccessors.fromApplication(applicationContext, RemindersEntryPoint::class.java)
         if (!dependencies.settingsRepository().snapshot.first().borrowRemindersEnabled) return Result.success()
         val books = dependencies.bookRepository().observeAll().first()
@@ -157,6 +179,17 @@ class BorrowReminderWorker(context: Context, params: WorkerParameters) : Corouti
     private companion object {
         const val BorrowNotificationIdBase = 4200
         const val BorrowNotificationIdSpan = 10_000L
+    }
+}
+
+private suspend fun scheduleFollowingReminder(context: Context, reading: Boolean) {
+    val settings = EntryPointAccessors.fromApplication(context, RemindersEntryPoint::class.java).settingsRepository().snapshot.first()
+    if (if (reading) !settings.readingReminderEnabled else !settings.borrowRemindersEnabled) return
+    val now = ZonedDateTime.now(ZoneId.systemDefault())
+    val worker = if (reading) ReadingReminderWorker::class.java else BorrowReminderWorker::class.java
+    val request = androidx.work.OneTimeWorkRequest.Builder(worker).setInitialDelay(nextReminderDelay(if (reading) settings.readingReminderHour else 9, now).toMillis(), TimeUnit.MILLISECONDS).build()
+    withContext(Dispatchers.IO) {
+        WorkManager.getInstance(context).enqueueUniqueWork(if (reading) "reminders.reading" else "reminders.borrowed", androidx.work.ExistingWorkPolicy.APPEND_OR_REPLACE, request).result.get()
     }
 }
 

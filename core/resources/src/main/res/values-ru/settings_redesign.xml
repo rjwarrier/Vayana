@@ -76,7 +76,7 @@
     <string name="settings_value_pages">"%1$d стр."</string>
     <string name="settings_value_dp">@string/widget_corners_value</string>
     <string name="settings_search_location">@string/reader_pronunciation_rule</string>
-    <string name="settings_search_custom_fonts">"Текст и шрифты, Свои шрифты, Импортировать шрифт, Import fonts, typeface, custom font"</string>
+    <string name="settings_search_custom_fonts">"Текст и шрифты, Свои шрифты, Импортировать шрифт, Import fonts, typeface, custom font, Malayalam font, Manjari, Rachana, Meera, Gayathri, Noto Serif"</string>
     <string name="settings_search_dictionaries">"Словари и чтение вслух, Словари, Поиск слов использует их офлайн, в этом порядке, Dictionary, lookup, definitions, languages"</string>
     <string name="settings_search_backup">"Резервное копирование, Автоматическое копирование, Восстановить, Backup, restore, automatic backup, export, import"</string>
     <string name="settings_search_language">"Язык и регион, Язык, Language, translation, locale"</string>

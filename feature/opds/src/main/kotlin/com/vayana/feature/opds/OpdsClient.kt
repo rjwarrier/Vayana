@@ -19,7 +19,7 @@ import java.net.URL
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.Job
+import com.vayana.core.common.closeOnCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
@@ -148,8 +148,9 @@ class OpdsClient @Inject constructor(
         part.delete()
         try {
             withConnection(catalog, acquisition.url) { connection ->
-                val total = acquisition.sizeBytes ?: connection.contentLengthLong.takeIf { it > 0 } ?: -1L
-                if (total > MaxBookBytes) throw IOException("Book is too large")
+                val length = OpdsDownloadLength(connection.contentLengthLong, acquisition.sizeBytes)
+                val total = length.progressTotal ?: -1L
+                if ((length.expected ?: 0) > MaxBookBytes) throw IOException("Book is too large")
                 connection.inputStream.use { input ->
                     FileOutputStream(part).use { output ->
                         val buffer = ByteArray(DownloadBufferBytes)
@@ -171,8 +172,8 @@ class OpdsClient @Inject constructor(
                         }
                     }
                 }
+                length.verify(part.length())
             }
-            if (part.length() == 0L) throw IOException("Empty download")
             target.delete()
             if (!part.renameTo(target)) throw IOException("Could not save the book")
             target
@@ -212,7 +213,7 @@ class OpdsClient @Inject constructor(
                 }
             }
             // responseCode and reads block; disconnecting wakes them when the screen moves on to something else.
-            val closeOnCancel = currentCoroutineContext()[Job]?.invokeOnCompletion { connection.disconnect() }
+            val closeOnCancel = closeOnCancellation { connection.disconnect() }
             // A finished response (its stream read to the end and closed) leaves the socket for the next request to the
             // same server: a screenful of covers shouldn't pay for a new connection each.
             var finished = false
@@ -239,7 +240,7 @@ class OpdsClient @Inject constructor(
                 currentCoroutineContext().ensureActive()
                 throw OpdsException(OpdsFailure.UNREACHABLE, error.message ?: "Network error", error)
             } finally {
-                closeOnCancel?.dispose()
+                closeOnCancel.close()
                 if (!finished) connection.disconnect()
             }
         }

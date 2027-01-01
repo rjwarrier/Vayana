@@ -332,6 +332,7 @@ Gestiona los diccionarios en **Ajustes → Texto del lector → Diccionarios**. 
 | --- | --- | --- |
 | Open English WordNet | Definiciones modernas en inglés con ejemplos | **Obtener diccionario** descarga el ZIP gratuito en el navegador; luego **Instalar ZIP** |
 | GCIDE (Webster’s 1913) | Inglés, incluidas palabras antiguas y literarias | El botón de descarga lo obtiene de GNU y lo prepara en el teléfono, lo que tarda unos minutos |
+| E.K. Kurup | Inglés → malayalam | Botón de descarga |
 | Olam | Inglés → malayalam | Botón de descarga |
 | FreeDict | Más de 300 diccionarios bilingües | **Más diccionarios** abre el catálogo de FreeDict, con tus idiomas primero |
 | Tu propio diccionario | Cualquier diccionario StarDict | **Importar archivo StarDict** y elige el idioma de las palabras y de los significados |
@@ -615,6 +616,7 @@ Se accede a la red cuando eliges o configuras una función en línea:
 | Goodreads | Consulta de metadatos/portadas de libros y alternativa mediante navegador |
 | Wiktionary/Wikipedia | La palabra o frase seleccionada cuando solicitas una consulta |
 | Descargas de diccionarios | Descargas desde Open English WordNet, GNU (GCIDE), Olam o FreeDict cuando instalas un diccionario; las consultas sin conexión se quedan en el dispositivo |
+| Fuentes para malayalam | Un archivo de fuente de Google Fonts en GitHub o de Swathanthra Malayalam Computing en GitLab, solo cuando descargas esa fuente |
 | Traducción | Texto seleccionado enviado a la aplicación/proveedor de traducción elegido |
 | Sincronización con GitHub | Metadatos de sincronización y archivos de libros/portadas cifrados con AES-GCM; los identificadores del repositorio y el token permanecen en los ajustes de la aplicación en el dispositivo |
 | Búsqueda de portadas | Metadatos de búsqueda del libro necesarios para la fuente elegida |

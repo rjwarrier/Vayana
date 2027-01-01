@@ -332,6 +332,7 @@ Verwalte Wörterbücher unter **Einstellungen → Reader-Text → Wörterbücher
 | --- | --- | --- |
 | Open English WordNet | Moderne englische Definitionen mit Beispielen | **Wörterbuch holen** lädt die kostenlose ZIP im Browser herunter; danach **ZIP installieren** |
 | GCIDE (Webster’s 1913) | Englisch, auch ältere und literarische Wörter | Der Download-Knopf holt es von GNU und baut es auf dem Smartphone auf; das dauert einige Minuten |
+| E.K. Kurup | Englisch → Malayalam | Download-Knopf |
 | Olam | Englisch → Malayalam | Download-Knopf |
 | FreeDict | Über 300 zweisprachige Wörterbücher | **Weitere Wörterbücher** öffnet den FreeDict-Katalog, deine Sprachen zuerst |
 | Eigenes Wörterbuch | Jedes StarDict-Wörterbuch | **StarDict-Datei importieren**, dann die Sprache der Wörter und der Bedeutungen wählen |
@@ -615,6 +616,7 @@ Netzwerkzugriff erfolgt, wenn du eine Online-Funktion auswählst oder einrichtes
 | Goodreads | Abfragen zu Buchmetadaten/Covern und Browseralternative |
 | Wiktionary/Wikipedia | Ausgewähltes Wort oder Wendung beim angeforderten Nachschlagen |
 | Wörterbuch-Downloads | Downloads von Open English WordNet, GNU (GCIDE), Olam oder FreeDict, wenn du ein Wörterbuch installierst; Offline-Nachschlagen bleibt auf dem Gerät |
+| Malayalam-Schriften | Eine Schriftdatei von Google Fonts auf GitHub oder von Swathanthra Malayalam Computing auf GitLab, nur wenn du diese Schrift herunterlädst |
 | Übersetzung | Ausgewählter Text an die gewählte Übersetzungs-App bzw. den Anbieter |
 | GitHub-Synchronisierung | Synchronisierungsmetadaten sowie AES-GCM-verschlüsselte Buch-/Coverdateien; Repository-Kennungen und Token bleiben in den App-Einstellungen auf dem Gerät |
 | Coversuche | Die für die ausgewählte Quelle benötigten Buchsuchmetadaten |
