@@ -1057,14 +1057,14 @@ end
 function Vayana:sleepCardModel()
     local choice=self:sleepDetails()
     local streak=0
-    if choice=="streak" or choice=="both" then
+    if choice~="quote" then
         -- The pause that counts this session comes only after the sleep screen: count it now, or the first
-        -- reading of a day would still show yesterday's streak.
+        -- reading of a day would still show yesterday's streak, and today's minutes would lack it.
         pcall(function()
             if self.reading_timer then self:checkpointReadingTime(false) end
             self:rememberReadingDay(self.settings:readSetting("reading_today"))
         end)
-        streak=self:readingStreak(os.time())
+        if choice~="progress" then streak=self:readingStreak(os.time()) end
     end
     if choice=="streak" then return streak>0 and {streak=streak} or nil end
     local document=self.ui and self.ui.document
@@ -1116,7 +1116,8 @@ function Vayana:sleepCardModel()
         end
     end
     if not fraction then return streak>0 and choice=="both" and {streak=streak} or nil end
-    return {title=title,percent=math.floor(math.max(0,math.min(1,fraction))*100+0.5),time_left=left and ReadingTime.longLeft(left) or nil,
+    local told,today=pcall(self.todayText,self,os.time())
+    return {title=title,today=told and today or nil,percent=math.floor(math.max(0,math.min(1,fraction))*100+0.5),time_left=left and ReadingTime.longLeft(left) or nil,
         streak=choice=="both" and streak>0 and streak or nil}
 end
 
@@ -1504,7 +1505,7 @@ function Vayana:settingsRows(section)
             { label = "Book cover while asleep", detail = "The cover of the book you last opened, as the sleep screen.",
                 kind = "toggle", value = onOff(function() return self:sleepCoverOn() end),
                 action = function() self:toggleSleepCover() end },
-            { label = "On the sleep screen", detail = "A card over the cover: progress, streak or a highlight from that book.",
+            { label = "On the sleep screen", detail = "A card over the cover: progress and today's reading, streak or a highlight from that book.",
                 value = function() return self:sleepCoverOn() and SLEEP_DETAILS[self:sleepDetails()] or "Cover is off" end,
                 action = function() self:chooseSleepDetails() end },
             { label = "Reading statistics", detail = "A calendar of your reading, your longest streak and finished books.",
@@ -3582,6 +3583,12 @@ function Vayana:statsPage(year,month)
 end
 
 -- Daily reading goal in minutes; 0 is off (any whole minute then keeps the streak).
+local function shortMinutes(seconds)
+    local minutes=math.floor((seconds or 0)/60)
+    if minutes<60 then return minutes.."m" end
+    return string.format("%dh%02dm",math.floor(minutes/60),minutes%60)
+end
+
 function Vayana:dailyGoal()
     local minutes=tonumber(self.settings:readSetting("daily_goal_minutes",0)) or 0
     return minutes>0 and math.floor(minutes) or 0
@@ -3605,6 +3612,18 @@ function Vayana:setDailyGoal(minutes)
         self.settings:saveSetting("reading_streak",record)
     end
     self.settings:flush()
+end
+
+-- Today's reading as Desk counts it, and what the sleep card says of it: the goal, or only the minutes without one.
+-- The other devices' share is as of the last library sync.
+function Vayana:todayText(now)
+    local seconds,day=self:todaySeconds(now),os.date("%Y-%m-%d",now)
+    local remote,own=self:deskHistories()
+    local mine=(own.days or {})[day]
+    if remote and remote.days[day] then seconds=DeskHistory.total(remote.days[day],mine,remote) end
+    seconds=(seconds or 0)+(remote and remote.others and DeskHistory.other(remote.others[day],mine) or 0)
+    local minutes=math.floor(seconds/60)
+    return Goal.summary(self:dailyGoal(),seconds) or minutes>0 and shortMinutes(seconds).." read today" or nil
 end
 
 function Vayana:deskReadingStats(now)
@@ -3666,12 +3685,6 @@ function Vayana:todaySeconds(now)
     for id,seconds in pairs(sessions)do if id~=live then total=total+math.max(0,seconds-(base[id] or 0))end end
     if live then total=total+math.max(0,math.floor(ReadingTime.preview(timer,now))-(base[live] or 0)) end
     return total
-end
-
-local function shortMinutes(seconds)
-    local minutes=math.floor((seconds or 0)/60)
-    if minutes<60 then return minutes.."m" end
-    return string.format("%dh%02dm",math.floor(minutes/60),minutes%60)
 end
 
 -- Nothing while all is well; a short word when something needs attention or waits to upload.

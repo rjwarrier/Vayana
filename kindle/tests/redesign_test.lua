@@ -1012,4 +1012,33 @@ do
  print("PASS: About page shows the Vayana mark, status and details, a QR code and links, and fits both ways")
 end
 
+-- The card on the sleep screen, with and without today's reading.
+do
+ local function texts(w,out)
+  if type(w)~="table" then return out end
+  if type(w.text)=="string" and w.text~="" then out[#out+1]=w.text end
+  for _,child in ipairs(w)do texts(child,out)end
+  return out
+ end
+ local picture={getSize=function()return {w=W,h=H}end}
+ local long=string.rep("A long title of a book ",12)
+ local heights={}
+ for _,size in ipairs({{1072,1448},{758,1024}})do
+  W,H=size[1],size[2]
+  for i,m in ipairs({{title=long,percent=42,time_left="About 12 h 30 min left",streak=128},
+    {title=long,percent=42,time_left="About 12 h 30 min left",today="Goal reached · 20 min today",streak=128}})do
+   local page=R.sleepOverlay(picture,m);checkPaintable(page)
+   local card=page[2]:getSize();heights[i]=card.h
+   assert(card.w<=W and card.h+48<=H/2,"The sleep card covers the picture")
+   local all=table.concat(texts(page[2],{})," | ")
+   assert(all:find("128-day streak",1,true) and all:find("42%",1,true) and (not m.today or all:find(m.today,1,true)),all)
+   local function rows(w)if type(w)~="table" then return end;assert(w==page[2] or w:getSize().w<=card.w,"A line leaves the card");for _,child in ipairs(w)do rows(child)end end
+   rows(page[2])
+  end
+  assert(heights[2]>heights[1])
+ end
+ W,H=1072,1448
+ print("PASS: sleep screen card has today's reading on a line of its own and stays inside the picture")
+end
+
 for name,value in pairs(saved)do package.loaded[name]=value end

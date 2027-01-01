@@ -75,6 +75,15 @@ g.screensaver_type="disable";assert(sleep()=="picture");g.screensaver_type="cove
 c.ui={document={file="/b/open.epub",getPageCount=function()return 200 end},doc_props={display_title="Open"},annotation={annotations={}}}
 c.quickPanelPages=function()return 50 end;c.timeLeft=function()return 60,5400 end;values.sleep_details="progress"
 card=sleep();assert(card.model.title=="Open" and card.model.percent==25 and card.model.time_left=="About 1 h 30 min left")
+-- Today's reading beside it: without a goal, with one, with the other devices, and nothing before the first minute.
+assert(not card.model.today,"An unread day was mentioned")
+values.reading_today={day="2026-12-28",sessions={a=780}}
+assert(sleep().model.today=="13m read today",tostring(sleep().model.today))
+values.daily_goal_minutes=20;assert(sleep().model.today=="13 of 20 min today")
+values.desk_synced_history.others["2026-12-28"]={seconds=600,kindles={}};assert(sleep().model.today=="Goal reached · 20 min today","The goal left out the other devices")
+assert(c:deskReadingStats(now).goal_text==sleep().model.today,"Desk and the sleep screen disagree")
+local text=c.todayText;c.todayText=function()error("x")end;assert(sleep().model.percent==25 and not sleep().model.today);c.todayText=text
+values.sleep_details="both";assert(sleep().model.today and sleep().model.streak);values.sleep_details="progress"
 c.redesignModule=function()error("broken")end;assert(sleep()=="picture" and log[#log]:find("Sleep screen",1,true),"A failure reached KOReader")
 values.sleep_details="none";assert(sleep()=="picture")
 -- Choosing a card turns the cover on.

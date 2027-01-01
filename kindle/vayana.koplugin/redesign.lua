@@ -1576,7 +1576,7 @@ function R.stats(model)
     return page
 end
 
--- KOReader's sleep picture with a card at the bottom. model: title, percent, time_left, streak, or quote and title.
+-- KOReader's sleep picture with a card at the bottom. model: title, percent, time_left, today, streak, or quote and title.
 local SleepOverlay = WidgetContainer:extend{}
 function SleepOverlay:getSize() return self.dimen end
 function SleepOverlay:paintTo(bb, x, y)
@@ -1596,14 +1596,21 @@ function R.sleepOverlay(picture, model)
         content[2] = vspan(px(14))
         content[3] = label(model.title or "", "bold", 24, MUTED, inner)
     elseif model.percent then
-        local right = label(streak or "", "bold", 26)
-        local left = label(model.percent .. "%" .. (model.time_left and " · " .. model.time_left or ""), "sans", 26, BLACK,
-            inner - size(right).w - px(20))
+        local function line(text, at_right)
+            local right = label(at_right or "", "bold", 26)
+            local left = label(text, "sans", 26, BLACK, inner - size(right).w - px(20))
+            return HorizontalGroup:new{ align = "center", left, hspan(inner - size(left).w - size(right).w), right }
+        end
         content[1] = para(model.title or "", "serif", 34, inner, 2)
         content[2] = vspan(px(16))
         content[3] = Progress:new{ width = inner, height = px(14), fraction = model.percent / 100 }
         content[4] = vspan(px(14))
-        content[5] = HorizontalGroup:new{ align = "center", left, hspan(inner - size(left).w - size(right).w), right }
+        content[5] = line(model.percent .. "%" .. (model.time_left and " · " .. model.time_left or ""), not model.today and streak)
+        -- Today's reading has a line of its own, which the streak then shares.
+        if model.today then
+            content[6] = vspan(px(8))
+            content[7] = line(model.today, streak)
+        end
     else
         content[1] = label("READING STREAK", "bold", 22, MUTED, inner)
         content[2] = vspan(px(4))
