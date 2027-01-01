@@ -3,6 +3,13 @@
     <string name="desk_dashboard_less_minute">1 நிமிடத்திற்குக் குறைவு</string>
     <string name="desk_chart_this_device">இந்தச் சாதனம்</string>
     <string name="desk_chart_all_devices">அனைத்துச் சாதனங்களும்</string>
-    <string name="desk_chart_synced_hint">மற்ற சாதனங்களின் வாசிப்பு ஒத்திசைக்கும்போது புதுப்பிக்கப்படும்.</string>
-    <string name="desk_chart_unknown_device_hint">சாதனப் பெயர் இல்லாத வாசிப்பு அனைத்துச் சாதனங்களும் என்பதில் மட்டுமே தோன்றும்.</string>
+    <string name="desk_chart_unknown_device_hint">சாதனப் பெயர் இல்லாத வாசிப்பு அனைத்தும் என்பதில் மட்டுமே தோன்றும்.</string>
+    <string name="desk_minutes_read_unit">நிமி வாசித்தது</string>
+    <string name="desk_watch_short">கடிகாரம்</string>
+    <string name="desk_goal_reached_minutes">%1$d நிமி இலக்கை அடைந்தீர்கள்</string>
+    <string name="desk_goal_remaining">%2$d நிமி இலக்குக்கு இன்னும் %1$d நிமி</string>
+    <string name="desk_chart_daily_average">நாளுக்கு %1$d நிமி</string>
+    <string name="desk_chart_this_short">இது</string>
+    <string name="desk_chart_all_short">அனைத்தும்</string>
+    <string name="desk_chart_curve">வளைகோடு</string>
 </resources>

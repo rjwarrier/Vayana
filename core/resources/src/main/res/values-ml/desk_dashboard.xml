@@ -3,6 +3,13 @@
     <string name="desk_dashboard_less_minute">1 മിനിറ്റിൽ താഴെ</string>
     <string name="desk_chart_this_device">ഈ ഉപകരണം</string>
     <string name="desk_chart_all_devices">എല്ലാ ഉപകരണങ്ങളും</string>
-    <string name="desk_chart_synced_hint">മറ്റ് ഉപകരണങ്ങളിലെ വായന സമന്വയിപ്പിക്കുമ്പോൾ പുതുക്കും.</string>
-    <string name="desk_chart_unknown_device_hint">ഉപകരണപ്പേരില്ലാത്ത വായന എല്ലാ ഉപകരണങ്ങളും എന്നതിൽ മാത്രം കാണിക്കും.</string>
+    <string name="desk_chart_unknown_device_hint">ഉപകരണപ്പേരില്ലാത്ത വായന എല്ലാം എന്നതിൽ മാത്രം കാണിക്കും.</string>
+    <string name="desk_minutes_read_unit">മിനിറ്റ് വായിച്ചു</string>
+    <string name="desk_watch_short">വാച്ച്</string>
+    <string name="desk_goal_reached_minutes">%1$d മിനിറ്റ് ലക്ഷ്യം നേടി</string>
+    <string name="desk_goal_remaining">%2$d മിനിറ്റ് ലക്ഷ്യത്തിന് ഇനി %1$d മിനിറ്റ്</string>
+    <string name="desk_chart_daily_average">ദിവസം %1$d മിനിറ്റ്</string>
+    <string name="desk_chart_this_short">ഇത്</string>
+    <string name="desk_chart_all_short">എല്ലാം</string>
+    <string name="desk_chart_curve">വക്രരേഖ</string>
 </resources>

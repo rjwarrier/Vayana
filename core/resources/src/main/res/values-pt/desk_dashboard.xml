@@ -3,6 +3,13 @@
     <string name="desk_dashboard_less_minute">&lt;1 min</string>
     <string name="desk_chart_this_device">Este dispositivo</string>
     <string name="desk_chart_all_devices">Todos os dispositivos</string>
-    <string name="desk_chart_synced_hint">A leitura noutros dispositivos é atualizada ao sincronizar.</string>
-    <string name="desk_chart_unknown_device_hint">A leitura sem nome de dispositivo aparece apenas em Todos os dispositivos.</string>
+    <string name="desk_chart_unknown_device_hint">A leitura sem nome de dispositivo aparece apenas em Todos.</string>
+    <string name="desk_minutes_read_unit">min lidos</string>
+    <string name="desk_watch_short">Relógio</string>
+    <string name="desk_goal_reached_minutes">Meta de %1$d min atingida</string>
+    <string name="desk_goal_remaining">Faltam %1$d min para a meta de %2$d min</string>
+    <string name="desk_chart_daily_average">%1$d min por dia</string>
+    <string name="desk_chart_this_short">Este</string>
+    <string name="desk_chart_all_short">Todos</string>
+    <string name="desk_chart_curve">Curva</string>
 </resources>

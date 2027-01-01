@@ -71,10 +71,33 @@ class DeskDashboardStatsTest {
     @Test fun rightToLeftLayoutMirrorsTheFiguresWithoutCollisions() {
         compose.setContent { Preview(392, 1f, sample, direction = LayoutDirection.Rtl) }
         assertFigures("3h 20m", "25m", "14 days")
-        assertTrue(bounds("This week").left > bounds("Streak").left)
+        fun left(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        assertTrue(left("This week") > left("3h 20m"))
+        assertTrue("The ring should lead the row", left("22") > left("This week"))
     }
 
-    private fun bounds(label: String): Rect = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+    @Test fun ringShowsTodaysMinutesOpensTheGoalAndSaysWhatIsLeft() {
+        var clicks = 0
+        compose.setContent { Preview(392, 1f, sample, onGoal = { clicks++ }) }
+        compose.onNodeWithText("8 min to your 30 min goal").assertIsDisplayed()
+        compose.onNodeWithText("22").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test fun reachedGoalIsStatedOnceAndThreeDigitMinutesFitTheRing() {
+        compose.setContent { Preview(320, 2f, sample, minutes = 247) }
+        compose.onNodeWithText("30 min goal reached").assertIsDisplayed()
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("247", useUnmergedTree = true).assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val number = layouts.single()
+        assertEquals("The number should stay on one line", 3, number.getLineEnd(0, visibleEnd = true))
+        assertTrue("The number should fit: ${number.size}, ${number.multiParagraph.width} x ${number.multiParagraph.height}",
+            number.getLineRight(0) - number.getLineLeft(0) <= number.size.width + 1f)
+        savePreview("desk-dashboard-goal-reached-font-200.png")
+    }
+
+    private fun bounds(label: String): Rect = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
 
     private fun assertFigures(week: String, session: String, streak: String) {
         val labels = listOf("This week", "Last session", "Streak")
@@ -105,7 +128,7 @@ class DeskDashboardStatsTest {
 
     @Composable private fun Preview(width: Int, scale: Float, figures: DeskDashboardFigures,
         profile: DisplayProfile = DisplayProfile.STANDARD, direction: LayoutDirection = LayoutDirection.Ltr,
-        onDetails: (() -> Unit)? = null) {
+        minutes: Int = 22, onGoal: (() -> Unit)? = null, onDetails: (() -> Unit)? = null) {
         val configuration = Configuration(LocalConfiguration.current).apply { setLocale(Locale.ENGLISH) }
         val context = LocalContext.current.createConfigurationContext(configuration)
         CompositionLocalProvider(LocalDensity provides Density(1f, scale), LocalContext provides context,
@@ -113,8 +136,7 @@ class DeskDashboardStatsTest {
             VayanaTheme(themeMode = ThemeMode.LIGHT, dynamicColor = false, displayProfile = profile) {
                 Surface(Modifier.testTag("desk-preview").requiredWidth(width.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        DeskHeroSummary(22, 30, null)
-                        DeskDashboardStats(figures, onDetails)
+                        DeskHeroSummary(minutes, 30, onGoal, figures, onDetails)
                     }
                 }
             }

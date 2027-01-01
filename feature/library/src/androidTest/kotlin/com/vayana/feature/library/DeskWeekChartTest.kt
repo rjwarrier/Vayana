@@ -46,50 +46,50 @@ class DeskWeekChartTest {
     private val all = local.map { it.copy(seconds = it.seconds + 600, vayanaSeconds = it.vayanaSeconds + 600) }
     private val unknown = local.map { it.copy(seconds = 60, vayanaSeconds = 60, kelviSeconds = 0) }
 
-    @Test fun scopeAndAllThreeStylesUpdateTheChartAndSurviveRecreation() {
+    @Test fun tappingTheGraphSwitchesItsTypeAndScopeAndTypeSurviveRecreation() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { Preview() }
-        compose.onNodeWithText("All devices").assertIsDisplayed()
-        plot("All devices, Line").assertContentDescriptionContains("Fri, 1 Jan: 12 min")
-        assertStyleTargets(48f)
-        val chart = plot("All devices, Line").fetchSemanticsNode().boundsInRoot
+        device("All devices").assertIsSelected()
+        assertDeviceTargets(48f)
+        plot("All devices, Bars").assertContentDescriptionContains("Fri, 1 Jan: 12 min")
+        val chart = plot("All devices, Bars").fetchSemanticsNode().boundsInRoot
         val preview = compose.onNodeWithTag("chart-preview").fetchSemanticsNode().boundsInRoot
-        assertTrue("Chart toolbar should occupy one compact row", chart.top - preview.top <= 100f)
+        assertTrue("Chart header should occupy one compact row", chart.top - preview.top <= 100f)
+        savePreview("desk-chart-all-bars.png")
         chooseDevice("This device")
-        plot("This device, Line").assertContentDescriptionContains("Fri, 1 Jan: 2 min")
-        compose.onNodeWithContentDescription("Bars").performClick().assertIsSelected()
-        plot("This device, Bars").assertIsDisplayed()
-        savePreview("desk-chart-local-bars.png")
-        compose.onNodeWithContentDescription("Heatmap").performClick().assertIsSelected()
+        plot("This device, Bars").assertContentDescriptionContains("Fri, 1 Jan: 2 min").performClick()
+        plot("This device, Line").assertIsDisplayed()
+        savePreview("desk-chart-local-line.png")
+        plot("This device, Line").performClick()
+        plot("This device, Curve").assertIsDisplayed()
+        savePreview("desk-chart-local-curve.png")
+        plot("This device, Curve").performClick()
         plot("This device, Heatmap").assertIsDisplayed()
         savePreview("desk-chart-local-heatmap.png")
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("This device").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Heatmap").assertIsSelected()
+        device("This device").assertIsSelected()
         plot("This device, Heatmap").performClick()
-        compose.onNodeWithContentDescription("Line").assertIsSelected()
-        chooseDevice("All devices")
-        plot("All devices, Line").assertContentDescriptionContains("Fri, 1 Jan: 12 min")
-        savePreview("desk-chart-all-line.png")
+        plot("This device, Bars").assertIsDisplayed()
     }
 
-    @Test fun sourceComparisonSupportsBarsAndLineWithoutLosingTheSavedHeatmap() {
+    @Test fun sourceComparisonSkipsTheHeatmapWithoutLosingIt() {
         val split = mutableStateOf(false)
         compose.setContent { Preview(split = split.value) }
-        compose.onNodeWithContentDescription("Heatmap").performClick()
+        plot("All devices, Bars").performClick()
+        plot("All devices, Line").performClick()
+        plot("All devices, Curve").performClick()
+        plot("All devices, Heatmap").assertIsDisplayed()
         compose.runOnIdle { split.value = true }
-        compose.onNodeWithContentDescription("Heatmap").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Line").assertIsSelected()
+        plot("All devices, Bars").assertIsDisplayed()
         compose.runOnIdle { split.value = false }
-        compose.onNodeWithContentDescription("Heatmap").assertIsSelected()
+        plot("All devices, Heatmap").assertIsDisplayed()
         compose.runOnIdle { split.value = true }
-        chooseDevice("This device")
-        compose.onNodeWithContentDescription("Bars").performClick().assertIsSelected()
-        plot("This device, Bars").assertIsDisplayed()
         savePreview("desk-chart-source-bars.png")
-        plot("This device, Bars").performClick()
-        compose.onNodeWithContentDescription("Line").assertIsSelected()
+        plot("All devices, Bars").performClick()
+        plot("All devices, Line").assertIsDisplayed()
         savePreview("desk-chart-source-line.png")
+        plot("All devices, Line").performClick()
+        plot("All devices, Bars").assertIsDisplayed()
     }
 
     @Test fun largeFontEinkControlsWrapAndAnEmptyLocalWeekDoesNotShowRemoteTime() {
@@ -97,9 +97,10 @@ class DeskWeekChartTest {
         compose.setContent { Preview(width = 320, scale = 2f, localDays = emptyLocal, profile = DisplayProfile.E_INK) }
         chooseDevice("This device")
         compose.onNodeWithText("No reading logged in the last 7 days.").assertIsDisplayed()
-        compose.onNodeWithText("Reading without a device name appears only in All devices.").assertIsDisplayed()
-        plot("This device, Line").assertContentDescriptionContains("Fri, 1 Jan: 0 min")
-        listOf("This device").forEach { label ->
+        compose.onNodeWithText("Reading without a device name appears only in All.").assertIsDisplayed()
+        plot("This device, Bars").assertContentDescriptionContains("Fri, 1 Jan: 0 min")
+        assertDeviceTargets(56f)
+        listOf("This", "All").forEach { label ->
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -112,35 +113,32 @@ class DeskWeekChartTest {
                 }
             }
         }
-        assertStyleTargets(56f)
         compose.onNodeWithText("Today", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("F", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Bars").performClick()
         savePreview("desk-chart-320dp-font-200.png")
     }
 
-    @Test fun rtlScopeAndStylesRemainUsable() {
+    @Test fun rtlScopeAndGraphRemainUsable() {
         compose.setContent { Preview(direction = LayoutDirection.Rtl) }
         chooseDevice("This device")
-        compose.onNodeWithContentDescription("Bars").performClick()
         plot("This device, Bars").assertIsDisplayed()
         savePreview("desk-chart-rtl-bars.png")
+        plot("This device, Bars").performClick()
+        plot("This device, Line").performClick()
+        plot("This device, Curve").assertIsDisplayed()
+        savePreview("desk-chart-rtl-curve.png")
     }
 
     private fun chooseDevice(label: String) {
-        compose.onNode(hasText("This device") or hasText("All devices")).performClick()
-        compose.onNodeWithText(label).performClick()
-        compose.onNodeWithText(label).assertIsDisplayed()
+        device(label).performClick().assertIsSelected()
     }
 
-    private fun assertStyleTargets(minimumSize: Float) {
-        val targets = listOf("Line", "Bars", "Heatmap").map { label ->
-            compose.onNodeWithContentDescription(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        }
-        targets.forEachIndexed { index, bounds ->
-            assertTrue(bounds.width >= minimumSize && bounds.height >= minimumSize)
-            targets.drop(index + 1).forEach { assertFalse("Overlapping style controls", bounds.overlaps(it)) }
-        }
+    private fun device(label: String) = compose.onNodeWithContentDescription(label)
+
+    private fun assertDeviceTargets(minimumSize: Float) {
+        val (first, second) = listOf("This device", "All devices").map { device(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+        listOf(first, second).forEach { assertTrue(it.width >= minimumSize && it.height >= minimumSize) }
+        assertFalse("Overlapping device chips", first.overlaps(second))
     }
 
     private fun plot(state: String) = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))

@@ -3,6 +3,13 @@
     <string name="desk_dashboard_less_minute">&lt;1 мин</string>
     <string name="desk_chart_this_device">Это устройство</string>
     <string name="desk_chart_all_devices">Все устройства</string>
-    <string name="desk_chart_synced_hint">Данные о чтении на других устройствах обновляются при синхронизации.</string>
-    <string name="desk_chart_unknown_device_hint">Чтение без имени устройства отображается только в разделе «Все устройства».</string>
+    <string name="desk_chart_unknown_device_hint">Чтение без имени устройства отображается только в разделе «Все».</string>
+    <string name="desk_minutes_read_unit">мин прочитано</string>
+    <string name="desk_watch_short">Часы</string>
+    <string name="desk_goal_reached_minutes">Цель %1$d мин достигнута</string>
+    <string name="desk_goal_remaining">Ещё %1$d мин до цели %2$d мин</string>
+    <string name="desk_chart_daily_average">%1$d мин в день</string>
+    <string name="desk_chart_this_short">Это</string>
+    <string name="desk_chart_all_short">Все</string>
+    <string name="desk_chart_curve">Кривая</string>
 </resources>
