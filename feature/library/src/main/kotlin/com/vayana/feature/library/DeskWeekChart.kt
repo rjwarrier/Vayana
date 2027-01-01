@@ -6,8 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -78,26 +76,13 @@ internal fun DeskWeekChart(days: List<DeskReadingDay>, goal: Int, verticalGap: D
     val unknownReading = unassignedDays.any { if (splitKelviTime) it.vayanaSeconds > 0 || it.kelviSeconds > 0 else it.seconds > 0 }
     val chartHeight = maxOf(96.dp, 64.dp * LocalDensity.current.fontScale) + extraHeight.coerceAtLeast(0.dp)
     val next = { mode = (shownMode + 1) % modeCount }
-    val touchTarget = if (isMonochromeEink()) Sizes.touchTargetEink else Sizes.touchTarget
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(verticalGap)) {
-        if (canFilter) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            listOf(R.string.desk_chart_this_device, R.string.desk_chart_all_devices).forEachIndexed { index, label ->
-                FilterChip(selected = localOnly == (index == 0), onClick = { localOnly = index == 0 },
-                    leadingIcon = if (localOnly == (index == 0)) ({ Icon(Icons.Default.Check, contentDescription = null) }) else null,
-                    label = { Text(stringResource(label)) }, modifier = Modifier.heightIn(min = touchTarget))
-            }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            labels.take(modeCount).forEachIndexed { index, label ->
-                FilterChip(selected = shownMode == index, onClick = { mode = index },
-                    leadingIcon = if (shownMode == index) ({ Icon(Icons.Default.Check, contentDescription = null) }) else null,
-                    label = { Text(stringResource(label)) }, modifier = Modifier.heightIn(min = touchTarget))
-            }
-        }
+        DeskChartControls(canFilter, localOnly, { localOnly = it }, shownMode,
+            labels.take(modeCount).map { stringResource(it) }, { mode = it })
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(verticalGap)) {
             Text(if (splitKelviTime) stringResource(R.string.desk_chart_split_heading, stringResource(R.string.desk_last_seven_days))
-                else stringResource(R.string.desk_chart_heading, stringResource(R.string.desk_last_seven_days), view),
+                else stringResource(R.string.desk_last_seven_days),
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             if (splitKelviTime) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
