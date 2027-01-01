@@ -1313,6 +1313,8 @@
     <string name="reader_header_session_minutes">%1$d മി</string>
     <string name="reader_footer_time_left_chapter">അധ്യായത്തിൽ %1$s ബാക്കി</string>
     <string name="reader_footer_time_left_book">പുസ്തകത്തിൽ %1$s ബാക്കി</string>
+    <string name="reader_time_left_chapter_compact">അധ്യായം %1$s</string>
+    <string name="reader_time_left_book_compact">പുസ്തകം %1$s</string>
     <string name="reader_duration_hours_minutes">%1$d മ %2$d മി</string>
     <string name="reader_duration_minutes">%1$d മി</string>
     <string name="reader_read_aloud_play">തുടങ്ങുക</string>

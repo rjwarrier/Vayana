@@ -35,14 +35,21 @@ Add `changelogs/<versionCode>.txt` for each release (500 characters at most).
 
 ## Submitting
 
-1. Tag a release that contains the foss flavor (for example `v0.97.2`, version code 10), and make sure
-   `fdroid/com.vayana.app.yml` names that tag, version and version code.
+1. Tag a release that contains the foss flavor, and make sure `fdroid/com.vayana.app.yml` names its version and
+   version code. Set the build's `commit` to the full source commit hash, never a tag or branch name
+   (`git rev-parse 'v0.97.4^{commit}'`, for example). Any source fixes required by the recipe must be present in
+   that pinned commit.
 2. Fork https://gitlab.com/fdroid/fdroiddata, copy `fdroid/com.vayana.app.yml` to `metadata/com.vayana.app.yml`, and
    check it with `fdroid lint com.vayana.app` and `fdroid build -v -l com.vayana.app` (fdroidserver).
 3. Open a merge request with the "App inclusion" template.
 
 After inclusion, `UpdateCheckMode: Tags` picks up each new `v*` tag automatically, provided `versionCode` and
 `versionName` in `app/build.gradle.kts` are bumped for it.
+
+The recipe removes the Play-only modules and source, then drops their project includes and the fixed Java 17
+toolchains. Kotlin's JVM 17 bytecode target is configured in the source build logic, so the runner can compile
+with Java 21 without a recipe patch. The shared app build script tolerates the absent Play-only project; its
+Play dependency declarations remain intact.
 
 Reviewers may ask that Tesseract4Android (from jitpack.io) be built from source rather than used as a prebuilt AAR,
 and may adjust the anti-features.

@@ -54,7 +54,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
@@ -163,6 +162,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -1203,6 +1203,7 @@ private fun ReaderScreen(
 
     val readAloudPanelVisible = audioFeaturesEnabled && readAloud.active && !chromeVisible
     var readAloudPanelHeightPx by remember { mutableIntStateOf(0) }
+    var readerFooterHeightPx by remember { mutableIntStateOf(0) }
     var webViewBounds by remember { mutableStateOf<Rect?>(null) }
     val readAloudPanelHeight = with(LocalDensity.current) { readAloudPanelHeightPx.toDp() }
     Box(
@@ -1416,50 +1417,66 @@ private fun ReaderScreen(
             pageMargins?.let { gap.followMargin(it.second) } ?: gap
         }
         if (showReadingInfo && settings.readerShowHeaders) {
-            ReaderClockHeader(
-                modifier = Modifier.align(Alignment.TopCenter),
-                isEink = isEink,
-                pageKey = currentLocatorCfi,
-                syncStatus = syncStatus,
-                headerGap = headerGap,
-            )
-            ReaderSessionHeader(
-                modifier = Modifier.align(Alignment.TopStart)
-                    .sizeIn(maxWidth = ((LocalConfiguration.current.screenWidthDp - 48) / 3).coerceAtLeast(1).dp),
-                activeReadingSessionSeconds = activeReadingSessionSeconds,
-                headerGap = headerGap,
-            )
-        }
-
-        if (showReadingInfo && uiState is ReaderUiState.Loaded && settings.readerShowHeaders) {
-            ReaderTimeLeftHeader(
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .sizeIn(maxWidth = ((LocalConfiguration.current.screenWidthDp - 48) / 3).coerceAtLeast(1).dp),
-                locator = uiState.currentLocator,
-                showBookTime = footerShowsBookTime,
-                paceFactor = paceFactor,
-                onToggle = { footerShowsBookTime = !footerShowsBookTime },
-                headerGap = headerGap,
+            ReaderHudRow(
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .windowInsetsPadding(readerHudHorizontalInsets)
+                    .padding(horizontal = readerHeaderHorizontalPadding)
+                    .padding(top = headerGap),
+                centerOnTop = true,
+                start = { ReaderSessionHeader(activeReadingSessionSeconds = activeReadingSessionSeconds) },
+                center = { ReaderClockHeader(isEink = isEink, pageKey = currentLocatorCfi, syncStatus = syncStatus) },
+                end = {
+                    if (uiState is ReaderUiState.Loaded) ReaderTimeLeftHeader(
+                        locator = uiState.currentLocator,
+                        showBookTime = footerShowsBookTime,
+                        paceFactor = paceFactor,
+                        onToggle = { footerShowsBookTime = !footerShowsBookTime },
+                    )
+                },
             )
         }
 
-        if (uiState is ReaderUiState.Loaded && settings.readerShowFooter) {
-            ReaderPageNumberFooter(
-                modifier = Modifier.align(Alignment.BottomStart),
-                visible = showReadingInfo,
-                locator = uiState.currentLocator,
-                footerGap = footerGap,
-                onGoToPage = onGoToPage,
-                onPreparePageJump = onPreparePageJump,
-                onCancelPageJump = onCancelPageJump,
-            )
-            if (showReadingInfo) ReaderBookProgressFooter(
-                modifier = Modifier.align(Alignment.BottomEnd),
-                locator = uiState.currentLocator,
-                footerGap = footerGap,
-                onLongPress = {
-                    selectedPanel = ReaderPanel.CONTENTS
-                    chromeVisible = true
+        if (uiState is ReaderUiState.Loaded) {
+            ReaderHudRow(
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .onSizeChanged { readerFooterHeightPx = it.height }
+                    .navigationBarsPadding()
+                    .windowInsetsPadding(readerHudHorizontalInsets)
+                    .padding(horizontal = Spacing.md)
+                    .padding(bottom = footerGap),
+                centerOnTop = false,
+                start = {
+                    if (settings.readerShowFooter) ReaderPageNumberFooter(
+                        visible = showReadingInfo,
+                        locator = uiState.currentLocator,
+                        onGoToPage = onGoToPage,
+                        onPreparePageJump = onPreparePageJump,
+                        onCancelPageJump = onCancelPageJump,
+                    )
+                },
+                center = {
+                    if (showReadingInfo && shouldShowReaderSettingsFooterButton(
+                            readerLoaded = true,
+                            chromeVisible = chromeVisible,
+                            selectionActive = uiState.selection != null,
+                            highlightCardActive = activeHighlightCard != null,
+                            dictionaryActionsActive = dictionaryLookup.wordOrNull() != null,
+                        )
+                    ) {
+                        ReaderSettingsFooterButton(onClick = { chromeVisible = true })
+                    }
+                },
+                end = {
+                    if (showReadingInfo && settings.readerShowFooter) ReaderBookProgressFooter(
+                        locator = uiState.currentLocator,
+                        onLongPress = {
+                            selectedPanel = ReaderPanel.CONTENTS
+                            chromeVisible = true
+                        },
+                    )
                 },
             )
         }
@@ -1469,24 +1486,8 @@ private fun ReaderScreen(
                 controls = pdfPageControls.textRecognition,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = footerGap + TextRecognitionChipLift),
-            )
-        }
-
-        if (showReadingInfo && shouldShowReaderSettingsFooterButton(
-                readerLoaded = uiState is ReaderUiState.Loaded,
-                chromeVisible = chromeVisible,
-                selectionActive = (uiState as? ReaderUiState.Loaded)?.selection != null,
-                highlightCardActive = activeHighlightCard != null,
-                dictionaryActionsActive = dictionaryLookup.wordOrNull() != null,
-            )
-        ) {
-            ReaderSettingsFooterButton(
-                modifier = Modifier.align(Alignment.BottomCenter),
-                footerGap = footerGap,
-                onClick = {
-                    chromeVisible = true
-                },
+                    .padding(bottom = (footerGap + TextRecognitionChipLift)
+                        .coerceAtLeast(with(density) { readerFooterHeightPx.toDp() } + Spacing.sm)),
             )
         }
 
@@ -1815,13 +1816,12 @@ private fun ReaderScreen(
 private const val AnnotationTapArbitrationMillis = 120L
 
 @Composable
-private fun ReaderClockHeader(
+internal fun ReaderClockHeader(
     modifier: Modifier = Modifier,
     isEink: Boolean,
     /** Changes with every page turn; on E-Ink the clock only catches up then. */
     pageKey: Any?,
     syncStatus: ReaderSyncStatus,
-    headerGap: Dp = readerHeaderTopPadding,
 ) {
     // The clock ticks here rather than in the reader: its state lives in this small header, so each tick recomposes
     // the chip alone instead of the whole reader.
@@ -1840,10 +1840,7 @@ private fun ReaderClockHeader(
     }
     val clockText = remember(nowMillis) { DateFormat.format("hh:mm a", nowMillis).toString() }
     Surface(
-        modifier = modifier
-            .statusBarsPadding()
-            .windowInsetsPadding(readerHudHorizontalInsets)
-            .padding(top = headerGap),
+        modifier = modifier,
         color = readerHudSurfaceColor(),
         shape = MaterialTheme.shapes.extraLarge,
         tonalElevation = readerHudElevation(),
@@ -1908,18 +1905,14 @@ private fun ReaderSyncStatusDot(syncStatus: ReaderSyncStatus, modifier: Modifier
 }
 
 @Composable
-private fun ReaderSessionHeader(
+internal fun ReaderSessionHeader(
     modifier: Modifier = Modifier,
     activeReadingSessionSeconds: StateFlow<Long>,
-    headerGap: Dp = readerHeaderTopPadding,
 ) {
     val sessionSeconds by activeReadingSessionSeconds.collectAsStateWithLifecycle()
     val sessionMinutes = (sessionSeconds / 60L).coerceAtLeast(0L).toInt()
     Surface(
-        modifier = modifier
-            .statusBarsPadding()
-            .windowInsetsPadding(readerHudHorizontalInsets)
-            .padding(start = readerHeaderHorizontalPadding, top = headerGap),
+        modifier = modifier,
         color = readerHudSurfaceColor(),
         shape = MaterialTheme.shapes.extraLarge,
         tonalElevation = readerHudElevation(),
@@ -1933,45 +1926,42 @@ private fun ReaderSessionHeader(
 }
 
 @Composable
-private fun ReaderTimeLeftHeader(
+internal fun ReaderTimeLeftHeader(
     modifier: Modifier = Modifier,
     locator: Locator?,
     showBookTime: Boolean,
     paceFactor: Float,
     onToggle: () -> Unit,
-    headerGap: Dp = readerHeaderTopPadding,
 ) {
     // The engine's estimate assumes one fixed reading speed; the factor is how this reader's own pace compares.
     val minutesLeft = (if (showBookTime) locator?.bookMinutesLeft else locator?.chapterMinutesLeft)
         ?.let { ReadingPace.scaled(it, paceFactor) }
     if (minutesLeft == null) return
     val labelRes = if (showBookTime) R.string.reader_footer_time_left_book else R.string.reader_footer_time_left_chapter
+    val compactLabelRes = if (showBookTime) R.string.reader_time_left_book_compact else R.string.reader_time_left_chapter_compact
+    val duration = formatMinutes(minutesLeft)
+    val fullLabel = stringResource(labelRes, duration)
     Surface(
-        modifier = modifier
-            .statusBarsPadding()
-            .windowInsetsPadding(readerHudHorizontalInsets)
-            .padding(end = readerHeaderHorizontalPadding, top = headerGap)
-            .clickable(onClick = onToggle),
+        modifier = modifier.clickable(onClick = onToggle),
         color = readerHudSurfaceColor(),
         shape = MaterialTheme.shapes.extraLarge,
         tonalElevation = readerHudElevation(),
     ) {
         Text(
-            text = stringResource(labelRes, formatMinutes(minutesLeft)),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            text = stringResource(compactLabelRes, duration),
+            textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
+            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs)
+                .semantics { contentDescription = fullLabel },
         )
     }
 }
 
 @Composable
-private fun ReaderPageNumberFooter(
+internal fun ReaderPageNumberFooter(
     modifier: Modifier = Modifier,
     visible: Boolean = true,
     locator: Locator?,
-    footerGap: Dp = Spacing.sm,
     onGoToPage: (Int) -> Unit,
     onPreparePageJump: (() -> Unit) -> Unit,
     onCancelPageJump: () -> Unit,
@@ -1994,8 +1984,6 @@ private fun ReaderPageNumberFooter(
     if (!visible) return
     ReaderFooterPill(
         modifier = modifier,
-        footerGap = footerGap,
-        horizontalTouchPadding = Spacing.md,
         onClick = {
             dialogTotalPages = totalPages
             onPreparePageJump { showPageDialog = true }
@@ -2008,6 +1996,7 @@ private fun ReaderPageNumberFooter(
                 totalPages,
             ),
             style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -2044,16 +2033,14 @@ private fun GoToPageDialog(totalPages: Int, onDismiss: () -> Unit, onGo: (Int) -
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ReaderBookProgressFooter(
+internal fun ReaderBookProgressFooter(
     modifier: Modifier = Modifier,
     locator: Locator?,
-    footerGap: Dp = Spacing.sm,
     onLongPress: () -> Unit = {},
 ) {
     val progress = locator?.progression ?: return
     ReaderFooterPill(
-        modifier = modifier.padding(end = Spacing.md),
-        footerGap = footerGap,
+        modifier = modifier,
         onLongPress = onLongPress,
     ) {
         Text(
@@ -2064,14 +2051,12 @@ private fun ReaderBookProgressFooter(
 }
 
 @Composable
-private fun ReaderSettingsFooterButton(
+internal fun ReaderSettingsFooterButton(
     modifier: Modifier = Modifier,
-    footerGap: Dp = Spacing.sm,
     onClick: () -> Unit,
 ) {
     ReaderFooterPill(
         modifier = modifier,
-        footerGap = footerGap,
         horizontalTouchPadding = Spacing.sm,
         minimumTouchHeight = Sizes.touchTargetEink,
         onClick = onClick,
@@ -2094,7 +2079,6 @@ private fun ReaderSettingsFooterButton(
 @Composable
 private fun ReaderFooterPill(
     modifier: Modifier,
-    footerGap: Dp,
     horizontalTouchPadding: Dp = 0.dp,
     minimumTouchHeight: Dp = Sizes.touchTarget,
     onClick: () -> Unit = {},
@@ -2105,9 +2089,6 @@ private fun ReaderFooterPill(
 ) {
     Box(
         modifier = modifier
-            .navigationBarsPadding()
-            .windowInsetsPadding(readerHudHorizontalInsets)
-            .padding(bottom = footerGap)
             .heightIn(min = minimumTouchHeight)
             .combinedClickable(onClick = onClick, onLongClick = onLongPress)
             .padding(horizontal = horizontalTouchPadding),
@@ -3674,7 +3655,6 @@ private const val EinkFlashDurationMillis = 120L
 
 /** Entries kept above the current chapter when the contents list opens scrolled to it. */
 private const val ContentsScrollContextRows = 2
-private val readerHeaderTopPadding = Spacing.xxxl + Spacing.md
 private val readerHeaderHorizontalPadding = Spacing.xl
 private val readerLandscapeHeaderMaxGap = Spacing.sm
 

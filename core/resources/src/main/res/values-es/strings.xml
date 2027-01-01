@@ -1327,6 +1327,8 @@
     <string name="reader_header_session_minutes">%1$d min</string>
     <string name="reader_footer_time_left_chapter">Quedan %1$s del capítulo</string>
     <string name="reader_footer_time_left_book">Quedan %1$s del libro</string>
+    <string name="reader_time_left_chapter_compact">%1$s capítulo</string>
+    <string name="reader_time_left_book_compact">%1$s libro</string>
     <string name="reader_duration_hours_minutes">%1$d h %2$d min</string>
     <string name="reader_duration_minutes">%1$d min</string>
     <string name="reader_read_aloud_play">Reproducir</string>

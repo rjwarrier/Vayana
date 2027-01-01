@@ -159,7 +159,10 @@ tasks.configureEach {
 
 dependencies {
     implementation(project(":core:wear"))
-    "playImplementation"(project(":core:wear-gms"))
+    // F-Droid removes the Play-only project before configuring this shared build script.
+    if (findProject(":core:wear-gms") != null) {
+        "playImplementation"(project(":core:wear-gms"))
+    }
     "playImplementation"(libs.mlkit.language.id)
     // Photo highlights, and the debug-only adb trigger for text recognition (OcrSpikeReceiver).
     implementation(project(":format:ocr"))

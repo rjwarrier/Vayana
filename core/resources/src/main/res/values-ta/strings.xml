@@ -1313,6 +1313,8 @@
     <string name="reader_header_session_minutes">%1$d நிமி</string>
     <string name="reader_footer_time_left_chapter">அத்தியாயத்தில் %1$s மீதம்</string>
     <string name="reader_footer_time_left_book">நூலில் %1$s மீதம்</string>
+    <string name="reader_time_left_chapter_compact">அத்தியாயம் %1$s</string>
+    <string name="reader_time_left_book_compact">நூல் %1$s</string>
     <string name="reader_duration_hours_minutes">%1$d ம %2$d நி</string>
     <string name="reader_duration_minutes">%1$d நி</string>
     <string name="reader_read_aloud_play">இயக்கு</string>

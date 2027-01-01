@@ -1341,6 +1341,8 @@
     <string name="reader_header_session_minutes">%1$d мин</string>
     <string name="reader_footer_time_left_chapter">До конца главы %1$s</string>
     <string name="reader_footer_time_left_book">До конца книги %1$s</string>
+    <string name="reader_time_left_chapter_compact">%1$s · глава</string>
+    <string name="reader_time_left_book_compact">%1$s · книга</string>
     <string name="reader_duration_hours_minutes">%1$d ч %2$d мин</string>
     <string name="reader_duration_minutes">%1$d мин</string>
     <string name="reader_read_aloud_play">Воспроизвести</string>

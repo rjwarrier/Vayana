@@ -1313,6 +1313,8 @@
     <string name="reader_header_session_minutes">%1$d Min.</string>
     <string name="reader_footer_time_left_chapter">Noch %1$s im Kapitel</string>
     <string name="reader_footer_time_left_book">Noch %1$s im Buch</string>
+    <string name="reader_time_left_chapter_compact">%1$s Kapitel</string>
+    <string name="reader_time_left_book_compact">%1$s Buch</string>
     <string name="reader_duration_hours_minutes">%1$d Std. %2$d Min.</string>
     <string name="reader_duration_minutes">%1$d Min.</string>
     <string name="reader_read_aloud_play">Abspielen</string>
