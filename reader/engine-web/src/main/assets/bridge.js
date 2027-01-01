@@ -2753,8 +2753,16 @@ async function applyAnnotations(annotations, generation) {
             // If an already-resolved community quote shares this exact CFI, the personal mark now owns taps and
             // appearance. Its resolved mapping remains available for the community-count badge.
             authoritativeSourceForCfi.delete(annotation.value)
-            await view.addAnnotation(annotation)
+            let placed = true
+            try {
+                await view.addAnnotation(annotation)
+            } catch (error) {
+                // This copy of the book has no such place. Leave out this one only.
+                placed = false
+                post('log', { step: 'renderAnnotations', value: annotation.value, message: String(error) })
+            }
             if (generation !== annotationApplyGeneration) return
+            if (!placed) continue
             renderedAnnotations.add(annotation.value)
             standardAnnotationFingerprints.set(annotation.value, annotationFingerprint(annotation))
         }

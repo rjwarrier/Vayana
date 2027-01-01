@@ -75,3 +75,43 @@ test('opens a 60 MB book', async ({ page }) => {
 test('a file that is not a book says so', async ({ page }) => {
   await expect(open(page, 'broken.epub', Buffer.from('not a book'))).rejects.toThrow()
 })
+
+test('the words at the top of the page stay on the screen when the window changes size', async ({ page }) => {
+  const chapter = `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>${Array.from({ length: 200 }, (_, n) =>
+    `<p>${`Paragraph ${n} has some words. `.repeat(n % 7 + 1)}</p>`).join('')}</body></html>`
+  await open(page, 'resize.epub', epub(['one.xhtml'], { 'one.xhtml': chapter }))
+  await expect.poll(() => lastCfi(page)).toMatch(/^epubcfi\(/)
+  /** Where the place [cfi] starts is on the screen, from 0 (left) to 1 (right). */
+  const shownAt = (cfi: string) => page.evaluate(cfi => {
+    const { view } = window.harness.host! as unknown as { view: { resolveCFI(cfi: string): { anchor(doc: Document): Range }; renderer: { getContents(): { doc: Document }[] } } }
+    const { doc } = view.renderer.getContents()[0]!
+    const range = view.resolveCFI(cfi).anchor(doc)
+    range.setEnd(range.startContainer, Math.min(range.startOffset + 1, range.startContainer.textContent!.length))
+    const box = range.getBoundingClientRect()
+    return (doc.defaultView!.frameElement!.getBoundingClientRect().left + box.left + box.width / 2) / innerWidth
+  }, cfi)
+  for (let turn = 0; turn < 3; turn++) {
+    const before = await lastCfi(page)
+    await page.evaluate(() => window.harness.host!.engine.next())
+    await expect.poll(() => lastCfi(page)).not.toBe(before)
+    await page.waitForTimeout(400)
+    const top = (await lastCfi(page))!
+    for (const size of [{ width: 420, height: 800 }, { width: 760, height: 500 }, { width: 1000, height: 700 }]) {
+      await page.setViewportSize(size)
+      await page.waitForTimeout(400)
+      const at = await shownAt(top)
+      expect(at > 0 && at < 1, `turn ${turn}, ${size.width} wide: ${at}`).toBe(true)
+    }
+  }
+})
+
+test('a highlight that this copy has no place for does not keep the others from being drawn', async ({ page }) => {
+  await open(page, 'sample.epub', await readFile(sample))
+  await expect.poll(() => lastCfi(page)).toMatch(/^epubcfi\(/)
+  await page.evaluate(cfi => window.harness.host!.engine.renderAnnotations(['x', cfi!].map((value, n) =>
+    ({ id: `a${n}`, value, type: 'highlight', editable: true, color: '#ffcc00', popular: false, note: null, text: 'x' }))), await lastCfi(page))
+  await expect.poll(() => page.evaluate(() => {
+    const { view } = window.harness.host! as unknown as { view: { renderer: { getContents(): { overlayer?: { element: SVGElement } }[] } } }
+    return view.renderer.getContents().reduce((count, { overlayer }) => count + (overlayer?.element.childElementCount ?? 0), 0)
+  })).toBeGreaterThan(0)
+})

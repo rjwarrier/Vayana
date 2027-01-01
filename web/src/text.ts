@@ -114,6 +114,11 @@ export const text = {
     average: (minutes: number) => `Avg: ${minutes} min`, goal: (minutes: number) => `Goal: ${minutes} min`,
     noReading: 'No reading logged in the last 7 days.',
     sessions: 'Today\'s sessions', sessionsHint: 'Reading that started today, on all your devices.', noSessions: 'No reading sessions started today.', start: 'Start time',
+    queue: {
+      manage: 'Manage Read Next', pin: 'Pin next read', unpin: 'Unpin', remove: 'Remove from queue', empty: 'Your queue is empty. Add books from their details.',
+      up: (title: string) => `Move ${title} up`, down: (title: string) => `Move ${title} down`, of: (action: string, title: string) => `${action}: ${title}`,
+      hint: 'Pinned books come first. The order is the same on your other devices.', hintLocal: 'Pinned books come first.',
+    },
     current: 'Currently reading', add: 'Add book', choose: 'Choose a book',
     all: 'All', formats: { ebooks: 'Ebooks', audio: 'Audiobooks', printed: 'Physical' },
     empty: 'Choose what you’re reading', emptyHint: 'Browse your library and start reading any book. You can keep several books on your desk.',
@@ -176,6 +181,13 @@ export const text = {
     kinds: { earlyBird: 'Early bird', afternoon: 'Afternoon reader', evening: 'Evening reader', nightOwl: 'Night owl' },
     highlights: 'Highlights', notes: 'Notes', words: 'Words saved',
     copy: 'Copy as text', copied: 'Copied.',
+    card: {
+      layouts: { WALL: 'Cover wall', STATS: 'Statistics', MOSAIC: 'Square' }, file: 'year-in-books',
+      preview: (year: number, books: number) => `Picture of the year ${year}: ${text.books(books)} finished`,
+      mine: 'My %1$d in books', inBooks: '%1$d · Year in books', oneBook: 'book', books: 'books', readThisYear: 'books read this year', oneReadThisYear: 'book read this year',
+      read: 'books read', oneRead: 'book read', pages: 'pages', hours: 'hours', longest: 'Longest', mostRead: 'Most read', byMonth: 'Books by month',
+      aBook: 'about %1$d a book', aDay: '%1$d min a day', ofGoal: (goal: number) => `of ${goal.toLocaleString()}`, tagline: 'Read. Undisturbed.', nobody: 'Unknown author',
+    },
     share: (year: number, finished: number, time: string, streak: string) =>
       `My ${year} in books: ${finished} finished, ${time} reading, longest streak ${streak}. #Vayana`,
   },
@@ -367,6 +379,10 @@ export const text = {
     lastSessions: (shown: number, all: number) => `The last ${shown} of ${all}.`,
     noRating: 'No rating',
     addNext: 'Add to Read next', removeNext: 'Remove from Read next',
+    seriesBreak: {
+      title: 'Break series order?', follow: 'Follow current series', confirm: 'Queue anyway',
+      body: 'You are currently reading "%1$s", Book No. %2$s in the series "%3$s". The next book in that series is "%4$s". You are about to queue "%5$s", which will break the series. Are you sure?',
+    },
     nextFull: (limit: number) => `Read next is full with ${limit} books. Take one out first, or raise the limit in the Android app.`,
     chooseShelves: 'Shelves', noShelves: 'No shelves yet. Make one on the Shelves page.',
     edit: 'Edit details', progress: 'Pages and dates', changeCover: 'Change cover',
@@ -429,9 +445,10 @@ export const text = {
     password: 'This PDF needs a password', passwordLabel: 'Password', wrongPassword: 'That password is not right.', open: 'Open',
     notABook: 'This file is not an EPUB or a PDF, or it is damaged.',
     broken: 'This book could not be opened. The file may be damaged.',
-    elsewhere: (where: string, device: string, time: string) =>
-      `You read on to ${where}${device ? ` on ${device}` : ' on another device'}, ${time}.`,
-    onPage: (page: number) => `page ${page}`,
+    elsewhere: (there: string, here: string) => `You read on to ${there}. You are now at ${here}.`,
+    onPage: (percent: string, page: number) => `${percent} (page ${page.toLocaleString()})`,
+    syncedFrom: (device: string, time: string) => `Last synced ${time} from ${device || 'another device'}`,
+    readOn: (device: string, time: string) => `Read ${time} on ${device || 'another device'}`,
     follow: 'Go there', stay: 'Stay here',
   },
   appearance: {

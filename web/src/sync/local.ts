@@ -88,7 +88,11 @@ function carryBook(record: JsonRecord, there: JsonRecord | undefined): Change[] 
   const [book, hash] = [String(record.syncId), String(record.fileHash)]
   const changes: Change[] = [{ kind: 'book', at: time(record.createdAt), book, record, blobs: {} }]
   if (time(record.ratingUpdatedAt)) changes.push({ kind: 'rating', at: time(record.ratingUpdatedAt), book, rating: Number(record.rating) })
-  if (time(record.readNextAddedAt)) changes.push({ kind: 'readNext', at: time(record.readNextUpdatedAt) || time(record.readNextAddedAt), book, queued: true })
+  if (time(record.readNextAddedAt)) {
+    // Its place in the queue here, unless it has one there.
+    changes.push({ kind: 'readNext', at: time(record.readNextUpdatedAt) || time(record.readNextAddedAt), book, queued: true,
+      ...!time(there?.readNextAddedAt) && { place: time(record.readNextAddedAt), pinned: record.readNextPinned === true } })
+  }
   const fraction = Number(record.readingPercent) || 0
   if (!there || fraction <= Number(there.readingPercent ?? 0)) return changes
   const finishedAt = time(record.finishedReadingAt)

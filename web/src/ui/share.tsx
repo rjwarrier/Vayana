@@ -1,6 +1,7 @@
 /** A passage as a picture, like the quote card of Android (QuoteShareCard.kt). It is drawn here and sent nowhere. */
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Book } from '../library/books.ts'
+import type { Covers } from '../library/covers.ts'
 import { shownColor } from '../theme.ts'
 import { text } from '../text.ts'
 import { useLibrary } from './books.tsx'
@@ -146,6 +147,32 @@ function draw(canvas: HTMLCanvasElement, { passage, title, author, series }: Car
 
 const MostLetters = 2_000
 
+/** The cover of [book], to draw with. Null when it cannot be had now. */
+export async function coverPicture(covers: Covers, book: Book, signal: AbortSignal): Promise<ImageBitmap | null> {
+  const address = book.cover && await covers.load(book.cover, signal)
+  if (!address) return null
+  // Through an image: the policy of the app allows them from here, and it is one already.
+  const image = new Image()
+  image.src = address
+  await image.decode()
+  return createImageBitmap(image)
+}
+
+/** Closing the system's own window is no failure. */
+const share = (data: ShareData) => navigator.share(data).catch((error: Error) => { if (error.name !== 'AbortError') throw error })
+export const canSharePictures = () => typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([''], 'x.png', { type: 'image/png' })] })
+/** Hands the picture to the system, or saves it where that cannot be done. True when it was saved. */
+export async function sharePicture(canvas: HTMLCanvasElement, name: string): Promise<boolean> {
+  const file = await new Promise<File>((resolve, reject) => canvas.toBlob(blob =>
+    blob ? resolve(new File([blob], `${name}.png`, { type: 'image/png' })) : reject(new Error('The picture could not be drawn')), 'image/png'))
+  if (!canSharePictures()) {
+    saveBlob(file.name, file)
+    return true
+  }
+  await share({ files: [file] })
+  return false
+}
+
 /** [book] gives the cover and the lines about it. */
 export function ShareCard({ card, book, asText }: { card: Card; book?: Book; asText: string }) {
   const { covers } = useLibrary()
@@ -163,25 +190,12 @@ export function ShareCard({ card, book, asText }: { card: Card; book?: Book; asT
   useEffect(() => {
     if (!book?.cover) return
     const gone = new AbortController()
-    void covers.load(book.cover, gone.signal).then(async address => {
-      if (!address) return
-      // Through an image: the policy of the app allows them from here, and it is one already.
-      const image = new Image()
-      image.src = address
-      await image.decode()
-      const bitmap = await createImageBitmap(image)
-      if (!gone.signal.aborted) setCover(bitmap)
-    }).catch(() => undefined)
+    void coverPicture(covers, book, gone.signal).then(bitmap => { if (!gone.signal.aborted) setCover(bitmap) }).catch(() => undefined)
     return () => gone.abort()
   }, [])
   const shown: Card = { ...card, passage: passage.trim() || card.passage }
   useEffect(() => draw(canvas.current!, shown, look, cover), [passage, look, cover])
 
-  const picture = () => new Promise<File>((resolve, reject) => canvas.current!.toBlob(blob =>
-    blob ? resolve(new File([blob], `${words.file}.png`, { type: 'image/png' })) : reject(new Error('The picture could not be drawn')), 'image/png'))
-  const canShare = typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([''], 'x.png', { type: 'image/png' })] })
-  /** Closing the system's own window is no failure. */
-  const share = (data: ShareData) => navigator.share(data).catch((error: Error) => { if (error.name !== 'AbortError') throw error })
   const options = <T extends string>(names: Record<T, string>) => Object.entries(names) as [string, string][]
   const flags = [
     ['cover', words.cover, cover], ['mark', words.mark, true], ['title', words.bookTitle, card.title], ['author', words.author, card.author],
@@ -211,11 +225,8 @@ export function ShareCard({ card, book, asText }: { card: Card; book?: Book; asT
       </fieldset>
       <div class="actions">
         <button type="button" onClick={() => void run(async () => {
-          const file = await picture()
-          if (canShare) return share({ files: [file] })
-          saveBlob(file.name, file)
-          setDone(words.saved)
-        })}>{canShare ? words.shareImage : words.saveImage}</button>
+          if (await sharePicture(canvas.current!, words.file)) setDone(words.saved)
+        })}>{canSharePictures() ? words.shareImage : words.saveImage}</button>
         <button type="button" class="quiet" onClick={() => void run(async () => {
           const passageNow = asText.replace(card.passage, () => shown.passage)
           if (typeof navigator.share === 'function') return share({ text: passageNow })

@@ -32,6 +32,9 @@ export function day(at: number): string {
   return style === 'ISO' ? `${year}-${two(date.getMonth() + 1)}-${two(of)}` : style === 'DAY_FIRST' ? `${of} ${month} ${year}` : `${month} ${of}, ${year}`
 }
 
+/** The time, with the day only when it was not today. */
+export const moment = (at: number) => day(at) === day(Date.now()) ? clock(at) : `${day(at)}, ${clock(at)}`
+
 /** What to tell the user about [error]. */
 export function describe(error: unknown): string {
   if (error instanceof GitHubError) {

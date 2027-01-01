@@ -34,7 +34,7 @@ import { HighlightsPage } from './highlights.tsx'
 import { DeletedPage, UndoneEdits } from './manage.tsx'
 import { BookNotesPage, NotebookPage } from './notebook.tsx'
 import {
-  Chips, clock, day, DisconnectButton, Field, Icon, Mark, NewTabLink, Page, PlaceContext, Problem, Select, Status, useMedia, useWork, type Place,
+  Chips, clock, day, DisconnectButton, Field, Icon, Mark, moment, NewTabLink, Page, PlaceContext, Problem, Select, Status, useMedia, useWork, type Place,
 } from './parts.tsx'
 import { ReaderScreen } from './reader.tsx'
 import { ReadingSettings } from './reader-tools.tsx'
@@ -106,7 +106,7 @@ function menuItem(path: string, rail: boolean): MenuItem | undefined {
 function lastSync({ busy, at }: Sync): string {
   if (busy) return text.sync.busy
   if (!at) return text.sync.never
-  return text.sync.last.replace('%1$s', day(at) === day(Date.now()) ? clock(at) : `${day(at)}, ${clock(at)}`)
+  return text.sync.last.replace('%1$s', moment(at))
 }
 
 const CloudOff = 'M4 4l16 16M8.3 8.4A6 6 0 0 0 6.4 10 4.5 4.5 0 0 0 7 19h11.6M11 6.1A6 6 0 0 1 18 11a4 4 0 0 1 3 6.2'

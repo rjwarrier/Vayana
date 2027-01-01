@@ -1,5 +1,6 @@
 /** The rules of the Desk, as in ReadingDesk.kt, DeskReadingWeek.kt and ReadNext.kt. */
-import { compare, continueReading, countsToday, hasStarted, isOffline, readNext, type Book, type LibraryView, type ReadingSession } from './books.ts'
+import type { Change } from '../sync/draft.ts'
+import { compare, continueReading, countsToday, hasStarted, isOffline, readNext, stampFor, type Book, type LibraryView, type ReadingSession } from './books.ts'
 
 export interface DeskDay { date: Date; seconds: number }
 
@@ -52,17 +53,47 @@ const isFinished = (book: Book) => book.finishedAt > 0 || (book.percent >= 1 && 
 const key = (name: string) => name.trim().toLowerCase()
 const numberOf = ({ seriesNumber }: Book) => seriesNumber.trim() && Number.isFinite(Number(seriesNumber)) ? Number(seriesNumber) : null
 
+const canQueue = (book: Book) => isActive(book) && !isOffline(book) && !isFinished(book)
+
+/** The first book after [current] in its series that is still to be read. */
+const nextInSeries = (books: Book[], current: Book): Book | undefined => {
+  const after = numberOf(current)
+  return books.filter(book => book.id !== current.id && canQueue(book) && key(book.series) === key(current.series) &&
+    numberOf(book) !== null && (after === null || numberOf(book)! > after))
+    .sort((a, b) => numberOf(a)! - numberOf(b)! || compare(key(a.title), key(b.title)))[0]
+}
+
+/** What to warn of before [queued] goes to Read next: the series being read has a [next] book, and this is not of that series. */
+export function seriesBreak(books: Book[], queued: Book): { current: Book; next: Book } | null {
+  const lastRead = (book: Book) => book.lastReadAt || book.startedAt
+  const current = books.filter(book => book.id !== queued.id && hasStarted(book) && !book.finishedAt && isActive(book) && key(book.series) && book.seriesNumber.trim())
+    .reduce<Book | null>((last, book) => last && lastRead(last) >= lastRead(book) ? last : book, null)
+  if (!current || key(queued.series) === key(current.series) || numberOf(current) === null) return null
+  const next = nextInSeries(books, current)
+  return next ? { current, next } : null
+}
+
+/** Moves a book of the queue one place [by] -1 or 1. Pinned books stay together. As on Android, all get new places. */
+export function moveInQueue(queue: Book[], book: Book, by: -1 | 1, now = Date.now()): Change[] {
+  const from = queue.indexOf(book)
+  const other = queue[from + by]
+  if (from < 0 || !other || other.readNextPinned !== book.readNextPinned) return []
+  const order = queue.with(from, other).with(from + by, book)
+  const at = Math.max(...order.map(one => stampFor(one, now)))
+  return order.map((one, index) => ({ kind: 'readNext', at, book: one.id, queued: true, place: at - order.length + index, pinned: one.readNextPinned }))
+}
+export const pinInQueue = (book: Book, pinned: boolean, now = Date.now()): Change =>
+  ({ kind: 'readNext', at: stampFor(book, now), book: book.id, queued: true, place: book.readNextAt, pinned })
+
 /** The next book of the series that is being read, else another one of its author. */
 function following(books: Book[], current: Book): Book | undefined {
   const series = key(current.series)
   if (!series || !isActive(current) || !hasStarted(current) || current.finishedAt) return undefined
   const after = numberOf(current)
-  const others = books.filter(book => book.id !== current.id && isActive(book) && !isOffline(book) && !isFinished(book))
+  const others = books.filter(book => book.id !== current.id && canQueue(book))
   const later = (book: Book) => numberOf(book) !== null && (after === null || numberOf(book)! > after)
-  const next = others.filter(book => key(book.series) === series && later(book))
-    .sort((a, b) => numberOf(a)! - numberOf(b)! || compare(key(a.title), key(b.title)))[0]
   const author = key(current.author)
-  return next ?? others.filter(book => author && key(book.author) === author && (key(book.series) !== series || (after !== null && later(book))))
+  return nextInSeries(books, current) ?? others.filter(book => author && key(book.author) === author && (key(book.series) !== series || (after !== null && later(book))))
     .sort((a, b) => compare(key(a.series), key(b.series)) || (numberOf(a) ?? Infinity) - (numberOf(b) ?? Infinity) || compare(key(a.title), key(b.title)))[0]
 }
 

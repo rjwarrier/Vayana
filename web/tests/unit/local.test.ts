@@ -67,3 +67,12 @@ test('what is no record is left alone, and does not stop a change', () => {
   assert.deepEqual([changed.snapshot.shelves, changed.snapshot.shelfMemberships], [[], []])
   assert.deepEqual(changed.parts.get('shelfMemberships')!.shelfMemberships, [null])
 })
+
+test('the order and the pins of Read next come along, but not over a queue that is there', () => {
+  const next = (id: string, place: number, pinned: boolean, at = 5_000_000): Change => ({ kind: 'readNext', at, book: id, queued: true, place, pinned })
+  const state = (snapshot: Library['snapshot'], id: string) => [of(snapshot, id).readNextAddedAt, of(snapshot, id).readNextPinned]
+  const here = made(book('a', 'hash-a'), book('b', 'hash-b'), next('a', 4_000_002, false), next('b', 4_000_001, true))
+  const joined = connect(here, emptyLibrary())
+  assert.deepEqual([state(joined, 'a'), state(joined, 'b')], [[4_000_002, false], [4_000_001, true]])
+  assert.deepEqual(state(connect(here, made(book('phone', 'hash-b'), next('phone', 3_000_000, false, 3_000_000))), 'phone'), [3_000_000, false])
+})

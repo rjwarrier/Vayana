@@ -19,7 +19,8 @@ export type Change =
   | { kind: 'status'; at: number; book: string; hash: string; status: Disposition | 'FINISHED' }
   /** A highlight, note or bookmark as it is now, or its deletion. It is not sent before [hold], so that it can be undone. */
   | { kind: 'annotation'; at: number; record: JsonRecord; hold?: number }
-  | { kind: 'readNext'; at: number; book: string; queued: boolean }
+  /** In the queue or not. [place] and [pinned], always both, put the book there: a later change replaces one that was not sent yet, so each says it all. */
+  | { kind: 'readNext'; at: number; book: string; queued: boolean; place?: number; pinned?: boolean }
   | { kind: 'rating'; at: number; book: string; rating: number }
   /** One field of a book, changed [from] what the user saw. Empty means that the book has none. */
   | { kind: 'detail'; at: number; book: string; field: DetailField; from: string; to: string }
@@ -327,14 +328,14 @@ function applyAnnotation(draft: Draft, { at, record }: Of<'annotation'>): void {
   }
 }
 
-/** The rules of P.readNextDocument in protocol.lua. A book that is in the queue already keeps its place. */
-function applyReadNext(draft: Draft, { at, book: id, queued }: Of<'readNext'>): void {
+/** The rules of P.readNextDocument in protocol.lua. A book that is in the queue already keeps its place, unless it is given another. */
+function applyReadNext(draft: Draft, { at, book: id, queued, place, pinned = false }: Of<'readNext'>): void {
   const book = draft.book(id)
   if (!book) return
   draft.checkClock(readNextStamp(book))
-  if (at <= readNextStamp(book) || queued === time(book.readNextAddedAt) > 0) return
+  if (at <= readNextStamp(book) || (place === undefined && queued === time(book.readNextAddedAt) > 0)) return
   putProgress(draft, book, {
-    readNextAddedAt: queued ? at : undefined, readNextUpdatedAt: at, readNextPinned: false, updatedAt: Math.max(at, time(book.updatedAt)),
+    readNextAddedAt: queued ? place ?? at : undefined, readNextUpdatedAt: at, readNextPinned: queued && pinned, updatedAt: Math.max(at, time(book.updatedAt)),
   })
 }
 

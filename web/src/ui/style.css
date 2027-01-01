@@ -728,7 +728,8 @@ h3 { margin: 1.5rem 0 0; font-size: 1.0625rem; }
   position: absolute; inset: auto 0 3.5rem; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; width: fit-content;
   max-width: min(34rem, 100% - 2rem); margin-inline: auto; padding: .75rem 1.25rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--panel);
 }
-.offer p { flex: 1 1 14rem; margin: 0; }
+.offer > div { flex: 1 1 14rem; }
+.offer p { margin: 0; }
 /* Both at once: one goes to the top. */
 .offer + .aloud, .aloud + .offer { inset-block: 4rem auto; }
 .aloud { align-items: end; padding: .75rem; }
@@ -834,6 +835,7 @@ main .appearance .switch { margin-top: 0; }
   .paper { display: inline-block; width: .875rem; height: .875rem; margin-inline-end: .5rem; border: 1px solid var(--line); border-radius: 50%; background: var(--accent); vertical-align: -.0625rem; }
   .icon { display: block; width: 1.25rem; }
 }
+.queue { margin: .5rem 0 0; }
 .share-card {
   canvas { display: block; max-width: 100%; max-height: 45dvh; margin: 0 auto; border: 1px solid var(--line); border-radius: .75rem; }
   .label { margin: 1rem 0 .25rem; font-weight: 600; }

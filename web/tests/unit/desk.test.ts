@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { toBook, viewLibrary, type Book, type LibraryView, type ReadingSession } from '../../src/library/books.ts'
-import { canStart, desk, gridMinutes, inOrder, readingWeek, sessionsToday, suggested } from '../../src/library/desk.ts'
+import { canStart, desk, gridMinutes, inOrder, moveInQueue, pinInQueue, readingWeek, seriesBreak, sessionsToday, suggested } from '../../src/library/desk.ts'
 
 // The cases of ReadingDeskTest.kt and DeskReadingWeekTest.kt.
 
@@ -82,4 +82,30 @@ test('Read next leaves out what is being read, and the settings of the phone cou
 
 test('a graph has a few lines at round minutes', () => {
   assert.deepEqual([1, 20, 118, 120, 150, 1440].map(gridMinutes), [[0], [0, 5, 10, 15, 20], [0, 30, 60, 90], [0, 60, 120], [0, 60, 120], [0, 480, 960, 1440]])
+})
+
+test('adding another book warns when the series being read has a next one', () => {
+  // The cases of ReadNextTest.kt.
+  const current = book('2', { series: 'The Expanse', seriesNumber: '2', disposition: 'READING', lastReadAt: 9 })
+  const next = book('3', { series: ' the expanse', seriesNumber: '3' })
+  const later = book('4', { series: 'The Expanse', seriesNumber: '4' })
+  const other = book('10')
+  const found = (books: Book[], queued: Book) => { const warning = seriesBreak(books, queued); return warning && [warning.current.id, warning.next.id] }
+  assert.deepEqual(found([later, current, next, other], other), ['2', '3'])
+  assert.equal(found([current, next, other], next), null)
+  assert.equal(found([current, other], other), null)
+  assert.equal(found([current, { ...next, finishedAt: 5 }, other], other), null)
+  assert.equal(found([{ ...current, seriesNumber: 'two' }, next, other], other), null)
+  assert.equal(found([{ ...current, disposition: 'PAUSED' }, next, other], other), null)
+  // Only the series read last counts.
+  assert.equal(found([current, next, other, book('5', { series: 'Alone', seriesNumber: '1', disposition: 'READING', lastReadAt: 10 })], other), null)
+})
+
+test('a book moves within the pinned ones or the others, and all places are later than any change', () => {
+  const queue = [book('p', { readNextAt: 50, readNextPinned: true }), book('a', { readNextAt: 10 }), book('b', { readNextAt: 20, changedAt: 5000 }), book('c', { readNextAt: 30 })]
+  assert.deepEqual(moveInQueue(queue, queue[1]!, -1, 1000), [])
+  assert.deepEqual(moveInQueue(queue, queue[3]!, 1, 1000), [])
+  assert.deepEqual(moveInQueue(queue, queue[3]!, -1, 1000).map(change => change.kind === 'readNext' && [change.book, change.place, change.pinned, change.at]),
+    [['p', 4997, true, 5001], ['a', 4998, false, 5001], ['c', 4999, false, 5001], ['b', 5000, false, 5001]])
+  assert.deepEqual(pinInQueue(queue[1]!, true, 1000), { kind: 'readNext', at: 1000, book: 'a', queued: true, place: 10, pinned: true })
 })

@@ -183,13 +183,19 @@ test('a newer place on another device is offered, not taken', async ({ context }
   const folder = `vayana/snapshot-slices/${at}`
   Object.assign(manifest.slices, { readingProgress: `${folder}/reading-progress.json`, readingSessions: `${folder}/reading-sessions.json` })
   fake.push('Kindle', new Map([
-    [`${folder}/reading-progress.json`, JSON.stringify({ books: [{ syncId: 'b', fileHash: 'hash-b', lastLocator: 'other reader', readingPercent: 0.7, lastReadAt: at, updatedAt: at, totalReadingSeconds: 700 }] })],
+    [`${folder}/reading-progress.json`, JSON.stringify({ books: [{ syncId: 'b', fileHash: 'hash-b', lastLocator: 'other reader', readingPercent: 0.7, lastReadAt: at, updatedAt: at, totalReadingSeconds: 700 }], exportedAt: at, deviceLabel: 'Kindle' })],
     [`${folder}/reading-sessions.json`, JSON.stringify({ readingSessions: [{ syncId: 'k', bookSyncId: 'b', startedAt: at - 60_000, endedAt: at, durationSeconds: 60, deviceName: 'Kindle' }] })],
     [Manifest, JSON.stringify(manifest)],
   ]))
   await comeOnline(page)
   const offer = page.locator('.offer')
-  await expect(offer).toContainText('on Kindle')
+  await expect(offer).toContainText(/You read on to 70% \(page \d+\)\. You are now at \d+% \(page \d+\)\./)
+  await expect(offer).toContainText(/Last synced .*\d+:\d\d.* from Kindle/)
+  await page.screenshot({ path: 'test-results/shots/offer.png' })
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect(offer).toBeVisible()
+  await page.screenshot({ path: 'test-results/shots/offer-phone.png' })
+  await page.setViewportSize({ width: 1000, height: 700 })
   expect(Number(/ (\d+)%/.exec((await foot(page).textContent())!)![1])).toBeLessThan(50)
   await offer.getByRole('button', { name: 'Go there' }).click()
   await expect(offer).toHaveCount(0)

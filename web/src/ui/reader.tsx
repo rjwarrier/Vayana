@@ -19,14 +19,14 @@ import type { Store } from '../store/db.ts'
 import { ReadingTime } from '../reader/time.ts'
 import type { Session } from '../sync/connection.ts'
 import type { Change } from '../sync/draft.ts'
-import type { Library } from '../sync/library.ts'
+import { originOf, type Library } from '../sync/library.ts'
 import { readingPresets } from '../library/plans.ts'
 import { colorBars, useDark, useTheme } from '../theme.ts'
 import { text } from '../text.ts'
 import { useLibrary } from './books.tsx'
 import { Lookup } from './lookup.tsx'
 import { NoteEditor, NoteItem, NoteText } from './notebook.tsx'
-import { clock, describe, Icon, NewTabLink, Sheet as SheetView, useMedia } from './parts.tsx'
+import { describe, Icon, moment, NewTabLink, Sheet as SheetView, useMedia } from './parts.tsx'
 import { ownFonts, useOwnFonts } from './fonts.ts'
 import { AloudBar, ChapterWords, Finished, Journal, Pronunciations, Translate } from './reader-extras.tsx'
 import { SettingsKey, stored } from './reader-store.ts'
@@ -564,8 +564,9 @@ export function ReaderScreen({ book, store, session, library, sync }: {
     }
     redraw(count => count + 1)
   }
-  const device = elsewhere ? view.sessions.find(({ bookId, endedAt, device }) =>
-    bookId === book.id && device && Math.abs(endedAt - book.placeAt) < SameSitting)?.device ?? '' : ''
+  const source = elsewhere ? originOf(library, book.placeAt, view.sessions.find(({ bookId, endedAt, device }) =>
+    bookId === book.id && device && Math.abs(endedAt - book.placeAt) < SameSitting)?.device ?? '', session.connection.deviceName) : null
+  const spot = (fraction: number, page: number | null | undefined) => page ? words.onPage(text.percent(fraction), page) : text.percent(fraction)
 
   const close = () => setSheet(null)
   const selectedWord = passage && (wordIn(passage.selectedText) ?? phraseIn(passage.selectedText))
@@ -635,10 +636,13 @@ export function ReaderScreen({ book, store, session, library, sync }: {
         journal={view.notes.findLast(note => note.bookId === book.id && note.type === 'NOTE' && note.color === 'journal')?.note ?? ''}
         due={sends.has('word') ? dueCards(view.cards, Date.now()).length : 0} onClose={() => setRecap(false)} />}
       {bookmark && <span class="ribbon" role="img" aria-label={words.bookmark}><Icon path={Icons.bookmark} /></span>}
-      {elsewhere && (
+      {source && place && (
         <div class="offer" role="status">
-          <p>{words.elsewhere(
-            place.totalPages ? words.onPage(Math.max(1, Math.round(book.percent * place.totalPages))) : text.percent(book.percent), device, clock(book.placeAt))}</p>
+          <div>
+            <p>{words.elsewhere(
+              spot(book.percent, place.totalPages && Math.max(1, Math.round(book.percent * place.totalPages))), spot(place.fraction, place.currentPage))}</p>
+            <p class="hint">{source.syncedAt === null ? words.readOn(source.device, moment(book.placeAt)) : words.syncedFrom(source.device, moment(source.syncedAt))}</p>
+          </div>
           <button type="button" onClick={() => answer(true)}>{words.follow}</button>
           <button type="button" class="quiet" onClick={() => answer(false)}>{words.stay}</button>
         </div>

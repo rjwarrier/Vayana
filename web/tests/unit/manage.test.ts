@@ -150,3 +150,15 @@ test('a phone that only sent the mark of a deletion', () => {
   assert.deepEqual(apply(lists, { kind: 'rating', at: 3000, book: 'b', rating: 4 }).touched, [])
   assert.equal(apply(lists, { kind: 'book', at: 3000, book: 'c', record: { syncId: 'c', fileHash: 'hash-b' }, blobs: {} }).books!.length, 2)
 })
+
+test('a place in Read next and a pin arrive whole, also when they replace an addition that was not sent', () => {
+  const put = (changes = {}): Change => ({ kind: 'readNext', at: 2000, book: 'b', queued: true, place: 700, pinned: true, ...changes })
+  const fields = (lists: Lists) => lists.readingProgress!.map(entry => [entry.readNextAddedAt, entry.readNextUpdatedAt, entry.readNextPinned, entry.future])
+  const queued = { syncId: 'b', fileHash: 'hash-b', readNextAddedAt: 500, readNextUpdatedAt: 1500, future: 'kept' }
+  assert.deepEqual(fields(apply({ books: [Book], readingProgress: [queued] }, put())), [[700, 2000, true, 'kept']])
+  assert.deepEqual(fields(apply({ books: [Book] }, put())), [[700, 2000, true, undefined]])
+  // A later change on another device stays, and a second time changes nothing.
+  assert.deepEqual(apply({ books: [Book], readingProgress: [{ ...queued, readNextUpdatedAt: 3000 }] }, put()).touched, [])
+  assert.deepEqual(apply({ books: [Book], readingProgress: [{ ...queued, readNextUpdatedAt: 2000 }] }, put()).touched, [])
+  assert.deepEqual(fields(apply({ books: [Book], readingProgress: [{ ...queued, readNextPinned: true }] }, { kind: 'readNext', at: 2000, book: 'b', queued: false })), [[undefined, 2000, false, 'kept']])
+})

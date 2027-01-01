@@ -6,7 +6,7 @@ import { text } from '../text.ts'
 import { useLibrary } from './books.tsx'
 import { Opener, Page, Problem, Status, useWork, weekday } from './parts.tsx'
 import { bookLink } from './router.ts'
-import { ShareCard } from './share.tsx'
+import { YearCard } from './year-card.tsx'
 
 const words = text.year
 
@@ -63,10 +63,7 @@ export function YearPage() {
           await navigator.clipboard.writeText(words.share(year.year, year.finished, time, words.streakDays(year.streak)))
           setCopied(true)
         })}>{words.copy}</button>
-        <Opener label={text.share.shareImage} title={words.title}>{() => {
-          const shared = words.share(year.year, year.finished, time, words.streakDays(year.streak))
-          return <ShareCard card={{ passage: shared }} asText={shared} />
-        }}</Opener>
+        <Opener label={text.share.shareImage} title={words.title}>{() => <YearCard year={year} />}</Opener>
       </div>
       <Status>{copied && words.copied}</Status>
       <Problem error={problem} />

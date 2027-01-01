@@ -176,7 +176,7 @@ Goal: the first writes, limited to the files the Kindle already writes.
 One task per kind of write, in this order. **Switched off by default**, with these names in `VITE_SEND`: `readNext`, `shelf`, `shelfBook`, `rating`, `detail`, `deletion`.
 
 - [x] **4.1 Read next.** Goes to `readingProgress`, which phase 2 already proved. Respect the 50-book limit.
-  *Result:* add and remove. The limit is the one set on Android (10 unless changed, 50 at most). Pinning and changing the order are only possible on Android.
+  *Result:* add and remove. The limit is the one set on Android (10 unless changed, 50 at most). Pinning and changing the order came later: such a change says the whole place of a book (`place`, `pinned`), as Android stores it. Adding a book asks first when the series being read has a next one.
 - [x] **4.2 Shelves.** Create, rename, delete, add and remove books.
 - [x] **4.3 Rating, title, author, series, description, tags.** The first writes to `books`; keep the `readingProgress` pointer. Do rating first: it is one field with its own clock (6.5).
   *Done when* the unchanged-records check covers a library with every record type.
@@ -223,7 +223,7 @@ Independent tasks. Do only those that are wanted.
   *Result:* the reader's frame answers `/ocr/` itself, so the decrypted text is only in memory. It is kept encrypted for offline use. Tested with files made by `tests/ocr.ts` in Android's format, **not yet with one that Android wrote**.
 - [x] **6.6 Languages.** Import matching translations from `core/resources`.
   *Result:* `scripts/import-translations.ts` imports 205 texts in eight languages, paired by hand. All other texts stay in English, so another language has to be chosen in Settings. A unit test fails when a text changes on one side.
-- [x] **6.7 What was left out.** Tags, authors, series and vocabulary growth in the statistics; the year in books; highlight review; reading time entered by hand for books read outside the app, and deleting it (kind `log`); changing the kind of such a book.
+- [x] **6.7 What was left out.** Tags, authors, series and vocabulary growth in the statistics; the year in books, also as a picture in three of Android's six layouts; highlight review; reading time entered by hand for books read outside the app, and deleting it (kind `log`); changing the kind of such a book.
   *Result:* tested with the cases of the Kotlin tests where there are any, in Chromium, and `WebGoldenLibraryTest.kt` reads a look-up and a session entered by hand. **Not yet tried with a phone.** When a highlight comes back is kept in the browser only, as Android does not sync it either.
 - [x] **6.8 Desk and layout.** The phone's Desk, the app's tablet layout on wide windows and its phone layout on narrow ones (DESIGN.md 8.1), a button to sync now and the time of the last sync.
   *Result:* 100 browser tests pass in Chromium, with every screen checked for names, contrast and overflow at 1280, 1000 and 320 px. **Not yet tried on a real tablet or phone, or in Firefox and WebKit.** Not included: changing the daily goal or the Desk's cards from the web, the floating bar.

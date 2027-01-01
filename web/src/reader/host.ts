@@ -99,9 +99,9 @@ export class ReaderHost {
   }
 
   /**
-   * Draws [marks]. In an EPUB, the engine would stop at one that this copy has no place for, and leave out all that
-   * follow. In a PDF it skips such marks itself, and only it knows when the words of a page are there to be found. A mark
-   * without a place, from a Kindle, it finds by its words.
+   * Draws [marks]. In an EPUB, those that this copy has no place for are left out here; the engine would skip them too. In
+   * a PDF only the engine knows when the words of a page are there to be found. A mark without a place, from a Kindle, it
+   * finds by its words.
    */
   mark(marks: readonly EngineAnnotation[]): void {
     this.engine.renderAnnotations(this.view.isFixedLayout ? [...marks] : marks.filter(({ value, popular }) => popular || value.startsWith('text:') || this.find(value)))

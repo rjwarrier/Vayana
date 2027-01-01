@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact'
 import { useMemo, useRef, useState } from 'preact/hooks'
 import { sends } from '../flags.ts'
-import { canOpen, isOffline, matches, recentlyAdded, shownPercent, stampFor, type Book } from '../library/books.ts'
+import { canOpen, isOffline, matches, readNext, recentlyAdded, shownPercent, stampFor, type Book } from '../library/books.ts'
 import { canStart, desk, deskFormat, DeskFormats, gridMinutes, inOrder, readingWeek, sessionsToday, type DeskDay, type DeskFormat } from '../library/desk.ts'
 import { dueHighlights, reviewable, savedReviews } from '../library/highlights.ts'
 import { dueCards } from '../library/words.ts'
@@ -12,6 +12,7 @@ import { BookList, Cover, FileState, NoBooks, useLibrary } from './books.tsx'
 import { LogSession } from './log.tsx'
 import { clock, Icon, Opener, Page, Progress, Search, Sheet, useMedia } from './parts.tsx'
 import { bookLink, readLink } from './router.ts'
+import { ManageQueue } from './queue.tsx'
 import { RunningTimer } from './timer.tsx'
 
 const words = text.desk
@@ -262,7 +263,7 @@ function Current({ books, onOpen }: { books: Book[]; onOpen: Open }) {
   )
 }
 
-function Next({ next, suggestions }: { next: Book[]; suggestions: Book[] }) {
+function Next({ next, suggestions, onManage }: { next: Book[]; suggestions: Book[]; onManage: () => void }) {
   const { view } = useLibrary()
   const [all, setAll] = useState(false)
   const count = view.desk.nextCount
@@ -270,6 +271,7 @@ function Next({ next, suggestions }: { next: Book[]; suggestions: Book[] }) {
     <section class="next">
       <div class="section-head">
         <h2>{text.home.next}</h2>
+        {sends.has('readNext') && readNext(view).length > 0 && <button type="button" class="quiet small" onClick={onManage}>{words.queue.manage}</button>}
         {next.length > count && <button type="button" class="quiet small" aria-expanded={all} onClick={() => setAll(!all)}>{all ? words.showLess : words.viewAll(next.length)}</button>}
       </div>
       {suggestions.length > 0 && <p class="hint">{words.suggestions}</p>}
@@ -285,13 +287,14 @@ export function DeskPage() {
   const wide = useMedia('(min-width: 58.5rem) and (orientation: landscape)')
   // Kept here, not in its card: turning a tablet moves the cards, and what was typed must outlive that.
   const [open, setOpen] = useState<{ book: Book; sheet: 'menu' | 'log' } | null>(null)
+  const [managing, setManaging] = useState(false)
   const close = () => setOpen(null)
   const { current, next, suggestions } = useMemo(() => desk(view), [view])
   const added = useMemo(() => recentlyAdded(view, 12), [view])
   if (view.books.length === 0) return <Page title={text.nav.desk}><p><NoBooks /></p></Page>
   const today = view.desk.today && <Today />
   const books = <Current books={current} onOpen={(book, sheet) => setOpen({ book, sheet })} />
-  const reading = view.desk.next && <Next next={next} suggestions={suggestions} />
+  const reading = view.desk.next && <Next next={next} suggestions={suggestions} onManage={() => setManaging(true)} />
   const news = (
     <section class="added">
       <h2>{text.home.added}</h2>
@@ -309,6 +312,7 @@ export function DeskPage() {
           {(today || reading) && <div>{today}{reading}</div>}
         </div>
       ) : <>{today}{books}{reading}{news}</>}
+      {managing && <Sheet title={words.queue.manage} onClose={() => setManaging(false)}><ManageQueue /></Sheet>}
       {open?.sheet === 'menu' && (
         <Sheet key="menu" title={titleOf(open.book)} lead={<Cover book={open.book} />} hint={open.book.author} onClose={close}>
           <CardMenu book={open.book} onLog={() => setOpen({ ...open, sheet: 'log' })} onDone={close} />

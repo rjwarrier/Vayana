@@ -11,6 +11,7 @@ import { Chosen } from './book.tsx'
 import { Cover, useLibrary } from './books.tsx'
 import { LogSession } from './log.tsx'
 import { day, Field, Opener, Page, Select, Status } from './parts.tsx'
+import { QueueButton } from './queue.tsx'
 
 const words = text.book
 const Day = 24 * 60 * 60 * 1000
@@ -49,15 +50,12 @@ function DeleteBooks({ books, onDone }: { books: Book[]; onDone: () => void }) {
 }
 
 export function BookTools({ book }: { book: Book }) {
-  const { view, change } = useLibrary()
+  const { view } = useLibrary()
   const queued = book.readNextAt > 0
   const full = !queued && view.books.filter(({ readNextAt }) => readNextAt > 0).length >= view.readNextLimit
   const tools = [
     sends.has('readNext') && book.fileHash && (
-      <button type="button" class="quiet" disabled={full}
-        onClick={() => change([{ kind: 'readNext', at: stampFor(book), book: book.id, queued: !queued }])}>
-        {queued ? words.removeNext : words.addNext}
-      </button>
+      <QueueButton book={book} full={full} />
     ),
     sends.has('shelfBook') && <Opener label={words.chooseShelves} title={words.chooseShelves}>{() => <ChooseShelves book={book} />}</Opener>,
     sends.has('detail') && !book.mirrored && <Opener label={words.edit} title={words.edit}>{close => <EditDetails book={book} onDone={close} />}</Opener>,

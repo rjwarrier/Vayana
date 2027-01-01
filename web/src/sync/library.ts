@@ -24,6 +24,18 @@ export const libraryOf = (commit: string, manifest: Manifest, parts: Parts): Lib
   settings: isRecord(manifest.document.settings) ? manifest.document.settings : {},
 })
 
+/**
+ * Which device a place that was set at [placeAt] came from, and when it was synced. [reader] is the device whose session
+ * ended there, if known. Any device that writes the reading positions puts its name on all of them, also this one ([own]),
+ * so [syncedAt] is null when the last to do so is not the one the place came from.
+ */
+export function originOf({ parts }: Pick<Library, 'parts'>, placeAt: number, reader: string, own: string): { device: string; syncedAt: number | null } {
+  const { deviceLabel, exportedAt } = parts.get('readingProgress') ?? {}
+  const writer = typeof deviceLabel === 'string' ? deviceLabel.trim() : ''
+  const wrote = writer && writer !== own && (!reader || writer === reader) && typeof exportedAt === 'number' && exportedAt >= placeAt
+  return wrote ? { device: writer, syncedAt: exportedAt } : { device: reader, syncedAt: null }
+}
+
 /** The library as it was last synced, without the network. Null when there is none. */
 export async function loadLibrary(store: Store): Promise<Library | null> {
   const saved = await store.library()
