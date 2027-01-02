@@ -1228,7 +1228,7 @@ private fun LibraryListRow(
                 }
                 book.series?.takeIf { it.isNotBlank() }?.let { series ->
                     Text(
-                        text = book.seriesNumber?.takeIf { it.isNotBlank() }?.let { "$series Â· #$it" } ?: series,
+                        text = book.seriesNumber?.takeIf { it.isNotBlank() }?.let { "$series · #$it" } ?: series,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.outline,
                         maxLines = 1,
@@ -1453,7 +1453,7 @@ private fun LibraryHeroCard(
     }
 }
 
-/** Null when [mode] is [LibraryGroupBy.NONE] â€” callers fall back to the flat, ungrouped grid. */
+/** Null when [mode] is [LibraryGroupBy.NONE] — callers fall back to the flat, ungrouped grid. */
 @Composable
 private fun List<Book>.toGroupSections(mode: LibraryGroupBy): List<LibraryGroupSection>? {
     if (mode == LibraryGroupBy.NONE || mode == LibraryGroupBy.SERIES_FOLDERS) return null
@@ -1857,7 +1857,7 @@ internal fun String.metadataKey(): String = trim().lowercase()
 internal fun Book.seriesDisplay(): String = listOfNotNull(
     series?.takeIf { it.isNotBlank() },
     seriesNumber?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.library_series_number_value, it) },
-).joinToString(" Â· ")
+).joinToString(" · ")
 
 @Composable
 @androidx.compose.runtime.ReadOnlyComposable
