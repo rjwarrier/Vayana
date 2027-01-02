@@ -8,11 +8,11 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
-import java.net.URL
 import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 
 internal data class CoverImageRequest(
     val url: String,
@@ -27,6 +27,8 @@ internal data class DownloadedCoverImage(val bytes: ByteArray, val extension: St
 class CoverImageFetcher @Inject constructor(
     private val dispatchers: DispatcherProvider,
 ) {
+    private val httpClient by lazy(::publicHttpClient)
+
     internal suspend fun fetch(request: CoverImageRequest): DownloadedCoverImage? = withContext(dispatchers.io) {
         runCatchingCancellable {
             val image = if (request.url.startsWith("data:image/", ignoreCase = true)) {
@@ -42,35 +44,30 @@ class CoverImageFetcher @Inject constructor(
         var uri = request.url.toSafeHttpsUri() ?: return null
         val credentialHost = uri.host.lowercase()
         repeat(MaxRedirects + 1) { redirectCount ->
-            val connection = URL(uri.toASCIIString()).openConnection() as HttpURLConnection
-            try {
-                connection.connectTimeout = TimeoutMillis
-                connection.readTimeout = TimeoutMillis
-                connection.instanceFollowRedirects = false
-                connection.setRequestProperty("Accept", "image/*")
-                request.userAgent.safeHeaderValue(MaxUserAgentChars)?.let { connection.setRequestProperty("User-Agent", it) }
+            val httpRequest = Request.Builder().url(uri.toASCIIString()).header("Accept", "image/*").apply {
+                request.userAgent.safeHeaderValue(MaxUserAgentChars)?.let { header("User-Agent", it) }
                 if (uri.host.equals(credentialHost, ignoreCase = true)) {
-                    request.cookie.safeHeaderValue(MaxCookieChars)?.let { connection.setRequestProperty("Cookie", it) }
+                    request.cookie.safeHeaderValue(MaxCookieChars)?.let { header("Cookie", it) }
                 }
-                request.referer.safeHttpsReferer()?.let { connection.setRequestProperty("Referer", it) }
-                when (val status = connection.responseCode) {
+                request.referer.safeHttpsReferer()?.let { header("Referer", it) }
+            }.build()
+            httpClient.newCall(httpRequest).execute().use { response ->
+                when (response.code) {
                     HttpURLConnection.HTTP_OK -> {
-                        val mime = connection.contentType?.substringBefore(';')?.trim()?.lowercase() ?: return null
+                        val mime = response.header("Content-Type")?.substringBefore(';')?.trim()?.lowercase() ?: return null
                         val declaredExtension = SupportedImageMimeTypes[mime] ?: return null
-                        val declaredLength = connection.contentLengthLong
+                        val declaredLength = response.body.contentLength()
                         if (declaredLength > MaxCoverBytes) return null
-                        val bytes = connection.inputStream.use { it.readAtMost(MaxCoverBytes, declaredLength) } ?: return null
+                        val bytes = response.body.byteStream().readAtMost(MaxCoverBytes, declaredLength) ?: return null
                         return DownloadedCoverImage(bytes, declaredExtension)
                     }
                     in 300..399 -> {
                         if (redirectCount == MaxRedirects) return null
-                        val location = connection.getHeaderField("Location") ?: return null
+                        val location = response.header("Location") ?: return null
                         uri = uri.resolve(location).toString().toSafeHttpsUri() ?: return null
                     }
                     else -> return null
                 }
-            } finally {
-                connection.disconnect()
             }
         }
         return null
@@ -110,7 +107,7 @@ internal fun String.toSafeHttpsUri(
             .getOrNull() == true
 }
 
-private fun InetAddress.isPublicAddress(): Boolean {
+internal fun InetAddress.isPublicAddress(): Boolean {
     if (isAnyLocalAddress || isLoopbackAddress || isLinkLocalAddress || isSiteLocalAddress || isMulticastAddress) return false
     val octets = address.map(Byte::toInt).map { it and 0xff }
     return when (this) {
@@ -150,7 +147,6 @@ private const val MaxDataImageChars = MaxEncodedCoverChars + 128
 private const val MaxDataImageMetadataChars = 128
 private const val MaxCoverPixels = 80_000_000L
 private const val MaxRedirects = 3
-private const val TimeoutMillis = 15_000
 private const val MaxHostChars = 253
 private const val MaxUserAgentChars = 512
 private const val MaxCookieChars = 8 * 1024

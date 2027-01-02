@@ -9,7 +9,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
-import java.net.URL
 import java.net.URLEncoder
 import java.time.Instant
 import java.time.ZoneOffset
@@ -20,6 +19,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.Request
 import org.json.JSONObject
 
 /** What a Goodreads book page yields for the "Import from Goodreads" flow. Every field is optional. */
@@ -96,6 +96,7 @@ internal const val GoodreadsQuoteProgressThreshold = 50
 class GoodreadsMetadataFetcher @Inject constructor(
     private val dispatchers: DispatcherProvider,
 ) {
+    private val httpClient by lazy(::publicHttpClient)
 
     suspend fun fetch(link: String): GoodreadsFetchResult = withContext(dispatchers.io) {
         val bookId = goodreadsBookIdOf(link)
@@ -172,19 +173,18 @@ class GoodreadsMetadataFetcher @Inject constructor(
     private fun httpGet(url: String, maxBytes: Int, expectImage: Boolean, isAllowedHost: (String) -> Boolean): ByteArray {
         var uri = url.validatedGoodreadsRequestUri(isAllowedHost) ?: throw GoodreadsHttpException(PolicyViolation)
         repeat(MaxRedirects + 1) { redirectCount ->
-            val connection = URL(uri.toASCIIString()).openConnection() as HttpURLConnection
-            try {
-                connection.connectTimeout = TimeoutMillis
-                connection.readTimeout = TimeoutMillis
-                connection.instanceFollowRedirects = false
-                connection.setRequestProperty("User-Agent", UserAgent)
+            val request = Request.Builder()
+                .url(uri.toASCIIString())
+                .header("User-Agent", UserAgent)
                 // Fixed language so the page (and the markup parsed from it) doesn't vary with the device locale.
-                connection.setRequestProperty("Accept-Language", "en-US,en;q=0.8")
-                connection.setRequestProperty("Accept", if (expectImage) "image/*" else "text/html")
-                val status = connection.responseCode
+                .header("Accept-Language", "en-US,en;q=0.8")
+                .header("Accept", if (expectImage) "image/*" else "text/html")
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                val status = response.code
                 if (status in 300..399) {
                     if (redirectCount == MaxRedirects) throw GoodreadsHttpException(PolicyViolation)
-                    val location = connection.getHeaderField("Location") ?: throw GoodreadsHttpException(PolicyViolation)
+                    val location = response.header("Location") ?: throw GoodreadsHttpException(PolicyViolation)
                     uri = uri.resolve(location).toString().validatedGoodreadsRequestUri(isAllowedHost)
                         ?: throw GoodreadsHttpException(PolicyViolation)
                     return@repeat
@@ -192,20 +192,18 @@ class GoodreadsMetadataFetcher @Inject constructor(
                 // Goodreads' AWS WAF answers suspected bots with a 202 JavaScript challenge page instead of the content.
                 if (status == HttpURLConnection.HTTP_ACCEPTED) throw GoodreadsHttpException(BotChallenge)
                 if (status !in 200..299) throw GoodreadsHttpException(status)
-                if (expectImage && connection.contentType?.startsWith("image/") != true) {
+                if (expectImage && response.header("Content-Type")?.startsWith("image/") != true) {
                     throw GoodreadsHttpException(PolicyViolation)
                 }
-                val declaredLength = connection.contentLengthLong
+                val declaredLength = response.body.contentLength()
                 if (declaredLength > maxBytes) throw GoodreadsHttpException(PolicyViolation)
-                val bytes = connection.inputStream.use { it.readAtMost(maxBytes, declaredLength) }
+                val bytes = response.body.byteStream().readAtMost(maxBytes, declaredLength)
                     ?: throw GoodreadsHttpException(PolicyViolation)
                 // The same challenge can also arrive as a 200; it's tiny and carries the WAF's own markers.
                 if (!expectImage && bytes.size < ChallengePageMaxBytes && bytes.decodeToString().looksLikeGoodreadsChallenge()) {
                     throw GoodreadsHttpException(BotChallenge)
                 }
                 return bytes
-            } finally {
-                connection.disconnect()
             }
         }
         throw GoodreadsHttpException(PolicyViolation)
@@ -498,7 +496,6 @@ private const val BotChallenge = -2
 
 /** Real book and quote pages run to tens of kilobytes; the WAF challenge is a couple of kilobytes. */
 private const val ChallengePageMaxBytes = 16 * 1024
-private const val TimeoutMillis = 15_000
 private const val MaxPageBytes = 8 * 1024 * 1024
 private const val MaxCoverBytes = 10 * 1024 * 1024
 private const val UserAgent =
